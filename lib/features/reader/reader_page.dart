@@ -54,11 +54,13 @@ import 'page_layout.dart';
 import 'reader_settings.dart';
 import 'fonts/reader_fonts.dart';
 import 'native/native_chapter_source.dart';
+import 'native/native_images.dart';
 import 'native/native_reader_view.dart';
 import 'note_rematch.dart';
 import '../stats/stats_prefs.dart';
 import 'reading_session_tracker.dart';
 import 'widgets/annotation_dialog.dart';
+import 'widgets/ask_ai_sheet.dart';
 import 'widgets/bookmark_note_dialog.dart';
 import 'widgets/note_editor_sheet.dart';
 import 'tts/tts_playback.dart';
@@ -66,7 +68,6 @@ import 'tts/tts_settings.dart';
 import 'widgets/selection_menu.dart';
 import 'widgets/margin_editor_overlay.dart';
 import 'widgets/manual_locate_bar.dart';
-import 'widgets/tts_bar.dart';
 import 'widgets/tts_sheet.dart';
 import 'widgets/reader_jump_actions.dart';
 import 'widgets/toc_drawer.dart';
@@ -356,6 +357,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     'green': Color(0x73A9D98B),
     'blue': Color(0x6B9CC3F5),
     'rose': Color(0x6BF2A9B8),
+    'orange': Color(0x6BF6B77B),
+    'purple': Color(0x6BC3A7E8),
+    'teal': Color(0x6B81D4CA),
   };
 
   /// 下划线颜色（不透明，保证细线可见）。
@@ -364,6 +368,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     'green': Color(0xFF4C9A2A),
     'blue': Color(0xFF2F6FD0),
     'rose': Color(0xFFC94F6D),
+    'orange': Color(0xFFC56B19),
+    'purple': Color(0xFF8053B5),
+    'teal': Color(0xFF168579),
   };
 
   /// 已尝试过锚点迁移的标注 id。
@@ -434,8 +441,6 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     _settle.addStatusListener((status) {
       if (status == AnimationStatus.completed) _finalizeTurn();
     });
-    // 阅读页有自己的听书控制条：让全局条让位（dispose 时归还）
-    TtsBarOverlay.suppress();
     // 绑定全局听书控制器：高亮句不在当前页时翻页（阅读页在场才生效），
     // 退出阅读页自动解绑，朗读照常继续
     _tts.bindReader(
@@ -611,7 +616,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     unawaited(_annotationsSub?.cancel());
     unawaited(_bookmarksSub?.cancel());
     _tts.unbindReader();
-    TtsBarOverlay.unsuppress();
+    TtsBarOverlay.overlayBottomInset.value = 0;
     final session = _session;
     if (session != null) {
       unawaited(session.flush());
@@ -1874,7 +1879,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   /// 页脚是否已经显示页码/页数（是则不再显示右下角页码 HUD）。
   static bool _footerShowsPageNumbers(ReadingSettings s) {
     bool isPages(RunningContent c) =>
-        c == RunningContent.chapterPages || c == RunningContent.bookPages;
+        c == RunningContent.chapterPages ||
+        c == RunningContent.bookPages ||
+        c == RunningContent.bookPercentPages;
     return isPages(s.footerLeft) ||
         isPages(s.footerCenter) ||
         isPages(s.footerRight);
@@ -1891,7 +1898,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      builder: (_) => const TypesettingPanel(),
+      builder: (_) => TypesettingPanel(bookId: widget.bookId),
     );
     // 面板关闭：清掉拖动中的预览（未松手就关面板时不残留旧字号）
     liveReaderTypesetPreview.value = null;
@@ -2094,7 +2101,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   }
 
   /// 按选区创建划线（4 色 / 笔记共用入口）。
-  Future<Annotation?> _createHighlight(
+  Future<List<Annotation>> _createHighlight(
     AnnotationColor color,
     ReaderSelected sel, {
     String note = '',
@@ -2104,17 +2111,17 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     final isNative = nsel != null && sel.cfiRange == _nativeSelectionKey(nsel);
     _dismissAnnotationUi();
     final repo = await ref.read(annotationRepositoryProvider.future);
-    if (!mounted) return null;
+    if (!mounted) return [];
     if (isNative && nsel.spansChapters) {
       final book = _controllerState.book;
       final chapters = book == null
           ? null
           : ref.read(nativeChaptersProvider(NativeChaptersKey.of(book))).value;
       if (chapters == null || nsel.endChapterIndex >= chapters.length) {
-        return null;
+        return [];
       }
       // 锚点按章存储。连续拖动跨章时，为每章写入独立的章内标注。
-      Annotation? first;
+      final created = <Annotation>[];
       for (var i = nsel.chapterIndex; i <= nsel.endChapterIndex; i++) {
         final chapter = chapters[i];
         final start = i == nsel.chapterIndex ? nsel.start : 0;
@@ -2132,9 +2139,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
           offsetEnd: end,
           type: type,
         );
-        first ??= annotation;
+        created.add(annotation);
       }
-      return first;
+      return created;
     }
     final created = await repo.addHighlight(
       bookId: widget.bookId,
@@ -2161,26 +2168,36 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
         ),
       );
     }
-    return created;
+    return [created];
   }
 
-  /// 从选区直接创建标注并打开编辑弹窗。
+  /// 选区菜单当前选中的标注颜色（记忆上次选择）。
+  AnnotationColor _selectionColor = AnnotationColor.yellow;
+
+  /// 从选区直接创建标注；仅在 [openDialog] 为 true（如点「笔记」）时打开弹窗。
+  /// 点「划线 / 高亮」后直接落库并收起选区，等后续点击标注再弹出笔记面板。
   Future<void> _createFromSelection(
     AnnotationType type,
     AnnotationColor color, {
     bool focusNote = false,
+    bool openDialog = false,
   }) async {
     final sel = _selection;
     if (sel == null) return;
     final created = await _createHighlight(color, sel, type: type);
-    if (created == null || !mounted) return;
-    await _showAnnotationDialog(created, focusNote: focusNote);
+    if (!openDialog || created.isEmpty || !mounted) return;
+    await _showAnnotationDialog(
+      created.first,
+      focusNote: focusNote,
+      related: created.skip(1).toList(),
+    );
   }
 
   /// 划线操作弹窗（屏幕中间）：改颜色 / 写想法 / 删除。
   Future<void> _showAnnotationDialog(
     Annotation a, {
     bool focusNote = false,
+    List<Annotation> related = const [],
   }) async {
     setState(() => _activeAnnotation = a);
     try {
@@ -2195,6 +2212,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
       if (result.delete) {
         await repo.remove(a.id);
+        for (final other in related) {
+          await repo.remove(other.id);
+        }
         final cfi = _cfiRangeOf(a);
         for (final v in [_a, _b]) {
           unawaited(v.bridge?.removeHighlight(cfi));
@@ -2204,6 +2224,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
       if (result.color != a.color) {
         await repo.setColor(a.id, result.color);
+        for (final other in related) {
+          await repo.setColor(other.id, result.color);
+        }
         final cfi = _cfiRangeOf(a);
         for (final v in [_a, _b]) {
           unawaited(v.bridge?.removeHighlight(cfi));
@@ -2218,6 +2241,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       }
       if ((a.note ?? '') != result.note) {
         await repo.setNote(a.id, result.note);
+      }
+      if (a.type.displayStyle != result.style) {
+        await repo.setStyle(a.id, style: result.style);
+        for (final other in related) {
+          await repo.setStyle(other.id, style: result.style);
+        }
       }
     } finally {
       if (mounted) setState(() => _activeAnnotation = null);
@@ -2651,6 +2680,18 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
   /// 打开全屏听书页（控制条与底栏入口共用；控制器是全局单例，
   /// 听书页直接从 provider 取，不经过路由 extra）。
+  /// 同步全局悬浮听书控件的抬高量：chrome（底栏）显示时上移让它，
+  /// 隐藏时贴回右下角；与主页控件共用同一右下角锚点。
+  void _syncFloatingTtsInset(bool ttsActive) {
+    final inset = ttsActive && _chromeVisible && _controllerState.book != null
+        ? 88.0
+        : 0.0;
+    if (TtsBarOverlay.overlayBottomInset.value == inset) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      TtsBarOverlay.overlayBottomInset.value = inset;
+    });
+  }
+
   Future<void> _openTtsPage() async {
     await context.push(readerTtsPath(widget.bookId));
   }
@@ -2686,6 +2727,20 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     }
   }
 
+  /// 选区菜单「问 AI」：弹出针对当前选中文本的 AI 问答面板。
+  Future<void> _askAiFromSelection() async {
+    final text = _selection?.text.trim() ?? '';
+    _dismissAnnotationUi();
+    if (text.isEmpty || !mounted) return;
+    final title = _controllerState.book?.title ?? '当前书籍';
+    await showAskAiSheet(
+      context,
+      theme: _theme,
+      bookTitle: title,
+      selectedText: text,
+    );
+  }
+
   ReadingTheme get _theme => ref.read(readingSettingsControllerProvider).theme;
 
   // ---- build ----
@@ -2693,10 +2748,19 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(readerControllerProvider(widget.bookId));
-    final settings = ref.watch(readingSettingsControllerProvider);
+    final globalSettings = ref.watch(readingSettingsControllerProvider);
+    // 精排是每本书自己的属性（`Book.preciseTypesetting`）：排版用「当前这
+    // 本书」的生效值。全局设置里这个字段恒为默认值、也不进主题快照，所以
+    // 换主题不会改变任何一本书的精排；面板里切换写的是书籍行。
+    final settings = state.book?.preciseTypesetting == true
+        ? globalSettings.copyWith(preciseTypesetting: true)
+        : globalSettings;
     // 全局听书状态：句推进/暂停都会通知（高频）——这里只把高亮拷给正文
     // notifier（NativeReaderView 内部局部重绘），计时联动按播放跳变处理
     final ttsState = ref.watch(ttsPlaybackProvider);
+    // 全局悬浮听书控件归覆盖层统一挂载：本页只负责在 chrome 显示时
+    // 把它抬到底栏上方（值变化才在帧末生效，避免构建期间触发重建）。
+    _syncFloatingTtsInset(ttsState.active);
     ref.listen(ttsPlaybackProvider, (prev, next) {
       _onTtsStateChanged(next);
       if (next.bookId == widget.bookId) {
@@ -2999,57 +3063,27 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                             ),
                             Align(
                               alignment: Alignment.bottomCenter,
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  // 控制条是独立层（chrome 隐藏时仍可见），
-                                  // 此处留出底栏高度避免遮挡
-                                  SizedBox(height: ttsState.active ? 64 : 0),
-                                  _BottomBar(
-                                    state: state,
-                                    theme: theme,
-                                    progressValue: progressValue,
-                                    progressLabel: progressLabel,
-                                    ttsActive: ttsState.active,
-                                    onToc: () =>
-                                        setState(() => _tocOpen = true),
-                                    onJump: _showJumpPanel,
-                                    onTypesetting: _showTypesetting,
-                                    onTts: _showTtsSheet,
-                                    onSeek: _onSeek,
-                                  ),
-                                ],
+                              child: _BottomBar(
+                                state: state,
+                                theme: theme,
+                                progressValue: progressValue,
+                                progressLabel: progressLabel,
+                                ttsActive: ttsState.active,
+                                onToc: () => setState(() => _tocOpen = true),
+                                onJump: _showJumpPanel,
+                                onTypesetting: _showTypesetting,
+                                onTts: _showTtsSheet,
+                                onSeek: _onSeek,
                               ),
                             ),
                           ],
                         )
                       : const SizedBox.shrink(),
                 ),
-                // [3.5] 朗读控制条：独立于 chrome（朗读时 chrome 自动隐藏，
-                // 控制条必须仍然可见可操作）
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        bottom: (_chromeVisible && state.book != null) ? 96 : 8,
-                      ),
-                      child: ttsState.active
-                          ? TtsBar(
-                              state: ttsState,
-                              theme: theme,
-                              onOpen: () => unawaited(_openTtsPage()),
-                              onPause: _tts.pause,
-                              onResume: _tts.resume,
-                              onStop: _tts.stop,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ),
-                ),
+                // [3.5] 悬浮听书控制不再由本页绘制：全局覆盖层
+                // （TtsBarOverlay）统一挂同一个控件，主页与阅读页同一位置，
+                // 开书/合书转场也不会出现两个控件叠影；本页只在 chrome
+                // 显示时通过 overlayBottomInset 把它抬到底栏上方。
                 // [3.55] 听书定位按钮：正在读的句不在当前页时浮出
                 if (ttsLocateVisible)
                   Positioned(
@@ -3162,6 +3196,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                   SelectionMenu(
                     rect: _selection!.rect,
                     theme: theme,
+                    selectedColor: _selectionColor,
+                    onColorSelected: (c) => setState(() => _selectionColor = c),
                     onCopy: () {
                       Clipboard.setData(
                         ClipboardData(text: _selection?.text ?? ''),
@@ -3170,18 +3206,20 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                     },
                     onUnderline: () => _createFromSelection(
                       AnnotationType.underline,
-                      AnnotationColor.blue,
+                      _selectionColor,
                     ),
                     onHighlight: () => _createFromSelection(
                       AnnotationType.highlight,
-                      AnnotationColor.yellow,
+                      _selectionColor,
                     ),
                     onNote: () => _createFromSelection(
                       AnnotationType.highlight,
-                      AnnotationColor.yellow,
+                      _selectionColor,
                       focusNote: true,
+                      openDialog: true,
                     ),
                     onListen: _listenFromSelection,
+                    onAskAi: _askAiFromSelection,
                     // 未定位笔记只能绑定到单章选区。
                     onLocateNote:
                         _nativeSelection?.spansChapters == true ||
@@ -3232,6 +3270,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     final book = state.book;
     if (book == null) return const SizedBox.shrink();
     final async = ref.watch(nativeChaptersProvider(NativeChaptersKey.of(book)));
+    // 精排图片库（非 EPUB / 打开失败 = null）：尺寸与解码都在这里按需做。
+    final images = ref.watch(
+      nativeImageLibraryProvider(NativeChaptersKey.of(book)),
+    );
     // 加载面板 → 正文交叉淡入：AnimatedSwitcher 同时淡出旧子、淡入新子。
     // 不能只做「正文从 0 淡入」——正文全透明的那几帧底下是纯背景，加载
     // 面板被换走的瞬间整页空一帧，打开书时会闪一下（录屏实测 2.71s 处
@@ -3285,6 +3327,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
               child: NativeReaderView(
                 key: _nativeKey,
                 chapters: chapters,
+                images: images.value,
                 settings: _nativeSettings(settings),
                 pageLayout: ref.watch(pageLayoutControllerProvider),
                 previewListenable: liveReaderTypesetPreview,
@@ -3518,10 +3561,19 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     chapterIndex: chapterIndex,
     start: start,
     end: end,
-    color: annotation.type == AnnotationType.underline
+    color: annotation.type.isLine
         ? _markLines[annotation.color.token] ?? _markLines['blue']!
-        : _markFills[annotation.color.token] ?? _markFills['yellow']!,
-    underline: annotation.type == AnnotationType.underline,
+        : (_markFills[annotation.color.token] ?? _markFills['yellow']!)
+              .withValues(
+                alpha: annotation.type == AnnotationType.marker ? 0.68 : 0.43,
+              ),
+    underline: annotation.type.isLine,
+    marker: annotation.type == AnnotationType.marker,
+    lineStyle: switch (annotation.type) {
+      AnnotationType.dashed => TextDecorationStyle.dashed,
+      AnnotationType.wavy => TextDecorationStyle.wavy,
+      _ => TextDecorationStyle.solid,
+    },
   );
 
   /// 把 CFI 锚点迁移成「章索引 + 字符偏移」并回写数据库（每个标注只写一次）。

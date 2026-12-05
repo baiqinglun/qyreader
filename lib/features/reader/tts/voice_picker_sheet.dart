@@ -10,6 +10,7 @@
 library;
 
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'mimo_tts_client.dart';
 import 'tts_playback.dart';
 import '../reader_settings.dart';
 import 'tts_settings.dart';
+import 'volcengine_tts_client.dart';
 
 /// 弹出「选择声音」面板。
 Future<void> showVoicePickerSheet(
@@ -64,7 +66,7 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
   TtsPlayback get _tts => ref.read(ttsPlaybackProvider.notifier);
   TtsSettings get _settings => ref.read(ttsSettingsControllerProvider);
 
-  bool get _isMimo => isMimoEngine(_settings.engine);
+  bool get _isCloud => isCloudTtsEngine(_settings.engine);
 
   @override
   void initState() {
@@ -112,7 +114,7 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
       if (mounted) setState(() => _previewing = null);
       return;
     }
-    if (!_isMimo) return; // 系统引擎音色不支持试听
+    if (!_isCloud) return; // 系统引擎音色不支持试听
     setState(() {
       _previewBusy = true;
       _previewing = voice;
@@ -122,13 +124,30 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
       if (ref.read(ttsPlaybackProvider).status == TtsPlaybackStatus.playing) {
         await _tts.pause();
       }
-      final apiKey = await MimoTtsCredentials().read();
-      if (apiKey == null || apiKey.isEmpty) {
-        _toast('小米 MiMo：请先在听书页配置 API Key');
-        return;
+      final Uint8List audioBytes;
+      if (isVolcengineEngine(_settings.engine)) {
+        final config = await VolcengineTtsCredentials().read();
+        if (config == null) {
+          _toast('火山引擎：请先配置 AppID 和 Access Token');
+          return;
+        }
+        audioBytes = await VolcengineTtsClient(
+          config: config,
+        ).synthesize('你好，这是一段试听。', voice: voice.name);
+      } else {
+        final apiKey = await MimoTtsCredentials().read();
+        if (apiKey == null || apiKey.isEmpty) {
+          _toast('小米 MiMo：请先在听书页配置 API Key');
+          return;
+        }
+        audioBytes = await MimoTtsClient(
+          apiKey: apiKey,
+        ).synthesize(
+          '你好，这是一段试听。',
+          voice: voice.name,
+          stylePrompt: effectiveTtsStylePrompt(_settings.stylePrompt),
+        );
       }
-      final client = MimoTtsClient(apiKey: apiKey);
-      final wav = await client.synthesize('你好，这是一段试听。', voice: voice.name);
       final player = _previewPlayer ??= AudioPlayer(
         playerId: 'qy-voice-preview',
       );
@@ -138,8 +157,10 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
         ).build(),
       );
       await player.stop();
-      await player.play(BytesSource(wav));
+      await player.play(BytesSource(audioBytes));
     } on MimoTtsException catch (e) {
+      _toast('试听失败：$e');
+    } on VolcengineTtsException catch (e) {
       _toast('试听失败：$e');
     } catch (_) {
       _toast('试听失败');
@@ -170,6 +191,52 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
 
   Future<void> _selectVoice(TtsVoice voice) async {
     await _tts.changeVoice(name: voice.name, locale: voice.locale);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _promptCustomVolcengineVoice(ReadingTheme theme) async {
+    final controller = TextEditingController(
+      text: isVolcengineEngine(_settings.engine)
+          ? (_settings.voiceName ?? '')
+          : '',
+    );
+    final fg = theme.chromeForeground;
+    final entered = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: theme.chromeSurface,
+        title: Text('自定义火山引擎音色 ID', style: TextStyle(color: fg)),
+        content: TextField(
+          key: const ValueKey('volcengine-custom-voice-field'),
+          controller: controller,
+          autofocus: true,
+          style: TextStyle(color: fg, fontSize: 14),
+          decoration: InputDecoration(
+            hintText: '如 zh_female_qingxinnvsheng_mars_bigtts 或复刻音色 ID',
+            hintStyle: TextStyle(
+              color: fg.withValues(alpha: 0.4),
+              fontSize: 12,
+            ),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey('volcengine-custom-voice-confirm'),
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (entered == null || entered.isEmpty) return;
+    await _tts.changeVoice(name: entered, locale: '自定义');
     if (mounted) setState(() {});
   }
 
@@ -261,6 +328,24 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
     return ListView(
       padding: const EdgeInsets.only(bottom: 8),
       children: [
+        if (isVolcengineEngine(settings.engine))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton.icon(
+              key: const ValueKey('volcengine-custom-voice-btn'),
+              onPressed: () => unawaited(_promptCustomVolcengineVoice(theme)),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              label: Text(
+                settings.voiceName != null &&
+                        !kVolcengineVoices.any(
+                          (v) => v.name == settings.voiceName,
+                        )
+                    ? '自定义音色 ID：${settings.voiceName}'
+                    : '输入自定义音色 ID（控制台/声音复刻）',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
         for (final entry in groups.entries) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
@@ -276,7 +361,7 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
               fg: fg,
               selected: settings.voiceName == voice.name,
               previewing: _previewing == voice,
-              previewSupported: _isMimo,
+              previewSupported: _isCloud,
               onPreview: () => unawaited(_togglePreview(voice)),
               onSelect: () => unawaited(_selectVoice(voice)),
             ),
@@ -298,14 +383,13 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
           onSelect: () => unawaited(_selectEngine(null)),
         ),
         for (final e in _engines)
-          if (e.name != kMimoTtsEngine)
-            _EngineTile(
-              name: e.name,
-              label: e.label,
-              selected: _settings.engine == e.name,
-              fg: fg,
-              onSelect: () => unawaited(_selectEngine(e.name)),
-            ),
+          _EngineTile(
+            name: e.name,
+            label: e.label,
+            selected: _settings.engine == e.name,
+            fg: fg,
+            onSelect: () => unawaited(_selectEngine(e.name)),
+          ),
       ],
     );
   }

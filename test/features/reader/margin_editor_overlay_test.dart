@@ -98,7 +98,9 @@ void main() {
       '6',
     );
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('margin-value-bottom'))).data,
+      tester
+          .widget<Text>(find.byKey(const ValueKey('margin-value-bottom')))
+          .data,
       '12',
     );
 
@@ -110,13 +112,39 @@ void main() {
     expect(find.text('页脚边距'), findsOneWidget);
     // 页脚：下边距 6、正文下边距 12。
     expect(
-      tester.widget<Text>(find.byKey(const ValueKey('margin-value-bottom'))).data,
+      tester
+          .widget<Text>(find.byKey(const ValueKey('margin-value-bottom')))
+          .data,
       '6',
     );
     expect(
       tester.widget<Text>(find.byKey(const ValueKey('margin-value-top'))).data,
       '12',
     );
+  });
+
+  testWidgets('页脚顶部与页眉底部可连续调整并保存超过 64', (tester) async {
+    settings = const ReadingSettings(marginBottom: 3, marginTop: 63);
+    await pumpOverlay(tester, group: MarginGroup.footer);
+    await tester.tap(find.byKey(const ValueKey('margin-value-top')));
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.tap(find.byKey(const ValueKey('margin-plus-top')));
+      await tester.pump();
+    }
+    expect(commits.last.marginBottom, 7);
+    await tester.tap(find.byKey(const ValueKey('margin-group')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('页眉边距').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('margin-value-bottom')));
+    await tester.pump();
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byKey(const ValueKey('margin-plus-bottom')));
+      await tester.pump();
+    }
+    expect(commits.last.marginTop, 65);
+    expect(readingSettingsFromMap(commits.last.toMap()).marginTop, 65);
   });
 
   testWidgets('复位恢复该组默认值并提交', (tester) async {
@@ -150,3 +178,4 @@ void main() {
     expect(closed, isTrue);
   });
 }
+

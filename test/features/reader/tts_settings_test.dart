@@ -24,6 +24,21 @@ void main() {
     expect(back.timerMinutes, 15);
     expect(back.bgmId, 'builtin-rain');
     expect(back.bgmVolume, 0.4);
+
+    const withPrompt = TtsSettings(stylePrompt: '平缓讲故事');
+    expect(
+      ttsSettingsFromMap(ttsSettingsToMap(withPrompt)).stylePrompt,
+      '平缓讲故事',
+    );
+  });
+
+  test('effectiveTtsStylePrompt：null 走默认平缓讲故事，空串关闭，自定义透传', () {
+    expect(effectiveTtsStylePrompt(null), kDefaultTtsStylePrompt);
+    expect(kDefaultTtsStylePrompt, contains('平缓'));
+    expect(kDefaultTtsStylePrompt, contains('讲故事'));
+    expect(kDefaultTtsStylePrompt, contains('音量平稳'));
+    expect(effectiveTtsStylePrompt('   '), isNull);
+    expect(effectiveTtsStylePrompt(' 低沉舒缓 '), '低沉舒缓');
   });
 
   test('脏值兜底：倍速夹紧、非法定时归零、背景音乐音量夹紧', () {

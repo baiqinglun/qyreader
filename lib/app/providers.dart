@@ -4,6 +4,7 @@
 /// deviceId(prefs) → hlcClock → bookRepository。
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -64,15 +65,49 @@ Future<Directory> libraryDirectory(Ref ref) async {
   return Directory(p.join(docs.path, 'QYReader'));
 }
 
+/// SharedPreferences 的 key：精排升级补种是否已做过。
+const String _kPreciseSeededKey = 'reader.preciseTypesetting.seeded';
+
 /// 书籍仓储单例。
 @Riverpod(keepAlive: true)
 Future<BookRepository> bookRepository(Ref ref) async {
-  return BookRepositoryImpl(
-    db: ref.watch(appDatabaseProvider),
+  final db = ref.watch(appDatabaseProvider);
+  final repo = BookRepositoryImpl(
+    db: db,
     hlcClock: await ref.watch(hlcClockProvider.future),
     deviceId: await ref.watch(deviceIdProvider.future),
     libraryDir: await ref.watch(libraryDirectoryProvider.future),
   );
+  // 升级补种必须在任何书被读出来之前做完，所以挂在仓储第一次建起来时
+  //（页面都通过本 provider 拿仓储，等它返回时补种已经完成）。
+  await _seedLegacyPreciseTypesetting(db);
+  return repo;
+}
+
+/// 精排升级补种（v3.13.0，一次性、幂等）。
+///
+/// 精排原来是全局排版设置，会随主题快照一起切换；现在改成了每本书自己的
+/// 属性（`books.precise_typesetting`）。升级前用户在排版面板里打开过精排的
+/// 话，把书架上已有的书全部补种成开——升级后看到的排版与升级前完全一致，
+/// 之后在面板里按书调整。升级前是关就不用动（新列默认关）。
+///
+/// 旧开关从 `reader.settings` 的原始 JSON 里读：新版 `toMap()` 已经不再写
+/// 这个键，所以要在设置第一次被重写之前读，这里（仓储首建）足够早。
+Future<void> _seedLegacyPreciseTypesetting(AppDatabase db) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_kPreciseSeededKey) ?? false) return;
+    final raw = prefs.getString('reader.settings');
+    var legacyEnabled = false;
+    if (raw != null && raw.isNotEmpty) {
+      final decoded = jsonDecode(raw);
+      legacyEnabled = decoded is Map && decoded['preciseTypesetting'] == true;
+    }
+    await seedLegacyPreciseTypesetting(db, legacyEnabled: legacyEnabled);
+    await prefs.setBool(_kPreciseSeededKey, true);
+  } catch (_) {
+    // 补种失败不影响启动：书按默认（关）显示，用户可在排版面板里按书打开。
+  }
 }
 
 /// 阅读进度仓储单例。
@@ -147,8 +182,6 @@ Future<ObjectStore> objectStore(Ref ref) async {
     pathStyle: false,
   );
 }
-
-
 
 /// 同步仓储单例。
 @Riverpod(keepAlive: true)

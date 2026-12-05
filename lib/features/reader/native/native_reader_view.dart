@@ -17,6 +17,7 @@ library;
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -33,6 +34,7 @@ import 'curl_painter.dart';
 import 'free_curl_geometry.dart';
 import 'free_curl_overlay.dart';
 import 'native_chapter_source.dart';
+import 'native_images.dart';
 import 'native_paginator.dart';
 import 'native_tts_surface.dart';
 
@@ -45,6 +47,8 @@ class NativeMark {
     required this.end,
     required this.color,
     this.underline = false,
+    this.marker = false,
+    this.lineStyle = TextDecorationStyle.solid,
   });
 
   /// 标注 id（点按/编辑用）。
@@ -64,6 +68,12 @@ class NativeMark {
 
   /// true = 下划线（只画线、不铺底色）。
   final bool underline;
+
+  /// 是否绘制底部荧光笔色带。
+  final bool marker;
+
+  /// 线条样式。
+  final TextDecorationStyle lineStyle;
 }
 
 /// 原生正文的文本选择（长按选字）。
@@ -238,6 +248,7 @@ class NativeReaderView extends StatefulWidget {
     this.onSelection,
     this.onSelectionClear,
     this.onMarkTap,
+    this.images,
     super.key,
   });
 
@@ -309,6 +320,11 @@ class NativeReaderView extends StatefulWidget {
 
   /// 点击已有划线（弹操作面板：改颜色 / 加想法 / 删除）。
   final ValueChanged<NativeMark>? onMarkTap;
+
+  /// 精排图片库（null = 无图库：非 EPUB 或打开失败，正文不画图片）。
+  ///
+  /// 图片尺寸就绪时 [NativeImageLibrary.revision] 递增，阅读面据此重排。
+  final NativeImageLibrary? images;
 
   @override
   State<NativeReaderView> createState() => NativeReaderViewState();
@@ -400,7 +416,9 @@ class NativeReaderViewState extends State<NativeReaderView>
 
   /// 排版缓存（当前章 + 前后章，避免哨兵页每帧重排）。
   final Map<int, ChapterLayout> _layoutCache = {};
-  int _layoutCacheSignature = 0;
+
+  /// 排版缓存键：版式签名 + 版心尺寸 + 图片尺寸版本（任一变化整体失效）。
+  (int, double, double, int)? _layoutCacheKey;
 
   /// 上次分页用的版式签名（只看行数/行高；换主题不必重排）。
   int _paginationSignature = 0;
@@ -408,6 +426,9 @@ class NativeReaderViewState extends State<NativeReaderView>
   /// 上次分页用的版心尺寸/缩放。
   Size _layoutSize = Size.zero;
   double _layoutScale = 1;
+
+  /// 上次分页时的图片尺寸版本（图片尺寸就绪后要重排）。
+  int _layoutImagesRev = 0;
 
   /// 最近一次 build 的翻页上下文（自定义视口的页变化监听用）。
   ({
@@ -582,6 +603,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     widget.previewListenable?.addListener(_onLivePreviewChanged);
     _liveMarginPreview = widget.marginPreviewListenable?.value;
     widget.marginPreviewListenable?.addListener(_onMarginPreviewChanged);
+    widget.images?.addListener(_onImagesUpdated);
     _pc.addListener(_onScrollPageChanged);
     _pc.addListener(_onCurlTick);
     final maxIdx = math.max(0, widget.chapters.length - 1);
@@ -606,14 +628,19 @@ class NativeReaderViewState extends State<NativeReaderView>
           ..addStatusListener(_onFreeCurlSettleStatus);
   }
 
-  bool get _needsClock => _anySlot(widget.settings, RunningContent.time);
+  bool get _needsClock =>
+      _anySlot(widget.settings, RunningContent.time) ||
+      _anySlot(widget.settings, RunningContent.batteryTime);
 
-  bool get _needsBattery => _anySlot(widget.settings, RunningContent.battery);
+  bool get _needsBattery =>
+      _anySlot(widget.settings, RunningContent.battery) ||
+      _anySlot(widget.settings, RunningContent.batteryTime);
 
   @override
   void dispose() {
     widget.previewListenable?.removeListener(_onLivePreviewChanged);
     widget.marginPreviewListenable?.removeListener(_onMarginPreviewChanged);
+    widget.images?.removeListener(_onImagesUpdated);
     _selectionTurnTimer?.cancel();
     _selectionHandles.dispose();
     _clockTimer?.cancel();
@@ -720,18 +747,34 @@ class NativeReaderViewState extends State<NativeReaderView>
   int _spreadCount(Pagination pag) =>
       (pag.pageCount / _pagesPerView).ceil().clamp(1, 1 << 30);
 
-  /// 取某章的排版（带缓存；版式变化时整体失效）。
-  ChapterLayout _layoutOf(int chapterIdx, ReaderTypeSpec spec) {
-    if (_layoutCacheSignature != spec.signature) {
+  /// 取某章的排版（带缓存；版式 / 版心 / 图片尺寸版本变化时整体失效）。
+  ///
+  /// 图片显示尺寸在排版时按版心算好存进段落（测量与渲染共用），所以
+  /// 排版缓存必须认尺寸。
+  ChapterLayout _layoutOf(int chapterIdx, ReaderTypeSpec spec, Size size) {
+    final imagesRev = widget.images?.revision ?? 0;
+    final key = (spec.signature, size.width, size.height, imagesRev);
+    if (_layoutCacheKey != key) {
       _layoutCache.clear();
-      _layoutCacheSignature = spec.signature;
+      _layoutCacheKey = key;
     }
     final cached = _layoutCache[chapterIdx];
     if (cached != null) return cached;
     if (_layoutCache.length > 8) _layoutCache.clear();
+    // 精排 + 有图库：按原书尺寸预留图片行。非精排/无图库时传 null，
+    // 占位符只留极小行位（非精排不画图，保持旧行为）。
+    final library = widget.images;
+    final imageCtx = spec.preciseTypesetting && library != null
+        ? ImageLayoutContext(
+            library: library,
+            contentWidth: size.width,
+            maxHeight: size.height,
+          )
+        : null;
     final layout = ChapterLayout.build(
       chapter: widget.chapters[chapterIdx],
       spec: spec,
+      images: imageCtx,
     );
     _layoutCache[chapterIdx] = layout;
     return layout;
@@ -744,7 +787,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     double height,
     double scale,
   ) {
-    final layout = _layoutOf(chapterIdx, spec);
+    final layout = _layoutOf(chapterIdx, spec, Size(width, height));
     final key = PaginationKey(
       chapterIdx: chapterIdx,
       width: width,
@@ -781,6 +824,19 @@ class NativeReaderViewState extends State<NativeReaderView>
         if (mounted) setState(() {});
       });
     }
+    // 图片库换绑（首次就绪 / 换书）：尺寸版本会变，build 的 stale 检查
+    // 会触发重排；这里先刷新一帧。
+    if (!identical(oldWidget.images, widget.images)) {
+      oldWidget.images?.removeListener(_onImagesUpdated);
+      widget.images?.addListener(_onImagesUpdated);
+      _layoutCache.clear();
+      _layoutCacheKey = null;
+      _paginator.clear();
+      _layoutImagesRev = -1;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   /// 边距直调预览：边距会改变页眉/页脚带高与正文版心，必须重建
@@ -790,6 +846,13 @@ class NativeReaderViewState extends State<NativeReaderView>
     if (next == _liveMarginPreview) return;
     if (!mounted) return;
     setState(() => _liveMarginPreview = next);
+  }
+
+  /// 图片尺寸就绪（revision 递增）：刷新一帧，build 的 stale 检查会
+  /// 清掉旧分页并按真实尺寸重排。
+  void _onImagesUpdated() {
+    if (!mounted) return;
+    setState(() {});
   }
 
   void _onLivePreviewChanged() {
@@ -912,13 +975,17 @@ class NativeReaderViewState extends State<NativeReaderView>
             textAreaH,
           );
         } else {
+          final imagesRev = widget.images?.revision ?? 0;
           final stale =
               _pagination == null ||
               _paginationChapter != _chapterIdx ||
               _layoutSize != size ||
               _layoutScale != scale ||
-              _paginationSignature != spec.metricsSignature;
+              _paginationSignature != spec.metricsSignature ||
+              _layoutImagesRev != imagesRev;
           if (stale) {
+            // 图片尺寸版本变了：旧分页/测量全部作废（占位行高已变）。
+            if (imagesRev != _layoutImagesRev) _paginator.clear();
             // 先把当前页按新设置画出来，再防抖后全章分帧重排。
             _schedulePreview(
               widget.settings,
@@ -1335,7 +1402,7 @@ class NativeReaderViewState extends State<NativeReaderView>
   ) {
     if (_chapterIdx < 0 || _chapterIdx >= widget.chapters.length) return null;
     final total = Stopwatch()..start();
-    final layout = _layoutOf(_chapterIdx, spec);
+    final layout = _layoutOf(_chapterIdx, spec, size);
     final layoutUs = total.elapsedMicroseconds;
     final measurement = _paginator.measurementFor(
       layout: layout,
@@ -1466,7 +1533,9 @@ class NativeReaderViewState extends State<NativeReaderView>
     void start() {
       _reflowPending = false;
       if (!mounted) return;
-      _startReflow(settings, spec, size, scale);
+      final token = ++_reflowToken;
+      _reflowRunning = true;
+      unawaited(_startReflow(token, settings, spec, size, scale));
     }
 
     if (immediate) {
@@ -1495,13 +1564,31 @@ class NativeReaderViewState extends State<NativeReaderView>
     });
   }
 
-  void _startReflow(
+  /// 全章重排入口。精排图片：先把本章图片的尺寸补齐（几十毫秒），再
+  /// 排版分页，避免「先按兜底尺寸排、尺寸到了再跳版」。
+  Future<void> _startReflow(
+    int token,
     ReadingSettings settings,
     ReaderTypeSpec spec,
     Size size,
     double scale,
-  ) {
-    final layout = _layoutOf(_chapterIdx, spec);
+  ) async {
+    final library = widget.images;
+    if (library != null &&
+        spec.preciseTypesetting &&
+        _chapterIdx >= 0 &&
+        _chapterIdx < widget.chapters.length) {
+      final refs = [
+        for (final image in widget.chapters[_chapterIdx].images) image.ref,
+      ];
+      if (refs.isNotEmpty && !library.hasDimsFor(refs)) {
+        await library.ensureDims(refs);
+        // 等尺寸期间版式/位置/尺寸又变了：这轮作废（scheduleReflow 的
+        // key 变化会发起新一轮）。
+        if (!mounted || token != _reflowToken) return;
+      }
+    }
+    final layout = _layoutOf(_chapterIdx, spec, size);
     final key = PaginationKey(
       chapterIdx: _chapterIdx,
       width: size.width,
@@ -1512,6 +1599,8 @@ class NativeReaderViewState extends State<NativeReaderView>
     final cached = _paginator.cached(key);
     if (cached != null) {
       _publishPagination(cached, layout, spec, size, scale);
+      _reflowRunning = false;
+      _preloadNeighborImageDims(spec);
       return;
     }
     final measurement = _paginator.measurementFor(
@@ -1526,10 +1615,31 @@ class NativeReaderViewState extends State<NativeReaderView>
       key: key,
       measurement: measurement,
     );
-    final token = ++_reflowToken;
-    _reflowRunning = true;
     final anchor = _anchorChapterOffset();
-    unawaited(_runReflow(token, task, layout, spec, size, scale, anchor));
+    await _runReflow(token, task, layout, spec, size, scale, anchor);
+    _preloadNeighborImageDims(spec);
+  }
+
+  /// 预热图片尺寸（默认相邻章；`includeSelf` 时含本章，落章补齐用）。
+  void _preloadNeighborImageDims(
+    ReaderTypeSpec spec, {
+    bool includeSelf = false,
+  }) {
+    final library = widget.images;
+    if (library == null || !spec.preciseTypesetting) return;
+    final targets = <int>[
+      if (includeSelf) _chapterIdx,
+      _chapterIdx - 1,
+      _chapterIdx + 1,
+    ];
+    for (final neighbor in targets) {
+      if (neighbor < 0 || neighbor >= widget.chapters.length) continue;
+      final refs = [
+        for (final image in widget.chapters[neighbor].images) image.ref,
+      ];
+      if (refs.isEmpty || library.hasDimsFor(refs)) continue;
+      unawaited(library.ensureDims(refs));
+    }
   }
 
   Future<void> _runReflow(
@@ -1571,6 +1681,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     _layoutSize = size;
     _layoutScale = scale;
     _paginationSignature = spec.metricsSignature;
+    _layoutImagesRev = widget.images?.revision ?? 0;
     _pendingJump = true;
     _pendingPage = -1;
     _offsetForPending = anchor ?? _anchorChapterOffset();
@@ -2243,16 +2354,61 @@ class NativeReaderViewState extends State<NativeReaderView>
       textScaler: TextScaler.linear(scale),
       text: TextSpan(style: layout.spec.bodyStyle, children: spans),
     );
-    if (widget.onSelection == null || _previewPage != null) return content;
-    return _SelectionRun(
-      key: ValueKey('run-$chapterIdx-$page-$runIndex'),
-      runs: _selectionRuns,
-      chapter: chapterIdx,
-      page: page,
-      layout: layout,
-      run: run,
-      child: content,
-    );
+    // 精排图片：本 run 里有图片占位符时，包一层图片绘制层（文字排版
+    // 完全不变，图片画在占位行上）。
+    final placements = <LayoutImage>[
+      for (final paragraph in run.paragraphs) ...paragraph.images,
+    ];
+    Widget result =
+        widget.images != null && placements.any((image) => image.ref != null)
+        ? _ImageRunHost(
+            run: run,
+            placements: placements,
+            library: widget.images!,
+            child: content,
+          )
+        : content;
+    if (widget.onSelection != null && _previewPage == null) {
+      result = _SelectionRun(
+        key: ValueKey('run-$chapterIdx-$page-$runIndex'),
+        runs: _selectionRuns,
+        chapter: chapterIdx,
+        page: page,
+        layout: layout,
+        run: run,
+        child: result,
+      );
+    }
+    final stripes = <(int, int, Color, bool)>[];
+    for (final mark in widget.marks) {
+      if (mark.underline || mark.chapterIndex != chapterIdx) continue;
+      final start = layout.displayOfChapter(mark.start);
+      final end = layout.displayOfChapter(mark.end);
+      for (final paragraph in layout.paragraphs) {
+        if (paragraph.displayEnd <= run.start ||
+            paragraph.displayStart >= run.rangeEnd) {
+          continue;
+        }
+        var body = paragraph.displayStart;
+        while (body < paragraph.displayEnd &&
+            _isIndentChar(layout.displayText.codeUnitAt(body))) {
+          body++;
+        }
+        final from = math.max(math.max(start, body), run.start);
+        final to = math.min(math.min(end, paragraph.displayEnd), run.rangeEnd);
+        if (from < to) {
+          stripes.add((
+            from - run.start,
+            to - run.start,
+            mark.color,
+            mark.marker,
+          ));
+        }
+      }
+    }
+    return stripes.isEmpty
+        ? result
+        : _MarkerStripe(ranges: stripes, child: result);
   }
 
   RenderBox? get _selectionBox =>
@@ -2663,7 +2819,10 @@ class NativeReaderViewState extends State<NativeReaderView>
     double width,
     double scale,
   ) {
-    if (run.align != TextAlign.justify) return const [];
+    if (run.align != TextAlign.justify ||
+        run.paragraphs.any((p) => p.images.isNotEmpty)) {
+      return const [];
+    }
     final key = Object.hash(
       chapterIdx,
       run.start,
@@ -2794,12 +2953,15 @@ class NativeReaderViewState extends State<NativeReaderView>
 
     final highlights = <(int, int, Color)>[];
     final underlines = <(int, int, Color)>[];
+    final dashedLines = <(int, int, Color)>[];
+    final wavyLines = <(int, int, Color)>[];
     void addRange(
       List<(int, int, Color)> target,
       int chapterStart,
       int chapterEnd,
       Color color, {
       bool skipLeadingIndent = false,
+      bool skipParagraphIndent = false,
     }) {
       if (chapterEnd <= chapterStart) return;
       var ds = layout.displayOfChapter(chapterStart) - run.start;
@@ -2824,12 +2986,48 @@ class NativeReaderViewState extends State<NativeReaderView>
         }
         if (a >= b) return;
       }
-      if (b > a) target.add((a, b, color));
+      if (skipParagraphIndent && b > a) {
+        var cursor = a;
+        for (final p in layout.paragraphs) {
+          final indentStart = p.indentStart - run.start;
+          var bodyStart = p.displayStart - run.start;
+          if (indentStart >= b || p.displayEnd <= run.start) continue;
+          while (bodyStart >= 0 &&
+              bodyStart < text.length &&
+              _isIndentChar(text.codeUnitAt(bodyStart))) {
+            bodyStart++;
+          }
+          if (bodyStart <= cursor) continue;
+          final beforeIndent = math.max(cursor, indentStart);
+          if (beforeIndent > cursor) {
+            target.add((cursor, math.min(beforeIndent, b), color));
+          }
+          cursor = math.max(cursor, bodyStart);
+          if (cursor >= b) break;
+          while (cursor < b && _isIndentChar(text.codeUnitAt(cursor))) {
+            cursor++;
+          }
+        }
+        if (cursor < b) target.add((cursor, b, color));
+      } else if (b > a) {
+        target.add((a, b, color));
+      }
     }
 
     for (final m in widget.marks) {
-      if (m.chapterIndex != chapterIdx) continue;
-      addRange(m.underline ? underlines : highlights, m.start, m.end, m.color);
+      // 普通高亮与荧光笔都由 _MarkerStripe 按文字紧框绘制，不用行高撑满的 backgroundColor
+      if (m.chapterIndex != chapterIdx || !m.underline) continue;
+      addRange(
+        switch (m.lineStyle) {
+          TextDecorationStyle.dashed => dashedLines,
+          TextDecorationStyle.wavy => wavyLines,
+          _ => underlines,
+        },
+        m.start,
+        m.end,
+        m.color,
+        skipParagraphIndent: true,
+      );
     }
     final selectionStart = _selectionStart;
     final selectionEnd = _selectionEnd;
@@ -2858,8 +3056,12 @@ class NativeReaderViewState extends State<NativeReaderView>
     }
 
     // 统一成互不重叠的扁平片段（段样式 × 高亮底色 / 下划线）。
-    final parts = <(int, int, TextStyle, Color?, Color?)>[];
-    if (highlights.isEmpty && underlines.isEmpty) {
+    final parts =
+        <(int, int, TextStyle, Color?, (Color, TextDecorationStyle)?)>[];
+    if (highlights.isEmpty &&
+        underlines.isEmpty &&
+        dashedLines.isEmpty &&
+        wavyLines.isEmpty) {
       parts.addAll([
         for (final (a, b, style) in segments) (a, b, style, null, null),
       ]);
@@ -2883,30 +3085,54 @@ class NativeReaderViewState extends State<NativeReaderView>
 
         addCuts(highlights);
         addCuts(underlines);
+        addCuts(dashedLines);
+        addCuts(wavyLines);
         final sorted = cuts.toList()..sort();
         for (var i = 0; i + 1 < sorted.length; i++) {
           final s = sorted[i];
           final e = sorted[i + 1];
           if (e <= s) continue;
           final mid = (s + e) ~/ 2;
-          parts.add((
-            s,
-            e,
-            style,
-            colorAt(highlights, mid),
-            colorAt(underlines, mid),
-          ));
+          final wave = colorAt(wavyLines, mid);
+          final dash = colorAt(dashedLines, mid);
+          final solid = colorAt(underlines, mid);
+          final (Color, TextDecorationStyle)? line = wave != null
+              ? (wave, TextDecorationStyle.wavy)
+              : dash != null
+              ? (dash, TextDecorationStyle.dashed)
+              : solid != null
+              ? (solid, TextDecorationStyle.solid)
+              : null;
+          parts.add((s, e, style, colorAt(highlights, mid), line));
         }
       }
     }
 
     // 端行补偿：每个补偿区间内的叶子 span 追加字距（区间边界处拆开）。
-    return _spansWithJustify(
+    final spans = _spansWithJustify(
       text,
       parts,
       justify,
       layout.spec.bodyStyle.letterSpacing ?? 0.0,
     );
+    var cursor = run.start;
+    return [
+      for (final span in spans)
+        (() {
+          final length = span.toPlainText().length;
+          final start = cursor;
+          cursor += length;
+          if (length == 1 && layout.imageAt(start) != null) {
+            return layout.spanForSegment(
+              start,
+              cursor,
+              const TextStyle(),
+              textScale: _layoutScale,
+            );
+          }
+          return span;
+        })(),
+    ];
   }
 
   /// 缩进类字符：零宽锚 / NBSP / 全角空格 / 半角空格 / 制表符。
@@ -2924,7 +3150,7 @@ class NativeReaderViewState extends State<NativeReaderView>
   /// 保证两边字距口径一致。
   List<InlineSpan> _spansWithJustify(
     String text,
-    List<(int, int, TextStyle, Color?, Color?)> parts,
+    List<(int, int, TextStyle, Color?, (Color, TextDecorationStyle)?)> parts,
     List<_RunJustify> ranges,
     double baseSpacing,
   ) {
@@ -2936,7 +3162,8 @@ class NativeReaderViewState extends State<NativeReaderView>
         if (underline != null) {
           next = next.copyWith(
             decoration: TextDecoration.underline,
-            decorationColor: underline,
+            decorationColor: underline.$1,
+            decorationStyle: underline.$2,
             decorationThickness: 1.6,
           );
         }
@@ -3034,12 +3261,16 @@ class NativeReaderViewState extends State<NativeReaderView>
       case RunningContent.chapterPages:
         return '${ctx.page + 1}/${ctx.pages}';
       case RunningContent.bookPercent:
-        return '${(ctx.bookPercent * 100).round()}%';
+        return '${(ctx.bookPercent * 100).toStringAsFixed(2)}%';
       case RunningContent.bookPages:
         final (page, total) = _bookPagesOf(ctx);
         return '$page/$total';
       case RunningContent.battery:
         return _battery == null ? '--' : '$_battery%';
+      case RunningContent.bookPercentPages:
+        return '${_runningText(RunningContent.bookPercent, ctx)}  ${_runningText(RunningContent.bookPages, ctx)}';
+      case RunningContent.batteryTime:
+        return '${_runningText(RunningContent.battery, ctx)}  ${_runningText(RunningContent.time, ctx)}';
     }
   }
 
@@ -3288,9 +3519,36 @@ class NativeReaderViewState extends State<NativeReaderView>
     _curlFrame.value = null;
   }
 
-  /// 滚动通知总入口：折角翻页可能自己消费掉。
+  /// 滚动通知总入口：折角翻页消费卷边事件；跨章哨兵落定后提交切章。
   bool _onScrollNotification(ScrollNotification notification) {
-    return _onCurlNotification(notification);
+    final handled = _onCurlNotification(notification);
+    if (notification is ScrollEndNotification) {
+      _onScrollEndForChapterSwitch();
+    }
+    return handled;
+  }
+
+  void _onScrollEndForChapterSwitch() {
+    final ctx = _turnCtx;
+    if (ctx == null || !mounted || !_pc.hasClients) return;
+    // 已经切过章（例如无动画翻页同步切章后才派发 ScrollEnd）：忽略旧上下文。
+    if (!identical(_pagination, ctx.pag)) return;
+    final pos = _pc.position;
+    if (!pos.haveDimensions || pos.viewportDimension <= 0) return;
+    final page = (pos.pixels / pos.viewportDimension).round();
+    final spreads = _spreadCount(ctx.pag);
+    final leading = _leadingSentinels;
+    final toPrev = _hasPrev && page == 0;
+    final toNext = _hasNext && page == spreads + leading;
+    if (!toPrev && !toNext) return;
+    _onSpreadChanged(
+      page,
+      ctx.pag,
+      ctx.spec,
+      ctx.columnWidth,
+      ctx.bodyHeight,
+      ctx.scale,
+    );
   }
 
   /// 翻页音效：在**页位跨过目标页的那一刻**响，不等滚动落定。
@@ -3311,12 +3569,25 @@ class NativeReaderViewState extends State<NativeReaderView>
   void _onScrollPageChanged() {
     final ctx = _turnCtx;
     if (ctx == null || !mounted || !_pc.hasClients) return;
+    if (!identical(_pagination, ctx.pag)) return;
     final pos = _pc.position;
     if (!pos.haveDimensions || pos.viewportDimension <= 0) return;
     final page = (pos.pixels / pos.viewportDimension).round();
     if (page == _lastReportedPage) return;
     _lastReportedPage = page;
     _playTurnSound();
+    final spreads = _spreadCount(ctx.pag);
+    final leading = _leadingSentinels;
+    final toPrev = _hasPrev && page == 0;
+    final toNext = _hasNext && page == spreads + leading;
+    if (toPrev || toNext) {
+      // 还在拖动或 220ms 翻页动画中：等滚动落定在哨兵页再切章，
+      // 避免动画半途被截断；落定前哨兵页已经显示目标章的首/末页。
+      final settled =
+          !pos.isScrollingNotifier.value &&
+          (pos.pixels - page * pos.viewportDimension).abs() < 0.5;
+      if (!settled) return;
+    }
     _onSpreadChanged(
       page,
       ctx.pag,
@@ -3358,6 +3629,14 @@ class NativeReaderViewState extends State<NativeReaderView>
     _previewPage = null;
     _previewRequest = null;
     _previewKey = null;
+    final targetPage = toPrev ? target.pagination.pageCount - 1 : 0;
+    final targetSpread = _spreadOf(targetPage);
+    final newLeading = targetChapter > 0 ? 1 : 0;
+    final targetItemIndex = targetSpread + newLeading;
+    final canCorrectNow =
+        _pc.hasClients &&
+        _pc.position.haveDimensions &&
+        _pc.position.viewportDimension > 0;
     setState(() {
       _chapterIdx = targetChapter;
       _paginationChapter = targetChapter;
@@ -3365,10 +3644,27 @@ class NativeReaderViewState extends State<NativeReaderView>
       _pagination = target.pagination;
       _layoutSize = Size(columnWidth, bodyHeight);
       _layoutScale = scale;
-      _pendingJump = true;
-      _pendingPage = toPrev ? target.pagination.pageCount - 1 : 0;
-      _offsetForPending = 0;
+      _layoutImagesRev = widget.images?.revision ?? 0;
+      if (canCorrectNow) {
+        // 同步把滚动偏移改到目标章对应的页位，避免 setState 与下一帧
+        // jumpToPage 之间多画出一帧错误页（小章切小章时最明显）。
+        _lastReportedPage = targetItemIndex;
+        _pc.position.correctPixels(
+          targetItemIndex * _pc.position.viewportDimension,
+        );
+        _pendingJump = false;
+      } else {
+        _pendingJump = true;
+        _pendingPage = targetPage;
+        _offsetForPending = 0;
+      }
     });
+    if (canCorrectNow) {
+      _report(target.pagination, targetSpread * _pagesPerView);
+    }
+    // 哨兵页可能是在图片尺寸就绪前排的：落章后补齐本章与邻章尺寸，
+    // 尺寸到位会递增 revision → stale → 重排。
+    _preloadNeighborImageDims(spec, includeSelf: true);
   }
 
   void _report(Pagination pag, int page) {
@@ -3591,6 +3887,285 @@ class NativeReaderViewState extends State<NativeReaderView>
   }
 }
 
+/// 荧光笔色带占文字框底部三分之一，保持正文布局和命中坐标不变。
+@visibleForTesting
+Rect markerStripeRect(Rect textBox) => Rect.fromLTRB(
+  textBox.left,
+  textBox.bottom - textBox.height / 3,
+  textBox.right,
+  textBox.bottom,
+);
+
+/// 普通高亮紧贴文字框高度（上下略收 1px），避免行距较松时相邻两行连成一片。
+@visibleForTesting
+Rect highlightBandRect(Rect textBox) {
+  final inset = textBox.height > 6 ? 1.0 : 0.0;
+  return Rect.fromLTRB(
+    textBox.left,
+    textBox.top + inset,
+    textBox.right,
+    textBox.bottom - inset,
+  );
+}
+
+class _MarkerStripe extends SingleChildRenderObjectWidget {
+  const _MarkerStripe({required this.ranges, required super.child});
+  final List<(int, int, Color, bool)> ranges;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderMarkerStripe(ranges);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderMarkerStripe renderObject,
+  ) {
+    renderObject.ranges = ranges;
+  }
+}
+
+class _RenderMarkerStripe extends RenderProxyBox {
+  _RenderMarkerStripe(this._ranges);
+  List<(int, int, Color, bool)> _ranges;
+  set ranges(List<(int, int, Color, bool)> value) {
+    _ranges = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    // 正文段与绘制层之间可能隔着图片绘制层（RenderProxyBox）：沿 child
+    // 链找到真正的 RenderParagraph，别把相邻插入层当正文。
+    final paragraph = findRenderParagraph(child);
+    if (paragraph != null) {
+      final canvas = context.canvas;
+      for (final (start, end, color, isMarker) in _ranges) {
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: start, extentOffset: end),
+        );
+        final paint = Paint()..color = color;
+        for (final box in boxes) {
+          final rect = isMarker
+              ? markerStripeRect(box.toRect())
+              : highlightBandRect(box.toRect());
+          canvas.drawRect(rect.shift(offset), paint);
+        }
+      }
+    }
+    super.paint(context, offset);
+  }
+}
+
+/// 沿 ProxyBox 链（选字段/图片绘制层都是 ProxyBox）找到 RenderParagraph。
+RenderParagraph? findRenderParagraph(RenderObject? object) {
+  RenderObject? current = object;
+  while (current != null) {
+    if (current is RenderParagraph) return current;
+    if (current is! RenderProxyBox) break;
+    current = current.child;
+  }
+  return null;
+}
+
+/// 一个正文段（run）的图片绘制层：child（RichText）排完后，在本 run 的
+/// 各图片占位行上把解码好的位图画出来。
+///
+/// 文字排版完全不动——图片行是排版时预留的「字号 1 × height=图片高」
+/// 占位行；这里只在绘制阶段把图片按 [LayoutImage] 的尺寸铺进占位框
+/// （框从渲染对象的 `getBoxesForRange` 量出来，与预留行天然一致）。
+class _ImageRunHost extends StatefulWidget {
+  const _ImageRunHost({
+    required this.run,
+    required this.placements,
+    required this.library,
+    required this.child,
+  });
+
+  final _PageRun run;
+
+  /// 本 run 的图片落点（显示坐标；含 ref 的才会画）。
+  final List<LayoutImage> placements;
+
+  final NativeImageLibrary library;
+
+  final Widget child;
+
+  @override
+  State<_ImageRunHost> createState() => _ImageRunHostState();
+}
+
+class _ImageRunHostState extends State<_ImageRunHost> {
+  final Map<String, ui.Image> _resolved = <String, ui.Image>{};
+  final Set<String> _requested = <String>{};
+  double _dpr = 1;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.library.addListener(_onLibraryChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _dpr = View.of(context).devicePixelRatio;
+    _requestMissing();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ImageRunHost old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.library, widget.library)) {
+      old.library.removeListener(_onLibraryChanged);
+      widget.library.addListener(_onLibraryChanged);
+      _requested.clear();
+      _clearResolved();
+    }
+    _requestMissing();
+  }
+
+  @override
+  void dispose() {
+    widget.library.removeListener(_onLibraryChanged);
+    _clearResolved();
+    super.dispose();
+  }
+
+  void _clearResolved() {
+    for (final image in _resolved.values) {
+      image.dispose();
+    }
+    _resolved.clear();
+  }
+
+  // 图库的通知（尺寸/解码进度）只用来重试还没拿到的图。
+  void _onLibraryChanged() {
+    if (!mounted) return;
+    _requestMissing();
+  }
+
+  void _requestMissing() {
+    for (final placement in widget.placements) {
+      final src = placement.ref?.src;
+      if (src == null ||
+          _resolved.containsKey(src) ||
+          _requested.contains(src) ||
+          !widget.library.canLoad(src)) {
+        continue;
+      }
+      _requested.add(src);
+      final target = (placement.width * _dpr).round().clamp(48, 2048).toInt();
+      final library = widget.library;
+      unawaited(
+        library.decode(src, targetWidth: target).then((image) {
+          if (image == null) return;
+          if (!mounted || !identical(library, widget.library)) {
+            image.dispose();
+            return;
+          }
+          setState(() => _resolved[src] = image);
+        }),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _ImageRunRender(
+    runStart: widget.run.start,
+    placements: widget.placements,
+    images: Map.of(_resolved),
+    child: widget.child,
+  );
+}
+
+class _ImageRunRender extends SingleChildRenderObjectWidget {
+  const _ImageRunRender({
+    required this.runStart,
+    required this.placements,
+    required this.images,
+    required super.child,
+  });
+
+  final int runStart;
+  final List<LayoutImage> placements;
+  final Map<String, ui.Image> images;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderImageRun(runStart, placements, images);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderImageRun renderObject,
+  ) {
+    renderObject
+      ..runStart = runStart
+      ..placements = placements
+      ..images = images;
+  }
+}
+
+class _RenderImageRun extends RenderProxyBox {
+  _RenderImageRun(this._runStart, this._placements, this._images);
+
+  int _runStart;
+  set runStart(int value) {
+    if (_runStart == value) return;
+    _runStart = value;
+    markNeedsPaint();
+  }
+
+  List<LayoutImage> _placements;
+  set placements(List<LayoutImage> value) {
+    if (identical(_placements, value)) return;
+    _placements = value;
+    markNeedsPaint();
+  }
+
+  Map<String, ui.Image> _images;
+  set images(Map<String, ui.Image> value) {
+    if (identical(_images, value)) return;
+    _images = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    if (_images.isEmpty || _placements.isEmpty) return;
+    final paragraph = findRenderParagraph(child);
+    if (paragraph == null) return;
+    for (final placement in _placements) {
+      final image = placement.ref == null ? null : _images[placement.ref!.src];
+      if (image == null) continue;
+      final local = placement.offset - _runStart;
+      if (local < 0) continue;
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: local, extentOffset: local + 1),
+      );
+      if (boxes.isEmpty) continue;
+      final box = boxes.first.toRect();
+      // WidgetSpan gives the exact image rectangle, independent of text scale.
+      final w = placement.width;
+      final h = placement.height;
+      final left = box.left
+          .clamp(0.0, math.max(0.0, size.width - w))
+          .toDouble();
+      final dst = Rect.fromLTWH(left, box.top, w, h).shift(offset);
+      final srcRect =
+          Offset.zero & Size(image.width.toDouble(), image.height.toDouble());
+      context.canvas.drawImageRect(
+        image,
+        srcRect,
+        dst,
+        Paint()..filterQuality = FilterQuality.medium,
+      );
+    }
+  }
+}
+
 /// 注册已挂载的正文段，直接用渲染对象做字符命中及手柄定位。
 class _SelectionRun extends StatefulWidget {
   const _SelectionRun({
@@ -3608,7 +4183,9 @@ class _SelectionRun extends StatefulWidget {
   final int page;
   final ChapterLayout layout;
   final _PageRun run;
-  final RichText child;
+
+  /// 正文（RichText 或「图片绘制层 + RichText」）。
+  final Widget child;
 
   int chapterOffset(int offset) => layout.chapterOfDisplay(run.start + offset);
 
@@ -3617,8 +4194,11 @@ class _SelectionRun extends StatefulWidget {
 }
 
 class _SelectionRunState extends State<_SelectionRun> {
-  RenderParagraph? get paragraph =>
-      context.findRenderObject() as RenderParagraph?;
+  RenderParagraph? get paragraph {
+    final object = context.findRenderObject();
+    if (object is RenderParagraph) return object;
+    return findRenderParagraph(object);
+  }
 
   @override
   void initState() {

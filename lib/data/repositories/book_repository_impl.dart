@@ -15,6 +15,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/db/app_database.dart';
 import '../../core/hlc.dart';
 import '../../core/result.dart';
+import '../../domain/entities/ai_batch_item.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/repositories/book_repository.dart';
 import '../covers/cover_image.dart';
@@ -22,7 +23,8 @@ import '../parsers/epub/epub_parser.dart';
 import '../parsers/plain_text_parser.dart';
 
 /// 生产实现。写库操作均在事务内完成并追加同步日志。
-class BookRepositoryImpl implements BookRepository {
+class BookRepositoryImpl
+    implements BookRepository, ConditionalCategoryRepository {
   /// 构造：注入数据库、HLC 时钟、设备 id 与书籍库根目录。
   BookRepositoryImpl({
     required AppDatabase db,
@@ -667,6 +669,134 @@ class BookRepositoryImpl implements BookRepository {
   }
 
   @override
+  Future<bool> applyAiBookEdit(AiBatchItem item) => _db.transaction(() async {
+    final book = await getById(item.bookId);
+    if (book == null || book.deletedAt != null || !item.stillMatches(book)) {
+      return false;
+    }
+    if (item.categoryChanged) {
+      if (!await applyAiCategory(book.id, item.from, item.to)) return false;
+    }
+    if (item.tagsChanged || item.readStatusChanged || item.ratingChanged) {
+      await setPersonalization(
+        book.id,
+        tags: item.tagsChanged ? item.toTags : null,
+        readStatus: item.readStatusChanged
+            ? BookReadStatus.values.byName(item.toReadStatus!)
+            : null,
+        rating: item.ratingChanged ? item.toRating : null,
+      );
+    }
+    if (item.titleChanged || item.authorChanged) {
+      await updateBookMeta(
+        book.id,
+        title: item.titleChanged ? item.newTitle : null,
+        author: item.authorChanged ? item.toAuthor : null,
+      );
+    }
+    if (item.favoriteChanged) await setFavorite(book.id, item.toFavorite!);
+    if (item.pinnedChanged) await setPinned(book.id, item.toPinned!);
+    return true;
+  });
+
+  @override
+  Future<bool> setCategoryIfUnchanged(
+    String id,
+    String? expected,
+    String next,
+  ) {
+    return _db.transaction(() async {
+      final row = await _db.bookDao.getById(id);
+      if (row == null || row.deletedAt != null || row.category != expected) {
+        return false;
+      }
+      await setPersonalization(id, category: next);
+      return true;
+    });
+  }
+
+  @override
+  Future<bool> applyAiCategory(
+    String id,
+    String? expected,
+    String next,
+  ) => _db.transaction(() async {
+    final row = await _db.bookDao.getById(id);
+    if (row == null || row.deletedAt != null || row.category != expected) {
+      return false;
+    }
+    await setPersonalization(id, category: next);
+    final updated = await _db.bookDao.getById(id);
+    await _db.customStatement(
+      'INSERT OR REPLACE INTO ai_category_undo (book_id, title, previous, applied) VALUES (?, ?, ?, ?)',
+      [id, row.title, row.category, updated!.category ?? ''],
+    );
+    return true;
+  });
+
+  @override
+  Future<Map<String, (String, String?, String)>> loadAiCategoryUndo() async {
+    final rows = await _db
+        .customSelect(
+          'SELECT book_id, title, previous, applied FROM ai_category_undo',
+        )
+        .get();
+    return {
+      for (final row in rows)
+        row.read<String>('book_id'): (
+          row.read<String>('title'),
+          row.readNullable<String>('previous'),
+          row.read<String>('applied'),
+        ),
+    };
+  }
+
+  @override
+  Future<void> importAiCategoryUndo(
+    Map<String, (String, String?, String)> records,
+  ) => _db.transaction(() async {
+    for (final entry in records.entries) {
+      final book = await _db.bookDao.getById(entry.key);
+      final (title, previous, applied) = entry.value;
+      if (book == null ||
+          book.deletedAt != null ||
+          (book.category ?? '') != applied) {
+        continue;
+      }
+      await _db.customStatement(
+        'INSERT OR IGNORE INTO ai_category_undo (book_id, title, previous, applied) VALUES (?, ?, ?, ?)',
+        [entry.key, title, previous, applied],
+      );
+    }
+  });
+  @override
+  Future<bool> undoAiCategory(String id) => _db.transaction(() async {
+    final records = await _db
+        .customSelect(
+          'SELECT previous, applied FROM ai_category_undo WHERE book_id = ?',
+          variables: [Variable.withString(id)],
+        )
+        .get();
+    if (records.isEmpty) return false;
+    final record = records.single;
+    final book = await _db.bookDao.getById(id);
+    final applied = record.read<String>('applied');
+    if (book == null ||
+        book.deletedAt != null ||
+        (book.category ?? '') != applied) {
+      return false;
+    }
+    await setPersonalization(
+      id,
+      category: record.readNullable<String>('previous') ?? '',
+    );
+    await _db.customStatement(
+      'DELETE FROM ai_category_undo WHERE book_id = ?',
+      [id],
+    );
+    return true;
+  });
+  @override
   Future<void> setPersonalization(
     String bookId, {
     int? rating,
@@ -885,6 +1015,34 @@ class BookRepositoryImpl implements BookRepository {
   }
 
   @override
+  Future<void> setPreciseTypesetting(String bookId, bool enabled) async {
+    final row = await _db.bookDao.getById(bookId);
+    if (row == null || row.preciseTypesetting == enabled) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final hlc = _hlcClock.tick();
+    final updated = _mapBook(
+      row,
+    ).copyWith(preciseTypesetting: enabled, updatedAt: now, hlc: hlc.encode());
+    await _db.transaction(() async {
+      await (_db.update(_db.books)..where((t) => t.id.equals(bookId))).write(
+        BooksCompanion(
+          preciseTypesetting: Value(enabled),
+          updatedAt: Value(now),
+          hlc: Value(hlc.encode()),
+        ),
+      );
+      await _appendSyncOp(
+        entity: 'book',
+        entityId: bookId,
+        op: 'upsert',
+        payload: jsonEncode(bookToJson(updated)),
+        hlc: hlc,
+        createdAt: now,
+      );
+    });
+  }
+
+  @override
   Future<void> setPinned(String bookId, bool pinned) async {
     final row = await _db.bookDao.getById(bookId);
     if (row == null) return;
@@ -972,9 +1130,7 @@ class BookRepositoryImpl implements BookRepository {
       await (_db.delete(
         _db.readingProgress,
       )..where((t) => t.bookId.equals(bookId))).go();
-      await (_db.delete(
-        _db.readingSessions,
-      )..where((t) => t.bookId.equals(bookId))).go();
+      await _db.deleteBookSessions(bookId);
       await (_db.delete(
         _db.chapters,
       )..where((t) => t.bookId.equals(bookId))).go();
@@ -1088,6 +1244,7 @@ class BookRepositoryImpl implements BookRepository {
     category: row.category,
     pinnedAt: row.pinnedAt,
     isFavorite: row.isFavorite,
+    preciseTypesetting: row.preciseTypesetting,
     deletedAt: row.deletedAt,
     metaJson: row.metaJson,
     hlc: row.hlc,
@@ -1124,9 +1281,33 @@ class BookRepositoryImpl implements BookRepository {
     category: Value(b.category),
     pinnedAt: Value(b.pinnedAt),
     isFavorite: Value(b.isFavorite),
+    preciseTypesetting: Value(b.preciseTypesetting),
     deletedAt: Value(b.deletedAt),
     metaJson: Value(b.metaJson),
   );
+}
+
+/// 升级补种（v3.13.0，一次性）：精排从「全局排版设置、随主题快照切换」
+/// 改成「每本书自己的属性」。
+///
+/// [legacyEnabled] 是升级前全局开关的值。它当时是开的话，把书架上已有的书
+/// 全部补种成开——升级后看到的效果与升级前完全一致，之后在排版面板里按书
+/// 调整；当时是关就不用动（新列默认关）。
+///
+/// 只改本地行、不动 HLC、不记同步日志：这是本机显示状态的平移，不是用户
+/// 的一次新修改（别的设备各按自己升级前的开关补种）；用户在面板里按书切换
+/// 时才走 [BookRepositoryImpl.setPreciseTypesetting] 正常同步。
+///
+/// 返回补种的书数。
+Future<int> seedLegacyPreciseTypesetting(
+  AppDatabase db, {
+  required bool legacyEnabled,
+}) async {
+  if (!legacyEnabled) return 0;
+  return (db.update(db.books)..where(
+        (b) => b.deletedAt.isNull() & b.preciseTypesetting.equals(false),
+      ))
+      .write(const BooksCompanion(preciseTypesetting: Value(true)));
 }
 
 /// 导入/覆盖导入解析出的章节行（EPUB 与 TXT 统一成同一种结构）。

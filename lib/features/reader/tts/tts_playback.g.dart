@@ -6,7 +6,7 @@ part of 'tts_playback.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$ttsPlaybackHash() => r'99ad6b2c7f3446513fb65c85f1e932e810b79748';
+String _$ttsPlaybackHash() => r'b8341c5fec28404c6588b39741930dfcacf9c972';
 
 /// 全局听书控制器（keepAlive 单例；退出阅读页后继续朗读）。
 ///

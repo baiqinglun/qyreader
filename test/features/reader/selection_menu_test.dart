@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/app/theme/reading_theme.dart';
+import 'package:qy_reader/domain/entities/annotation.dart';
 import 'package:qy_reader/features/reader/reader_bridge_events.dart';
 import 'package:qy_reader/features/reader/widgets/selection_menu.dart';
 
@@ -83,5 +84,79 @@ void main() {
     await tester.tap(find.text('定位'));
     await tester.pump();
     expect(locateTaps, 1);
+  });
+
+  testWidgets('选区菜单可切换标注颜色', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    AnnotationColor? picked;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              SelectionMenu(
+                rect: const SelectionRect(
+                  left: 20,
+                  top: 300,
+                  width: 1,
+                  height: 1,
+                ),
+                theme: ReadingTheme.paper,
+                selectedColor: AnnotationColor.yellow,
+                onColorSelected: (c) => picked = c,
+                onCopy: () {},
+                onUnderline: () {},
+                onHighlight: () {},
+                onNote: () {},
+                onListen: () {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('selection-color-purple')));
+    await tester.pump();
+    expect(picked, AnnotationColor.purple);
+  });
+
+  testWidgets('选区菜单传入 onAskAi 时显示「问AI」并回调', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var asked = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              SelectionMenu(
+                rect: const SelectionRect(
+                  left: 20,
+                  top: 300,
+                  width: 1,
+                  height: 1,
+                ),
+                theme: ReadingTheme.paper,
+                onCopy: () {},
+                onUnderline: () {},
+                onHighlight: () {},
+                onNote: () {},
+                onListen: () {},
+                onAskAi: () => asked++,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('问AI'), findsOneWidget);
+    await tester.tap(find.text('问AI'));
+    await tester.pump();
+    expect(asked, 1);
   });
 }

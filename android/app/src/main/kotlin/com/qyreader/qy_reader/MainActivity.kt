@@ -177,6 +177,29 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        // 听书保活：朗读期间挂前台服务 + 唤醒锁（熄屏 / 切后台后进程不被冻结），
+        // 通知栏的「暂停/继续」「停止」经这里送回 Dart。见 TtsPlaybackService。
+        TtsPlaybackChannel.register(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qyreader/ai_activity")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start", "stop" -> try {
+                        AiRequestService.setActive(applicationContext, call.method == "start")
+                        result.success(null)
+                    } catch (e: RuntimeException) {
+                        result.error("ai_background", e.message, null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onDestroy() {
+        // 引擎随 Activity 销毁，Dart 侧的听书控制器不复存在：撤掉前台服务，
+        // 免得留一条「正在朗读」的僵尸通知。
+        if (shouldDestroyEngineWithHost()) AiRequestService.setActive(applicationContext, false)
+        TtsPlaybackChannel.release(this)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

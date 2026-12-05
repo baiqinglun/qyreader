@@ -29,8 +29,10 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     // flutter_tts 通道兜底（FakeAsync 下未 mock 的平台调用会挂起）
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('flutter_tts'),
-            (call) async => null);
+        .setMockMethodCallHandler(
+          const MethodChannel('flutter_tts'),
+          (call) async => null,
+        );
   });
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -90,9 +92,7 @@ void main() {
     expect(play.onTap, isNotNull);
   });
 
-  testWidgets('设置面板：引擎 / 定时 / 背景音乐可选（选内置雨声写入设置）', (
-    tester,
-  ) async {
+  testWidgets('设置面板：引擎 / 定时 / 背景音乐可选（选内置雨声写入设置）', (tester) async {
     await pumpPage(tester);
 
     // 打开设置面板（底栏「设置」或 ⏰）
@@ -115,6 +115,78 @@ void main() {
     ).read(ttsSettingsControllerProvider);
     expect(state.bgmId, 'builtin-rain');
     // 选中后出现音量行
-    expect(find.byKey(const ValueKey('tts-settings-bgm-volume')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('tts-settings-bgm-volume')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('定时后听书页显示倒计时（m:ss / h:mm:ss）；取消后消失', (tester) async {
+    await pumpPage(
+      tester,
+      overrides: [ttsPlaybackProvider.overrideWith(_FakePlayingTts.new)],
+    );
+    // 没定时：定时按钮在，但没有倒计时
+    expect(find.byKey(const ValueKey('tts-page-timer')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tts-page-countdown')), findsNothing);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(TtsPage)),
+    );
+    final tts = container.read(ttsPlaybackProvider.notifier);
+    tts.remaining.value = const Duration(minutes: 12, seconds: 34);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tts-page-countdown')), findsOneWidget);
+    expect(find.text('12:34'), findsOneWidget);
+
+    tts.remaining.value = const Duration(hours: 1, minutes: 5, seconds: 9);
+    await tester.pump();
+    expect(find.text('1:05:09'), findsOneWidget);
+
+    tts.remaining.value = null;
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tts-page-countdown')), findsNothing);
+
+    // 定了时按钮仍能打开设置面板（改时长 / 取消）
+    tts.remaining.value = const Duration(minutes: 5);
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('tts-page-timer')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tts-settings-engine')), findsOneWidget);
+    tts.remaining.value = null;
+  });
+
+  testWidgets('朗读中在设置面板选「N 分」：立即显示剩余时间', (tester) async {
+    await pumpPage(
+      tester,
+      overrides: [ttsPlaybackProvider.overrideWith(_FakePlayingTts.new)],
+    );
+    await tester.tap(find.byKey(const ValueKey('tts-page-timer')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('tts-settings-timer-remaining')),
+      findsNothing,
+    );
+
+    // 原来只写设置：朗读中选了「5 分」倒计时根本不走、界面也不显示
+    await tester.tap(find.byKey(const ValueKey('tts-settings-timer-5')));
+    await tester.pump();
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('tts-settings-timer-remaining')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('剩余 5:00'), findsOneWidget);
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byKey(const ValueKey('tts-settings-timer-5'))),
+    );
+    // 收尾：取消定时（假控制器不走 onDispose，别把周期定时器留给测试框架）
+    container.read(ttsPlaybackProvider.notifier).applySleepTimer(0);
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('tts-settings-timer-remaining')),
+      findsNothing,
+    );
   });
 }

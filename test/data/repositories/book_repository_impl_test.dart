@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/core/db/app_database.dart';
 import 'package:qy_reader/core/hlc.dart';
 import 'package:qy_reader/data/repositories/book_repository_impl.dart';
+import 'package:qy_reader/domain/entities/ai_batch_item.dart';
 import 'package:qy_reader/domain/entities/book.dart';
 import 'package:qy_reader/features/shelf/shelf_controller.dart';
 
@@ -56,6 +57,39 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
+  test('审批同时改分类与标签时保护已编辑字段，写入失败整本回滚', () async {
+    final result = await repo.importFromFile(epubFile.path);
+    final book = result.when(
+      ok: (b) => b,
+      failure: (e) => throw StateError('$e'),
+    );
+    final item = AiBatchItem(
+      bookId: book.id,
+      title: book.title,
+      from: null,
+      to: '小说',
+      fromTags: const [],
+      toTags: const ['科幻'],
+    );
+    await repo.setPersonalization(book.id, tags: ['已手改']);
+    expect(await repo.applyAiBookEdit(item), isFalse);
+    expect((await repo.getById(book.id))!.category, isNull);
+    await repo.setPersonalization(book.id, tags: []);
+    await db.customStatement(
+      'CREATE TRIGGER reject_tags BEFORE UPDATE OF tags ON books '
+      "WHEN NEW.tags IS NOT NULL BEGIN SELECT RAISE(ABORT, 'failure'); END",
+    );
+    await expectLater(repo.applyAiBookEdit(item), throwsA(anything));
+    expect((await repo.getById(book.id))!.category, isNull);
+    expect(await repo.loadAiCategoryUndo(), isEmpty);
+    await db.customStatement('DROP TRIGGER reject_tags');
+    expect(await repo.applyAiBookEdit(item), isTrue);
+    final updated = (await repo.getById(book.id))!;
+    expect(updated.category, '小说');
+    expect(updated.tags, ['科幻']);
+    expect(await repo.applyAiBookEdit(item), isFalse);
+  });
+
   test('v6 书库升级后保留书籍并默认未收藏', () async {
     final path = '${tempDir.path}/migration.sqlite';
     final oldDb = AppDatabase(NativeDatabase(File(path)));
@@ -71,13 +105,100 @@ void main() {
       failure: (e) => throw StateError('$e'),
     );
     await oldDb.customStatement('ALTER TABLE books DROP COLUMN is_favorite');
+    // v9 新增的精排列同样拿掉，这才是一个货真价实的 v6 库
+    await oldDb.customStatement(
+      'ALTER TABLE books DROP COLUMN precise_typesetting',
+    );
     await oldDb.customStatement('PRAGMA user_version = 6');
     await oldDb.close();
     final upgraded = AppDatabase(NativeDatabase(File(path)));
     final row = await upgraded.bookDao.getById(book.id);
     expect(row?.title, book.title);
     expect(row?.isFavorite, isFalse);
+    expect(row?.preciseTypesetting, isFalse);
     await upgraded.close();
+  });
+
+  test('v8 书库升级到 v9：书籍保留，精排新列默认关', () async {
+    final path = '${tempDir.path}/migration-v8.sqlite';
+    final oldDb = AppDatabase(NativeDatabase(File(path)));
+    final oldRepo = BookRepositoryImpl(
+      db: oldDb,
+      hlcClock: HlcClock(deviceId: 'testdev1'),
+      deviceId: 'testdev1',
+      libraryDir: tempDir,
+    );
+    final result = await oldRepo.importFromFile(epubFile.path);
+    final book = result.when(
+      ok: (b) => b,
+      failure: (e) => throw StateError('$e'),
+    );
+    await oldRepo.setFavorite(book.id, true);
+    // 伪造 v8 库：当前建表后去掉 v9 才加的精排列
+    await oldDb.customStatement(
+      'ALTER TABLE books DROP COLUMN precise_typesetting',
+    );
+    await oldDb.customStatement('PRAGMA user_version = 8');
+    await oldDb.close();
+
+    final upgraded = AppDatabase(NativeDatabase(File(path)));
+    final repo8 = BookRepositoryImpl(
+      db: upgraded,
+      hlcClock: HlcClock(deviceId: 'testdev1'),
+      deviceId: 'testdev1',
+      libraryDir: tempDir,
+    );
+    final migrated = (await repo8.getById(book.id))!;
+    expect(migrated.title, book.title);
+    expect(migrated.isFavorite, isTrue, reason: '升级不动已有的列');
+    expect(migrated.preciseTypesetting, isFalse, reason: '新列默认关');
+    // 升级后按书打开精排能正常落库
+    await repo8.setPreciseTypesetting(book.id, true);
+    expect((await repo8.getById(book.id))!.preciseTypesetting, isTrue);
+    await upgraded.close();
+  });
+
+  test('精排按书写入书籍并生成同步操作', () async {
+    final first = (await repo.importFromFile(
+      epubFile.path,
+    )).when(ok: (b) => b, failure: (e) => throw StateError('$e'));
+    await repo.setPreciseTypesetting(first.id, true);
+    final updated = (await repo.getById(first.id))!;
+    expect(updated.preciseTypesetting, isTrue);
+    expect(bookFromJson(bookToJson(updated)).preciseTypesetting, isTrue);
+    final ops = await db.select(db.syncOps).get();
+    final payload = jsonDecode(ops.last.payload) as Map<String, dynamic>;
+    expect(ops.last.entity, 'book');
+    expect(payload['preciseTypesetting'], isTrue);
+
+    // 值没变时不产生新的同步操作；再关回去正常落库
+    final before = ops.length;
+    await repo.setPreciseTypesetting(first.id, true);
+    expect((await db.select(db.syncOps).get()).length, before);
+    await repo.setPreciseTypesetting(first.id, false);
+    expect((await repo.getById(first.id))!.preciseTypesetting, isFalse);
+  });
+
+  test('升级补种：旧全局精排为开时补种未删除的书，不动同步日志', () async {
+    final imported = await repo.importFromFile(epubFile.path);
+    final book = imported.when(
+      ok: (b) => b,
+      failure: (e) => throw StateError('$e'),
+    );
+    final opsBefore = (await db.select(db.syncOps).get()).length;
+
+    final seeded = await seedLegacyPreciseTypesetting(db, legacyEnabled: true);
+    expect(seeded, 1);
+    expect((await repo.getById(book.id))!.preciseTypesetting, isTrue);
+    // 不是用户的一次修改：不追加 sync_ops
+    expect((await db.select(db.syncOps).get()).length, opsBefore);
+    // 幂等：没有可补种的书了
+    expect(await seedLegacyPreciseTypesetting(db, legacyEnabled: true), 0);
+
+    // 旧全局开关是关：什么都不动
+    await repo.setPreciseTypesetting(book.id, false);
+    expect(await seedLegacyPreciseTypesetting(db, legacyEnabled: false), 0);
+    expect((await repo.getById(book.id))!.preciseTypesetting, isFalse);
   });
 
   test('收藏写入书籍并生成同步操作，取消收藏可往返', () async {
@@ -96,6 +217,32 @@ void main() {
     expect((await repo.getById(book.id))!.isFavorite, isFalse);
   });
 
+  test('AI 分类和撤销记录原子写入，冲突不覆盖', () async {
+    final result = await repo.importFromFile(epubFile.path);
+    final book = result.when(
+      ok: (b) => b,
+      failure: (e) => throw StateError('$e'),
+    );
+    await db.customStatement(
+      "CREATE TRIGGER fail_ai_undo BEFORE INSERT ON ai_category_undo BEGIN SELECT RAISE(ABORT, 'failed'); END",
+    );
+    await expectLater(
+      repo.applyAiCategory(book.id, null, '小说'),
+      throwsA(anything),
+    );
+    expect((await repo.getById(book.id))!.category, isNull);
+    expect(await repo.loadAiCategoryUndo(), isEmpty);
+    await db.customStatement('DROP TRIGGER fail_ai_undo');
+    expect(await repo.applyAiCategory(book.id, null, '小说'), isTrue);
+    expect((await repo.loadAiCategoryUndo())[book.id]!.$2, isNull);
+    await repo.setPersonalization(book.id, category: '历史');
+    expect(await repo.undoAiCategory(book.id), isFalse);
+    expect((await repo.getById(book.id))!.category, '历史');
+    await repo.setPersonalization(book.id, category: '小说');
+    expect(await repo.undoAiCategory(book.id), isTrue);
+    expect((await repo.getById(book.id))!.category, isNull);
+    expect(await repo.loadAiCategoryUndo(), isEmpty);
+  });
   group('importFromFile', () {
     test('导入成功：写 books/chapters 且同事务追加 sync_ops', () async {
       final result = await repo.importFromFile(epubFile.path);

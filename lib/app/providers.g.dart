@@ -82,7 +82,7 @@ final libraryDirectoryProvider = FutureProvider<Directory>.internal(
 @Deprecated('Will be removed in 3.0. Use Ref instead')
 // ignore: unused_element
 typedef LibraryDirectoryRef = FutureProviderRef<Directory>;
-String _$bookRepositoryHash() => r'14f9e9d5cce0bab1a105d381d21d7ae69fba2e57';
+String _$bookRepositoryHash() => r'd8dce5d7c4012e52dc1842b3f31464ca122f061c';
 
 /// 书籍仓储单例。
 ///

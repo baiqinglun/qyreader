@@ -28,10 +28,16 @@ mixin _$ReadingSettings {
  PageTurnMode get pageTurnMode;/// 翻页音效（默认书页；选「无」静音）。
  PageTurnSound get pageTurnSound;/// 精排：保留书籍自身的排版样式。
 ///
+/// **这是每本书自己的属性，不是全局设置、更不属于主题**（v3.13.0 起；
+/// 按书存在 `Book.preciseTypesetting`，随书籍行同步）。这里的字段只是
+/// 「当前这本书的生效值」的载体：阅读页用当前书的属性填进来再交给排版
+/// （`settings.copyWith(preciseTypesetting: book.preciseTypesetting)`）。
+/// 不落 prefs、不进主题快照——所以换主题不会改变任何一本书的精排。
+///
 /// 关（默认）= 阅读器统一接管字号/行距/颜色，各家 EPUB 观感一致；
 /// 开 = 只有主题底色参与，字号/行距/段落缩进/标题样式全部交给书籍
-/// 自带的 CSS（"精排"）。适合排版讲究的书，也可能被粗糙的 CSS 弄乱，
-/// 所以做成开关而不是默认开启。
+/// 自带的 CSS（"精排"），并按原书尺寸显示插图。适合排版讲究的书，也
+/// 可能被粗糙的 CSS 弄乱，所以在排版面板里按书开关。
  bool get preciseTypesetting;/// 底部进度条显示的是全书进度还是本章进度。
  ProgressScope get progressScope;/// 阅读字体：导入字体的 family 键（`qyfont_xxx`）；空 = 系统默认。
 ///
@@ -331,10 +337,16 @@ class _ReadingSettings implements ReadingSettings {
 @override@JsonKey() final  PageTurnSound pageTurnSound;
 /// 精排：保留书籍自身的排版样式。
 ///
+/// **这是每本书自己的属性，不是全局设置、更不属于主题**（v3.13.0 起；
+/// 按书存在 `Book.preciseTypesetting`，随书籍行同步）。这里的字段只是
+/// 「当前这本书的生效值」的载体：阅读页用当前书的属性填进来再交给排版
+/// （`settings.copyWith(preciseTypesetting: book.preciseTypesetting)`）。
+/// 不落 prefs、不进主题快照——所以换主题不会改变任何一本书的精排。
+///
 /// 关（默认）= 阅读器统一接管字号/行距/颜色，各家 EPUB 观感一致；
 /// 开 = 只有主题底色参与，字号/行距/段落缩进/标题样式全部交给书籍
-/// 自带的 CSS（"精排"）。适合排版讲究的书，也可能被粗糙的 CSS 弄乱，
-/// 所以做成开关而不是默认开启。
+/// 自带的 CSS（"精排"），并按原书尺寸显示插图。适合排版讲究的书，也
+/// 可能被粗糙的 CSS 弄乱，所以在排版面板里按书开关。
 @override@JsonKey() final  bool preciseTypesetting;
 /// 底部进度条显示的是全书进度还是本章进度。
 @override@JsonKey() final  ProgressScope progressScope;

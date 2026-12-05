@@ -126,31 +126,35 @@ class _HomeShellState extends ConsumerState<HomeShell> with RouteAware {
   Widget build(BuildContext context) {
     return Scaffold(
       // 各页面自带 AppBar，这里只放内容 + 底部导航
-      body: IndexedStack(
-        index: _index,
+      body: Stack(
         children: [
-          HomePage(
-            key: ValueKey('home-$_shownTick'),
-            active: _index == HomeTab.home.index,
-            onSelectTab: (tab) => setState(() => _index = tab.index),
+          IndexedStack(
+            index: _index,
+            children: [
+              HomePage(
+                key: ValueKey('home-$_shownTick'),
+                active: _index == HomeTab.home.index,
+                onSelectTab: (tab) => setState(() => _index = tab.index),
+              ),
+              const ShelfPage(),
+              StatsPage(
+                key: ValueKey('stats-$_shownTick'),
+                active: _index == HomeTab.stats.index,
+              ),
+              const SettingsPage(),
+            ],
           ),
-          const ShelfPage(),
-          StatsPage(
-            key: ValueKey('stats-$_shownTick'),
-            active: _index == HomeTab.stats.index,
-          ),
-          const SettingsPage(),
+          const Positioned(right: 16, bottom: 12, child: GlobalTtsBar()),
         ],
       ),
       bottomNavigationBar: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 全局听书控制条：正在听书时（即使已退出书籍）常驻底栏上方，
-          // 点信息区进听书页；阅读页盖住本框架时它自然不可见
-          const GlobalTtsBar(),
-          FloatingNavBar(
-            index: _index,
-            onSelect: (i) => setState(() => _index = i),
+          RepaintBoundary(
+            child: FloatingNavBar(
+              index: _index,
+              onSelect: (i) => setState(() => _index = i),
+            ),
           ),
         ],
       ),

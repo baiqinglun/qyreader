@@ -2,6 +2,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -127,6 +128,87 @@ void main() {
     final op = (await db.select(db.syncOps).get()).single;
     final payload = jsonDecode(op.payload) as Map<String, dynamic>;
     expect(payload['durationMs'], 10 * 60 * 1000);
+  });
+
+  test('跨午夜封顶会话在首页、分时图及书籍排行使用同一时长', () async {
+    final noon = _todayNoon();
+    final midnight = DateTime(noon.year, noon.month, noon.day);
+    await repo.recordSession(
+      bookId: 'overnight',
+      startedAt: midnight
+          .subtract(const Duration(minutes: 15))
+          .millisecondsSinceEpoch,
+      endedAt: midnight.add(const Duration(minutes: 15)).millisecondsSinceEpoch,
+      countedDurationMs: 600001,
+      charsRead: 101,
+    );
+
+    Future<void> checkTotals() async {
+      final home = await repo.overview();
+      final today = await repo.periodStats(StatsPeriod.day, noon);
+      final yesterday = await repo.periodStats(
+        StatsPeriod.day,
+        midnight.subtract(const Duration(hours: 12)),
+      );
+      expect(home.todayDurationMs, today.durationMs);
+      expect(home.todayChars, today.charsRead);
+      expect(today.durationMs, 300000);
+      expect(today.buckets.first.durationMs, today.durationMs);
+      expect(today.books.single.durationMs, today.durationMs);
+      expect(home.totalDurationMs, 600001);
+      expect(today.durationMs + yesterday.durationMs, home.totalDurationMs);
+      expect(today.charsRead + yesterday.charsRead, 101);
+    }
+
+    await checkTotals();
+    await repo.rebuildDailyStats();
+    await checkTotals();
+    await repo.recordSession(
+      bookId: 'other',
+      startedAt: noon.millisecondsSinceEpoch,
+      endedAt: noon.add(const Duration(minutes: 2)).millisecondsSinceEpoch,
+      charsRead: 20,
+    );
+    await db.transaction(() => db.deleteBookSessions('overnight'));
+    expect((await repo.overview()).totalDurationMs, 120000);
+    expect((await repo.overview()).totalDays, 1);
+  });
+
+  test('打开 v9 数据库后自动按会话修正历史缓存', () async {
+    final dir = await Directory.systemTemp.createTemp('qy-stats-upgrade-');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File('${dir.path}/reader.sqlite');
+    final previous = AppDatabase(NativeDatabase(file));
+    final start = _todayNoon().millisecondsSinceEpoch;
+    await previous.insertSessionWithStats(
+      ReadingSessionRow(
+        id: 'old-session',
+        bookId: 'old-book',
+        startedAt: start,
+        endedAt: start + 1800000,
+        durationMs: 600000,
+        charsRead: 100,
+        deviceId: 'old-device',
+      ),
+    );
+    await previous.customStatement(
+      'UPDATE daily_stats SET duration_ms = 1800000',
+    );
+    await previous.customStatement('PRAGMA user_version = 9');
+    await previous.close();
+
+    final upgraded = AppDatabase(NativeDatabase(file));
+    addTearDown(upgraded.close);
+    final rows = await upgraded.select(upgraded.dailyStats).get();
+    expect(rows.map((r) => r.bookId), unorderedEquals(['', 'old-book']));
+    expect(
+      rows.every((r) => r.durationMs == 600000 && r.sessions == 1),
+      isTrue,
+    );
+    expect(
+      (await upgraded.select(upgraded.readingSessions).get()).single.id,
+      'old-session',
+    );
   });
 
   test('recordSession 落库后 bump 统计修订号（首页/统计页据此刷新）', () async {
@@ -382,6 +464,27 @@ void main() {
       // 窗口收窄到 2 天（含今天）：只剩昨天这一条
       final yesterdayOnly = await repo.bookDailyDurations('b1', days: 2);
       expect(yesterdayOnly, hasLength(1));
+    });
+
+    test('rebuildDailyStats 从 reading_sessions 全量重算 daily_stats', () async {
+      final base = _todayNoon();
+      await repo.recordSession(
+        bookId: 'b1',
+        startedAt: base
+            .subtract(const Duration(minutes: 15))
+            .millisecondsSinceEpoch,
+        endedAt: base.millisecondsSinceEpoch,
+        charsRead: 500,
+      );
+      // 模拟 daily_stats 缓存损坏/偏差
+      await db.delete(db.dailyStats).go();
+      expect((await repo.overview()).totalDurationMs, 0);
+
+      await repo.rebuildDailyStats();
+      final after = await repo.overview();
+      expect(after.totalDurationMs, 15 * 60 * 1000);
+      expect(after.totalChars, 500);
+      expect(await repo.bookTotalDurationMs('b1'), 15 * 60 * 1000);
     });
   });
 }

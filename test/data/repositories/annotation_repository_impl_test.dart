@@ -117,6 +117,68 @@ void main() {
     expect(ops, hasLength(4)); // add + setColor + setNote×2
   });
 
+  test('切换标注样式和编辑想法时保留内容与样式', () async {
+    final a = await repo.addHighlight(
+      bookId: 'b1',
+      cfiRange: '',
+      color: AnnotationColor.blue,
+      quotedText: '正文',
+    );
+    await repo.setNote(a.id, '想法');
+    await repo.setStyle(a.id, underline: true);
+    await repo.setNote(a.id, '修改后的想法');
+    var result = (await repo.listForBook('b1')).single;
+    expect(result.type, AnnotationType.underline);
+    expect(result.note, '修改后的想法');
+    await repo.setStyle(a.id, underline: false);
+    result = (await repo.listForBook('b1')).single;
+    expect(result.type, AnnotationType.note);
+    expect(result.note, '修改后的想法');
+  });
+
+  test('新样式及笔记写入后保留并进入同步记录', () async {
+    final a = await repo.addHighlight(
+      bookId: 'b1',
+      cfiRange: '',
+      color: AnnotationColor.yellow,
+      quotedText: '正文',
+    );
+    for (final style in [
+      AnnotationType.dashed,
+      AnnotationType.wavy,
+      AnnotationType.marker,
+    ]) {
+      await repo.setStyle(a.id, style: style);
+      await repo.setNote(a.id, '想法');
+      final row = (await repo.listForBook('b1')).single;
+      expect(row.type, style);
+      expect(row.note, '想法');
+      final ops = await db.select(db.syncOps).get();
+      expect(ops.last.payload, contains('"type":"${style.token}"'));
+    }
+  });
+
+  test('新增颜色可以保存并写入同步记录', () async {
+    final a = await repo.addHighlight(
+      bookId: 'b1',
+      cfiRange: '',
+      color: AnnotationColor.yellow,
+      quotedText: '正文',
+    );
+    for (final color in [
+      AnnotationColor.orange,
+      AnnotationColor.purple,
+      AnnotationColor.teal,
+    ]) {
+      await repo.setColor(a.id, color);
+      expect((await repo.listForBook('b1')).single.color, color);
+      expect(
+        (await db.select(db.syncOps).get()).last.payload,
+        contains('"color":"${color.token}"'),
+      );
+    }
+  });
+
   test('setAnchor 同时更新起点/终点（覆盖导入匹配笔记用）', () async {
     final a = await repo.addHighlight(
       bookId: 'b1',

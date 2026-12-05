@@ -35,6 +35,9 @@ class BookNoteCard extends StatelessWidget {
   static String typeLabel(AnnotationType type) => switch (type) {
     AnnotationType.highlight => '划线',
     AnnotationType.underline => '下划线',
+    AnnotationType.dashed => '虚线',
+    AnnotationType.wavy => '波浪线',
+    AnnotationType.marker => '荧光笔',
     AnnotationType.note => '笔记',
   };
 
@@ -43,6 +46,9 @@ class BookNoteCard extends StatelessWidget {
     AnnotationColor.green => const Color(0xFF4CAF7D),
     AnnotationColor.blue => const Color(0xFF5B9BD5),
     AnnotationColor.rose => const Color(0xFFE57399),
+    AnnotationColor.orange => const Color(0xFFC56B19),
+    AnnotationColor.purple => const Color(0xFF8053B5),
+    AnnotationColor.teal => const Color(0xFF168579),
   };
 
   @override

@@ -311,6 +311,9 @@ class _HomePageState extends ConsumerState<HomePage> {
     final continueReading = continueReadingItems(items);
     final finished = finishedBooks(items);
     final thisYear = finishedThisYear(items);
+    final visibleCards = _cardOrder
+        .where((id) => !_hiddenCards.contains(id))
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -363,47 +366,55 @@ class _HomePageState extends ConsumerState<HomePage> {
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
-                  child: ListView(
+                  child: ListView.builder(
                     key: const PageStorageKey('home-scroll'),
+                    cacheExtent: 600,
+                    itemCount: visibleCards.length,
+                    findChildIndexCallback: (key) {
+                      if (key is! ValueKey<String>) return null;
+                      final index = visibleCards.indexOf(key.value);
+                      return index < 0 ? null : index;
+                    },
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-                    children: [
-                      for (final id in _cardOrder)
-                        if (!_hiddenCards.contains(id)) ...[
-                          switch (id) {
-                            'overview' => _OverviewCard(
-                              stats: stats,
-                              finishedCount: finished.length,
-                              onTap: () => _openTab(HomeTab.stats),
+                    itemBuilder: (context, index) {
+                      final id = visibleCards[index];
+                      return Padding(
+                        key: ValueKey(id),
+                        padding: const EdgeInsets.only(bottom: 18),
+                        child: switch (id) {
+                          'overview' => _OverviewCard(
+                            stats: stats,
+                            finishedCount: finished.length,
+                            onTap: () => _openTab(HomeTab.stats),
+                          ),
+                          'continue' => _ContinueCard(
+                            items: continueReading,
+                            onOpen: (item) => unawaited(_openBook(item)),
+                            onViewAll: () => _openTab(HomeTab.shelf),
+                          ),
+                          'recommendations' => const RecommendationsCard(),
+                          'today' => _TodayGoalCard(
+                            stats: stats,
+                            onOpenStats: () => _openTab(HomeTab.stats),
+                            onEditGoal: () => unawaited(_editDailyGoal()),
+                            onStart: () => unawaited(
+                              _startReading(continueReading, items),
                             ),
-                            'continue' => _ContinueCard(
-                              items: continueReading,
-                              onOpen: (item) => unawaited(_openBook(item)),
-                              onViewAll: () => _openTab(HomeTab.shelf),
-                            ),
-                            'recommendations' => const RecommendationsCard(),
-                            'today' => _TodayGoalCard(
-                              stats: stats,
-                              onOpenStats: () => _openTab(HomeTab.stats),
-                              onEditGoal: () => unawaited(_editDailyGoal()),
-                              onStart: () => unawaited(
-                                _startReading(continueReading, items),
-                              ),
-                            ),
-                            'year' => _YearFinishedCard(
-                              books: thisYear,
-                              goal: _yearlyGoal,
-                              onOpen: (item) => unawaited(_openBook(item)),
-                              onOpenAll: () =>
-                                  unawaited(_openYearFinished(thisYear)),
-                              onEditGoal: () => unawaited(_editYearlyGoal()),
-                              onOpenStats: () => _openTab(HomeTab.stats),
-                            ),
-                            _ => const SizedBox.shrink(),
-                          },
-                          const SizedBox(height: 18),
-                        ],
-                    ],
+                          ),
+                          'year' => _YearFinishedCard(
+                            books: thisYear,
+                            goal: _yearlyGoal,
+                            onOpen: (item) => unawaited(_openBook(item)),
+                            onOpenAll: () =>
+                                unawaited(_openYearFinished(thisYear)),
+                            onEditGoal: () => unawaited(_editYearlyGoal()),
+                            onOpenStats: () => _openTab(HomeTab.stats),
+                          ),
+                          _ => const SizedBox.shrink(),
+                        },
+                      );
+                    },
                   ),
                 ),
               ),

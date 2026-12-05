@@ -111,6 +111,8 @@ void main() {
       find.byKey(const ValueKey('annotation-note-field')),
       '新的想法',
     );
+    await tester.tap(find.text('划线'));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('annotation-color-rose')));
     await tester.tap(find.byKey(const ValueKey('annotation-save')));
     await tester.pumpAndSettle();
@@ -118,6 +120,7 @@ void main() {
     expect(result, isNotNull);
     expect(result!.color, AnnotationColor.rose);
     expect(result!.note, '新的想法');
+    expect(result!.underline, isTrue);
     expect(result!.delete, isFalse);
   });
 
@@ -220,5 +223,74 @@ void main() {
 
     expect(result, isNotNull);
     expect(result!.delete, isTrue);
+  });
+  for (final choice in [
+    (AnnotationType.dashed, '虚线'),
+    (AnnotationType.wavy, '波浪线'),
+    (AnnotationType.marker, '荧光笔'),
+  ]) {
+    testWidgets('编辑标注可选择${choice.$2}', (tester) async {
+      AnnotationEditResult? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async => result = await showAnnotationEditDialog(
+                  context,
+                  annotation: _annotation(note: '想法'),
+                  theme: ReadingTheme.white,
+                ),
+                child: const Text('打开'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(choice.$2));
+      await tester.pump();
+      await tester.ensureVisible(find.byKey(const ValueKey('annotation-save')));
+      await tester.tap(find.byKey(const ValueKey('annotation-save')));
+      await tester.pumpAndSettle();
+      expect(result!.style, choice.$1);
+      expect(result!.note, '想法');
+    });
+  }
+  testWidgets('窄屏可选择新增的颜色', (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    AnnotationEditResult? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async {
+                result = await showAnnotationEditDialog(
+                  context,
+                  annotation: _annotation(),
+                  theme: ReadingTheme.white,
+                );
+              },
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('annotation-color-purple')),
+    );
+    await tester.tap(find.byKey(const ValueKey('annotation-color-purple')));
+    await tester.ensureVisible(find.byKey(const ValueKey('annotation-save')));
+    await tester.tap(find.byKey(const ValueKey('annotation-save')));
+    await tester.pumpAndSettle();
+    expect(result!.color, AnnotationColor.purple);
+    expect(tester.takeException(), isNull);
   });
 }

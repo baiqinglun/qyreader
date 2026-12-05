@@ -438,6 +438,60 @@ class _ReadingDataBookPickerSheet extends StatefulWidget {
 class _ReadingDataBookPickerSheetState
     extends State<_ReadingDataBookPickerSheet> {
   late final Set<String> _selected = {for (final book in widget.books) book.id};
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+  String? _categoryFilter;
+  String? _tagFilter;
+  bool _showFilters = false;
+
+  late final List<String> _categories = () {
+    final set = <String>{};
+    for (final b in widget.books) {
+      final c = b.category?.trim();
+      if (c != null && c.isNotEmpty) set.add(c);
+    }
+    return set.toList()..sort();
+  }();
+
+  late final List<String> _tags = () {
+    final set = <String>{};
+    for (final b in widget.books) {
+      for (final raw in b.tags) {
+        final t = raw.trim();
+        if (t.isNotEmpty) set.add(t);
+      }
+    }
+    return set.toList()..sort();
+  }();
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<Book> _filteredBooks() {
+    final q = _query.trim().toLowerCase();
+    return [
+      for (final b in widget.books)
+        if (_matches(b, q)) b,
+    ];
+  }
+
+  bool _matches(Book b, String q) {
+    if (_categoryFilter != null && (b.category?.trim() ?? '') != _categoryFilter) {
+      return false;
+    }
+    if (_tagFilter != null && !b.tags.any((t) => t.trim() == _tagFilter)) {
+      return false;
+    }
+    if (q.isNotEmpty) {
+      final titleHit = b.title.toLowerCase().contains(q);
+      final authorHit = (b.author ?? '').toLowerCase().contains(q);
+      if (!titleHit && !authorHit) return false;
+    }
+    return true;
+  }
 
   void _toggle(String id) => setState(() {
     if (!_selected.remove(id)) _selected.add(id);
@@ -447,100 +501,209 @@ class _ReadingDataBookPickerSheetState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final filtered = _filteredBooks();
+    final isFiltered =
+        _query.trim().isNotEmpty ||
+        _categoryFilter != null ||
+        _tagFilter != null;
+    final allVisibleSelected =
+        filtered.isNotEmpty &&
+        filtered.every((b) => _selected.contains(b.id));
+
     return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '选择要导出的书籍',
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '选择要导出的书籍',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  TextButton(
-                    key: const ValueKey('reading-data-pick-toggle-all'),
-                    onPressed: () => setState(() {
-                      if (_selected.length == widget.books.length) {
-                        _selected.clear();
-                      } else {
-                        _selected
-                          ..clear()
-                          ..addAll({for (final b in widget.books) b.id});
-                      }
-                    }),
-                    child: Text(
-                      _selected.length == widget.books.length ? '全不选' : '全选',
+                    TextButton(
+                      key: const ValueKey('reading-data-pick-toggle-all'),
+                      onPressed: filtered.isEmpty
+                          ? null
+                          : () => setState(() {
+                              if (allVisibleSelected) {
+                                for (final b in filtered) {
+                                  _selected.remove(b.id);
+                                }
+                              } else {
+                                for (final b in filtered) {
+                                  _selected.add(b.id);
+                                }
+                              }
+                            }),
+                      child: Text(allVisibleSelected ? '全不选' : '全选'),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-              child: Text(
-                '导出书籍信息、进度、笔记书签与阅读时长；'
-                '已选 ${_selected.length}/${widget.books.length} 本',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
+                  ],
                 ),
               ),
-            ),
-            const Divider(height: 1),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: widget.books.length,
-                itemBuilder: (context, index) {
-                  final book = widget.books[index];
-                  final checked = _selected.contains(book.id);
-                  return CheckboxListTile(
-                    key: ValueKey('reading-data-pick-${book.id}'),
-                    value: checked,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    dense: true,
-                    title: Text(
-                      book.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  isFiltered
+                      ? '导出书籍信息、进度、笔记书签与阅读时长；'
+                            '已选 ${_selected.length}/${widget.books.length} 本（匹配 ${filtered.length} 本）'
+                      : '导出书籍信息、进度、笔记书签与阅读时长；'
+                            '已选 ${_selected.length}/${widget.books.length} 本',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('reading-data-pick-search'),
+                        controller: _searchController,
+                        onChanged: (v) => setState(() => _query = v),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.search, size: 20),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  key: const ValueKey(
+                                    'reading-data-pick-search-clear',
+                                  ),
+                                  icon: const Icon(Icons.clear, size: 18),
+                                  onPressed: () => setState(() {
+                                    _searchController.clear();
+                                    _query = '';
+                                  }),
+                                ),
+                          hintText: '搜索书名或作者',
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
                     ),
-                    subtitle: (book.author ?? '').isEmpty
-                        ? null
-                        : Text(
-                            book.author!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                    if (_categories.isNotEmpty || _tags.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      FilterChip(
+                        key: const ValueKey('reading-data-pick-filter-toggle'),
+                        avatar: const Icon(Icons.filter_list, size: 18),
+                        label: Text(
+                          (_categoryFilter != null || _tagFilter != null)
+                              ? '筛选中'
+                              : '筛选',
+                        ),
+                        selected:
+                            _showFilters ||
+                            _categoryFilter != null ||
+                            _tagFilter != null,
+                        onSelected: (_) =>
+                            setState(() => _showFilters = !_showFilters),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (_showFilters && (_categories.isNotEmpty || _tags.isNotEmpty))
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final c in _categories)
+                        FilterChip(
+                          key: ValueKey('reading-data-pick-cat-$c'),
+                          label: Text('分类：$c'),
+                          selected: _categoryFilter == c,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (on) =>
+                              setState(() => _categoryFilter = on ? c : null),
+                        ),
+                      for (final t in _tags)
+                        FilterChip(
+                          key: ValueKey('reading-data-pick-tag-$t'),
+                          label: Text('#$t'),
+                          selected: _tagFilter == t,
+                          visualDensity: VisualDensity.compact,
+                          onSelected: (on) =>
+                              setState(() => _tagFilter = on ? t : null),
+                        ),
+                    ],
+                  ),
+                ),
+              const Divider(height: 1),
+              Flexible(
+                child: filtered.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Center(
+                          child: Text(
+                            '没有匹配的书籍',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
-                    onChanged: (_) => _toggle(book.id),
-                  );
-                },
+                        ),
+                      )
+                    : ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: filtered.length,
+                        itemBuilder: (context, index) {
+                          final book = filtered[index];
+                          final checked = _selected.contains(book.id);
+                          return CheckboxListTile(
+                            key: ValueKey('reading-data-pick-${book.id}'),
+                            value: checked,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            dense: true,
+                            title: Text(
+                              book.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: (book.author ?? '').isEmpty
+                                ? null
+                                : Text(
+                                    book.author!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                            onChanged: (_) => _toggle(book.id),
+                          );
+                        },
+                      ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-              child: FilledButton(
-                key: const ValueKey('reading-data-pick-apply'),
-                onPressed: () {
-                  final picked = [
-                    for (final book in widget.books)
-                      if (_selected.contains(book.id)) book,
-                  ];
-                  Navigator.of(context).pop(picked);
-                },
-                child: Text('导出 ${_selected.length} 本'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: FilledButton(
+                  key: const ValueKey('reading-data-pick-apply'),
+                  onPressed: () {
+                    final picked = [
+                      for (final book in widget.books)
+                        if (_selected.contains(book.id)) book,
+                    ];
+                    Navigator.of(context).pop(picked);
+                  },
+                  child: Text('导出 ${_selected.length} 本'),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

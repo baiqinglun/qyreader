@@ -7,6 +7,14 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <!-- 听书保活（v3.13.0）：朗读期间挂前台服务（mediaPlayback 类型）+ 局部唤醒锁，
+         熄屏 / 切后台后进程不被系统冻结回收——否则当前句读完下一句就发不出去。
+         POST_NOTIFICATIONS 只是让 Android 13+ 能显示「正在朗读」通知，没有它前台服务照常。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="QYReader"
         android:name="${applicationName}"
@@ -74,6 +82,17 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.updates" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
         </provider>
+        <!-- 听书前台服务：清单里声明的类型必须与 TtsPlaybackService.goForeground()
+             传给 startForeground 的一致（Android 14+ 不一致直接抛异常）。 -->
+        <service
+            android:name=".AiRequestService"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="dataSync"/>
+        <service
+            android:name=".TtsPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback"/>
         <!-- 桌面组件：2×2 最近阅读 / 2×2 今日阅读 / 4×2 最近读的书 -->
         <receiver
             android:name=".widgets.BookProgressWidgetProvider"

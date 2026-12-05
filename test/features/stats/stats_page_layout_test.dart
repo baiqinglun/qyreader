@@ -50,6 +50,9 @@ class _FakeStatsRepository implements StatsRepository {
   }) async => const {};
 
   @override
+  Future<void> rebuildDailyStats() async {}
+
+  @override
   Future<void> recordSession({
     required String bookId,
     required int startedAt,

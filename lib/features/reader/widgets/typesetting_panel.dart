@@ -17,6 +17,7 @@ import '../../../app/theme/reading_theme.dart';
 import '../../settings/background_cache_view.dart' show listBackgroundFiles;
 import '../fonts/reader_fonts.dart';
 import '../page_turn_sound_player.dart';
+import '../reader_controller.dart';
 import '../reader_settings.dart';
 import '../reader_themes.dart';
 import 'font_picker_sheet.dart';
@@ -24,7 +25,13 @@ import 'page_layout_editor.dart';
 
 /// 排版设置面板（模态底部弹层）。
 class TypesettingPanel extends ConsumerWidget {
-  const TypesettingPanel({super.key});
+  /// 构造。[bookId] 是当前打开的书：「精排」是每本书自己的属性，开关读写
+  /// 的是**这一本书**（随书籍行同步），其它书与主题都不受影响。
+  /// 不传书（独立预览）时精排开关只读、显示为关。
+  const TypesettingPanel({this.bookId, super.key});
+
+  /// 当前打开的书 id；null = 没有书（精排开关不可用）。
+  final String? bookId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -37,6 +44,12 @@ class TypesettingPanel extends ConsumerWidget {
     final fonts = ref.watch(readerFontsControllerProvider);
     final fontName = findReaderFont(fonts, settings.fontFamily)?.name ?? '系统默认';
     final themesState = ref.watch(readerThemesControllerProvider);
+    // 精排按书记忆：读当前书的属性；切换只写这本书（不碰全局设置与主题）
+    final bookId = this.bookId;
+    final book = bookId == null
+        ? null
+        : ref.watch(readerControllerProvider(bookId)).book;
+    final precise = book?.preciseTypesetting ?? false;
 
     return DefaultTabController(
       length: 5,
@@ -442,16 +455,29 @@ class TypesettingPanel extends ConsumerWidget {
                         const SizedBox(height: 12),
                         // 「排版：分页/滚动」选择器已移除——原生阅读面只实现
                         // 了分页，滚动选了没反应，留着只会误导。
+                        // 精排是每本书自己的属性：开关读写当前这本书的书籍行
+                        // （`Book.preciseTypesetting`），不写全局设置——所以换
+                        // 主题、换书都不会带走它。没传书时只读。
                         _SwitchRow(
+                          key: const ValueKey('typeset-precise'),
                           label: '精排',
-                          hint: settings.preciseTypesetting
-                              ? '保留书籍原样式（字号/行距/缩进/对齐由书决定）'
-                              : '统一字号行距，各家书观感一致',
+                          hint: precise
+                              ? '保留本书原样式与插图；仅这本书，不随主题'
+                              : '统一字号行距；按书记忆，不随主题',
                           fg: fg,
                           accent: settings.theme.accent,
-                          value: settings.preciseTypesetting,
-                          onChanged: (v) =>
-                              controller.patch(preciseTypesetting: v),
+                          value: precise,
+                          onChanged: book == null
+                              ? null
+                              : (v) => unawaited(
+                                  ref
+                                      .read(
+                                        readerControllerProvider(
+                                          bookId!,
+                                        ).notifier,
+                                      )
+                                      .setPreciseTypesetting(v),
+                                ),
                         ),
                       ],
                     ),
@@ -1078,6 +1104,7 @@ class _SwitchRow extends StatelessWidget {
     required this.accent,
     required this.value,
     required this.onChanged,
+    super.key,
   });
 
   final String label;
@@ -1087,7 +1114,9 @@ class _SwitchRow extends StatelessWidget {
   /// 开关打开时的主题色（阅读主题的 accent）。
   final Color accent;
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// 切换回调；null = 开关不可用（只读显示当前值）。
+  final ValueChanged<bool>? onChanged;
 
   @override
   Widget build(BuildContext context) {

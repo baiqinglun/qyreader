@@ -13,6 +13,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 part 'tts_settings.freezed.dart';
 part 'tts_settings.g.dart';
 
+/// 默认听书风格提示词：声音平缓、讲故事感、音量平稳不忽大忽小。
+const String kDefaultTtsStylePrompt =
+    '请用平缓、自然、像讲故事一样的语气朗读，保持语速稳定、音量平稳，不要忽大忽小或过度起伏。';
+
+/// 解析实际生效的提示词：`null` 使用默认提示词，空字符串表示不使用提示词。
+String? effectiveTtsStylePrompt(String? raw) {
+  if (raw == null) return kDefaultTtsStylePrompt;
+  final trimmed = raw.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
 /// 朗读设置。
 @freezed
 abstract class TtsSettings with _$TtsSettings {
@@ -37,6 +48,9 @@ abstract class TtsSettings with _$TtsSettings {
 
     /// 背景音乐音量 0..1（与朗读音量独立）。
     @Default(0.3) double bgmVolume,
+
+    /// 自定义朗读提示词（null = 使用 [kDefaultTtsStylePrompt]，空串 = 留空）。
+    String? stylePrompt,
   }) = _TtsSettings;
 }
 
@@ -49,6 +63,7 @@ Map<String, dynamic> ttsSettingsToMap(TtsSettings s) => <String, dynamic>{
   'timerMinutes': s.timerMinutes,
   if (s.bgmId != null) 'bgmId': s.bgmId,
   'bgmVolume': s.bgmVolume,
+  if (s.stylePrompt != null) 'stylePrompt': s.stylePrompt,
 };
 
 /// 反序列化（脏值逐字段兜底）。
@@ -63,6 +78,7 @@ TtsSettings ttsSettingsFromMap(Map<String, dynamic> json) => TtsSettings(
   },
   bgmId: json['bgmId'] as String?,
   bgmVolume: ((json['bgmVolume'] as num?)?.toDouble() ?? 0.3).clamp(0.0, 1.0),
+  stylePrompt: json['stylePrompt'] as String?,
 );
 
 /// 朗读设置控制器。

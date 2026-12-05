@@ -14,6 +14,7 @@ import 'package:xml/xml.dart';
 import '../../../core/result.dart';
 import 'epub_block_style.dart';
 import 'epub_css.dart';
+import 'epub_image_ref.dart';
 
 /// 章内一个排版块（标题或正文段落）。
 ///
@@ -25,9 +26,10 @@ class ParsedBlock {
     this.level = 0,
     this.centered = false,
     this.style,
+    this.images = const <EpubImageRef>[],
   });
 
-  /// 块文本（空白已收敛）。
+  /// 块文本（空白已收敛；图片是 [kImagePlaceholder] 占位符）。
   final String text;
 
   /// 标题级别：0 = 正文；1..6 = 标题（数字越小级别越高）。
@@ -38,6 +40,9 @@ class ParsedBlock {
 
   /// 原书样式（精排用；null = 没解析到）。
   final EpubBlockStyle? style;
+
+  /// 块内的图片引用（与文本里的占位符按出现顺序一一对应）。
+  final List<EpubImageRef> images;
 }
 
 /// 解析产出的章节。
@@ -51,11 +56,14 @@ class ParsedChapter {
     this.startOffset = 0,
     this.charCount = 0,
     this.bodyText = '',
+    this.layoutText = '',
     this.paragraphStarts = const <int>[],
     this.paragraphLevels = const <int>[],
     this.paragraphCentered = const <bool>[],
     this.paragraphStyles = const <EpubBlockStyle>[],
     this.paragraphStyleIds = const <int>[],
+    this.imageOffsets = const <int>[],
+    this.imageRefs = const <EpubImageRef>[],
   });
 
   /// 章序号（0 基）。
@@ -82,6 +90,9 @@ class ParsedChapter {
   /// 章正文纯文本（段落以 `\n` 分隔；检索与阅读共用）。
   final String bodyText;
 
+  /// Text with image markers; only the visual reader uses these offsets.
+  final String layoutText;
+
   /// 段落起点（相对 [bodyText]，升序；空 = 未提取）。
   final List<int> paragraphStarts;
 
@@ -97,14 +108,23 @@ class ParsedChapter {
   /// 每段在 [paragraphStyles] 里的下标（-1 = 没有原书样式）。
   final List<int> paragraphStyleIds;
 
+  /// 章内图片的占位符偏移（相对 [bodyText]，升序；与 [imageRefs] 平行）。
+  final List<int> imageOffsets;
+
+  /// 章内图片引用（与 [imageOffsets] 平行）。
+  final List<EpubImageRef> imageRefs;
+
   /// 拷贝（正文提取回填用）。
   ParsedChapter copyWith({
     String? bodyText,
+    String? layoutText,
     List<int>? paragraphStarts,
     List<int>? paragraphLevels,
     List<bool>? paragraphCentered,
     List<EpubBlockStyle>? paragraphStyles,
     List<int>? paragraphStyleIds,
+    List<int>? imageOffsets,
+    List<EpubImageRef>? imageRefs,
   }) => ParsedChapter(
     idx: idx,
     title: title,
@@ -114,11 +134,14 @@ class ParsedChapter {
     startOffset: startOffset,
     charCount: charCount,
     bodyText: bodyText ?? this.bodyText,
+    layoutText: layoutText ?? this.layoutText,
     paragraphStarts: paragraphStarts ?? this.paragraphStarts,
     paragraphLevels: paragraphLevels ?? this.paragraphLevels,
     paragraphCentered: paragraphCentered ?? this.paragraphCentered,
     paragraphStyles: paragraphStyles ?? this.paragraphStyles,
     paragraphStyleIds: paragraphStyleIds ?? this.paragraphStyleIds,
+    imageOffsets: imageOffsets ?? this.imageOffsets,
+    imageRefs: imageRefs ?? this.imageRefs,
   );
 }
 
@@ -294,6 +317,8 @@ ParsedEbook parseEpub(
       raw,
       [for (final c in sources) c.anchor],
       externalCss: externalCss.toString(),
+      // 图片引用按 XHTML 文档所在目录解析相对路径。
+      docDir: _parentDir(entry.key),
     );
     // 文档开头、第一个锚点之前的内容：属于上一个目录条目（跨文件续章）。
     // 全书第一份文档没有上一章，前置内容（封面 / 版权页）并进第一章。
@@ -318,8 +343,21 @@ ParsedEbook parseEpub(
   final rebuilt = <ParsedChapter>[];
   for (final sourceIndex in order) {
     final source = chapters[sourceIndex];
-    final merged = _mergeHardWrappedBlocks(blocksByChapter[sourceIndex]!);
+    final blocks = blocksByChapter[sourceIndex]!;
+    final merged = _mergeHardWrappedBlocks(blocks);
     final data = _layoutOfBlocks(merged, withParagraphs: withParagraphs);
+    // Reproduce the pre-image parser's text before hard-wrap merging. This
+    // preserves saved progress, annotations, bookmarks, TTS and existing FTS.
+    final plainBlocks = <_TextBlock>[
+      for (final block in blocks)
+        if (block.text.replaceAll(kImagePlaceholder, '').trim().isNotEmpty)
+          _TextBlock(
+            _collapseWhitespace(block.text.replaceAll(kImagePlaceholder, '')),
+            block.level, block.centered, block.style,
+          ),
+    ];
+    final plainText = _mergeHardWrappedBlocks(plainBlocks)
+        .map((block) => block.text).join('\n');
     rebuilt.add(
       ParsedChapter(
         idx: rebuilt.length,
@@ -329,13 +367,16 @@ ParsedEbook parseEpub(
         anchor: source.anchor,
         startOffset: source.startOffset,
         // 章内字符数以正文纯文本为准（目录条目本身没有字数）。
-        charCount: data.text.length,
-        bodyText: data.text,
+        charCount: plainText.length,
+        bodyText: plainText,
+        layoutText: data.text,
         paragraphStarts: data.starts,
         paragraphLevels: data.levels,
         paragraphCentered: data.centered,
         paragraphStyles: data.styles,
         paragraphStyleIds: data.styleIds,
+        imageOffsets: data.imageOffsets,
+        imageRefs: data.imageRefs,
       ),
     );
   }
@@ -667,6 +708,8 @@ class _ChapterLayoutData {
     this.centered,
     this.styles,
     this.styleIds,
+    this.imageOffsets,
+    this.imageRefs,
   );
 
   final String text;
@@ -675,6 +718,10 @@ class _ChapterLayoutData {
   final List<bool> centered;
   final List<EpubBlockStyle> styles;
   final List<int> styleIds;
+
+  /// 章内图片占位符偏移与引用（平行数组）。
+  final List<int> imageOffsets;
+  final List<EpubImageRef> imageRefs;
 }
 
 /// 把一章 XHTML 拆成「标题 + 正文段落」块序列（测试/工具用）。
@@ -684,19 +731,20 @@ class _ChapterLayoutData {
 /// 也不会把包裹用的 <div> 拆成一段空白。
 List<ParsedBlock> extractChapterBlocks(String raw) {
   final blocks = <ParsedBlock>[];
-  _forEachBlock(raw, (text, level, centered, style) {
+  _forEachBlock(raw, (text, level, centered, style, images) {
     blocks.add(
       ParsedBlock(
         text: text,
         level: level,
         centered: centered,
         style: style,
+        images: images,
       ),
     );
   });
   final merged = _mergeHardWrappedBlocks([
     for (final b in blocks)
-      _TextBlock(b.text, b.level, b.centered, b.style),
+      _TextBlock(b.text, b.level, b.centered, b.style, b.images),
   ]);
   return [
     for (final b in merged)
@@ -705,6 +753,7 @@ List<ParsedBlock> extractChapterBlocks(String raw) {
         level: b.level,
         centered: b.centered,
         style: b.style,
+        images: b.images,
       ),
   ];
 }
@@ -714,6 +763,7 @@ List<ParsedBlock> extractChapterBlocks(String raw) {
 /// [onAnchor] 用来把目录锚点（`id="p12"`，calibre 常写成
 /// `<a id="p12"></a>` 放在段首）对到「下一个要发出的块」的下标上：
 /// 锚点所在块本身没正文时（锚点独占一段），正好落到后面的正文块。
+/// [docDir] 是本章 XHTML 在 zip 内的目录：`<img src>` 相对它解析。
 void _forEachBlock(
   String raw,
   void Function(
@@ -721,10 +771,12 @@ void _forEachBlock(
     int level,
     bool centered,
     EpubBlockStyle? style,
+    List<EpubImageRef> images,
   )
   emit, {
   void Function(String anchor, int blockIndex)? onAnchor,
   String externalCss = '',
+  String docDir = '',
 }) {
   var emitted = 0;
   final css = EpubCssResolver.parse(raw, externalCss: externalCss);
@@ -748,7 +800,13 @@ void _forEachBlock(
     }
   }
 
-  void add(String text, int level, bool centered, EpubBlockStyle? style) {
+  void add(
+    String text,
+    int level,
+    bool centered,
+    EpubBlockStyle? style, [
+    List<EpubImageRef> images = const <EpubImageRef>[],
+  ]) {
     // 有的（盗版转制）书把标签打散成正文文本，例如一段以
     // `div class="kindle..." aid="11"> 正文...` 开头。带属性的「标签前缀」
     // 不可能是正常段落，剥掉前缀保留后面的正文。
@@ -771,8 +829,18 @@ void _forEachBlock(
     // 纯 ASCII 且带属性的行 = 拆散的标签残片（正常正文/英文不会出现 ="）
     final cjk = RegExp('[一-鿿]');
     if (!cjk.hasMatch(cleaned) && cleaned.contains('="')) return;
+    // 图片占位符可能被上面的清洗吃掉：按清洗后的占位符个数截取引用，
+    // 保证「一个占位符 ↔ 一条引用」始终成立。
+    var kept = images;
+    var placeholderCount = 0;
+    for (var i = 0; i < cleaned.length; i++) {
+      if (cleaned[i] == kImagePlaceholder) placeholderCount++;
+    }
+    if (placeholderCount < kept.length) {
+      kept = kept.sublist(0, placeholderCount);
+    }
     emitted++;
-    emit(cleaned, level, centered, style);
+    emit(cleaned, level, centered, style, kept);
   }
 
   try {
@@ -788,14 +856,32 @@ void _forEachBlock(
         if (node is! XmlElement) continue;
         final tag = node.name.local.toLowerCase();
         if (tag == 'script' || tag == 'style') continue;
+        // 裸图（不在块级元素里包着，如 <body><img/>、<section><img/>）：
+        // 自成一段；取不到引用就保持旧行为（丢弃）。
+        if (tag == 'img' || tag == 'image') {
+          reportAnchor(node);
+          final ref = _imageRefOf(node, docDir, css);
+          add(
+            ref == null ? '' : kImagePlaceholder,
+            0,
+            _isCentered(node) || _isCenteredOf(node.parentElement),
+            css.styleFor(node),
+            ref == null ? const <EpubImageRef>[] : <EpubImageRef>[ref],
+          );
+          continue;
+        }
         if (_blockTags.contains(tag) && !_hasNestedBlock(node)) {
           reportAnchorDeep(node);
-          final text = _collapseWhitespace(node.innerText);
+          // 块文本要保住 `<img>` 的位置：图片折算成占位符字符，
+          // 引用按出现顺序随块带出去（清洗后统一配对）。
+          final content = _blockContent(node, docDir, css);
+          final collapsed = _collapseWhitespace(content.text);
           add(
-            text,
-            _headingLevel(node, tag, text),
+            collapsed,
+            _headingLevel(node, tag, collapsed),
             _isCentered(node),
             css.styleFor(node),
+            content.images,
           );
         } else {
           reportAnchor(node);
@@ -845,6 +931,7 @@ void _fallbackBlocks(
     int level,
     bool centered,
     EpubBlockStyle? style,
+    List<EpubImageRef> images,
   )
   emit,
 ) {
@@ -878,7 +965,8 @@ void _fallbackBlocks(
     if (text.isEmpty) continue;
     if (text == '<' || text == '>' || text == '</') continue;
     if (tagFragment.hasMatch(text)) continue;
-    emit(text, 0, false, null);
+    // 坏 XML 兜底路径不做图片提取（<img> 标签已被保守去标签剥掉）。
+    emit(text, 0, false, null, const <EpubImageRef>[]);
   }
 }
 
@@ -1042,6 +1130,99 @@ bool _isCentered(XmlElement el) {
   return hint.contains('center');
 }
 
+/// 按父元素的 class / align 猜居中（裸图没有自己的块容器样式时用）。
+bool _isCenteredOf(XmlElement? el) => el == null ? false : _isCentered(el);
+
+/// 块内容提取结果：文本（图片已折成占位符）+ 图片引用。
+class _BlockContent {
+  const _BlockContent(this.text, this.images);
+
+  /// 原始文本（未收敛空白；图片是 [kImagePlaceholder]）。
+  final String text;
+
+  /// 图片引用（与占位符按出现顺序对应）。
+  final List<EpubImageRef> images;
+}
+
+/// 按**文档顺序**提取一个块元素的文本，把 `<img>`（及 svg 的 `<image>`）
+/// 折算成占位符字符并记下引用。
+///
+/// 与 `innerText` 的差别只在图片：文本节点原样拼接（`<br>` 不产生空格，
+/// 与旧行为一致），空白收敛仍由调用方的 [_collapseWhitespace] 完成。
+_BlockContent _blockContent(XmlElement node, String docDir, EpubCssResolver css) {
+  final buf = StringBuffer();
+  final images = <EpubImageRef>[];
+
+  void visit(XmlNode n) {
+    if (n is XmlText) {
+      buf.write(n.value);
+      return;
+    }
+    if (n is! XmlElement) return; // 注释等
+    final tag = n.name.local.toLowerCase();
+    if (tag == 'script' || tag == 'style') return;
+    if (tag == 'img' || tag == 'image') {
+      final ref = _imageRefOf(n, docDir, css);
+      if (ref != null) {
+        buf.write(kImagePlaceholder);
+        images.add(ref);
+      }
+      return;
+    }
+    for (final child in n.children) {
+      visit(child);
+    }
+  }
+
+  for (final child in node.children) {
+    visit(child);
+  }
+  return _BlockContent(buf.toString(), images);
+}
+
+/// 从 `<img>`/`<image>` 元素提取图片引用；取不到 src 或是外链返回 null。
+EpubImageRef? _imageRefOf(XmlElement el, String docDir, EpubCssResolver css) {
+  var src =
+      el.getAttribute('src') ??
+      el.getAttribute('xlink:href') ??
+      el.getAttribute('href');
+  if (src == null) return null;
+  src = src.trim();
+  if (src.isEmpty || src.startsWith('#')) return null;
+  final lower = src.toLowerCase();
+  // 外链与内嵌 data URI 不支持（正文只画 zip 内的图片）。
+  if (lower.startsWith('http://') ||
+      lower.startsWith('https://') ||
+      lower.startsWith('data:')) {
+    return null;
+  }
+  final path = _joinPath(docDir, _decodeHref(_stripFragment(src)));
+  if (path.isEmpty) return null;
+
+  // 显示尺寸：width/height 属性优先，其次内联 style / CSS
+  // （`img.logo { width: 100% }` → widthPct）。
+  final widthAttr = _pxLength(el.getAttribute('width'));
+  final heightAttr = _pxLength(el.getAttribute('height'));
+  final cssSize = css.imageSizeFor(el);
+  final widthPx = cssSize == null ? widthAttr : cssSize.widthPx;
+  final heightPx = cssSize == null ? heightAttr : cssSize.heightPx;
+  final widthPct = cssSize?.widthPct;
+  return EpubImageRef(
+    src: path,
+    widthPx: widthPx,
+    widthPct: widthPct,
+    heightPx: heightPx,
+  );
+}
+
+/// 解析 img 上的 px 长度（`300` / `300px`）；`%`、`auto` 等返回 null。
+double? _pxLength(String? raw) {
+  if (raw == null) return null;
+  final v = raw.trim().toLowerCase();
+  if (v.isEmpty || v == 'auto' || v.endsWith('%')) return null;
+  return double.tryParse(v.endsWith('px') ? v.substring(0, v.length - 2) : v);
+}
+
 /// 收敛空白：连续空白合一，去首尾。
 String _collapseWhitespace(String s) =>
     s.replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -1133,12 +1314,21 @@ String _normalizeTitle(String raw, {String? author}) {
 
 /// 正文块（分段前的中间形态，供单文件按锚点切分）。
 class _TextBlock {
-  const _TextBlock(this.text, this.level, this.centered, this.style);
+  const _TextBlock(
+    this.text,
+    this.level,
+    this.centered,
+    this.style, [
+    this.images = const <EpubImageRef>[],
+  ]);
 
   final String text;
   final int level;
   final bool centered;
   final EpubBlockStyle? style;
+
+  /// 块内图片引用（与文本里的占位符按顺序对应；合并时直接拼接）。
+  final List<EpubImageRef> images;
 }
 
 /// 一份 XHTML 按目录锚点切出来的一章。
@@ -1172,16 +1362,18 @@ _FileSegments _splitByAnchors(
   String raw,
   List<String> anchors, {
   String externalCss = '',
+  String docDir = '',
 }) {
   final blocks = <_TextBlock>[];
   final blockOfAnchor = <String, int>{};
   _forEachBlock(
     raw,
-    (text, level, centered, style) =>
-        blocks.add(_TextBlock(text, level, centered, style)),
+    (text, level, centered, style, images) =>
+        blocks.add(_TextBlock(text, level, centered, style, images)),
     onAnchor: (anchor, blockIndex) =>
         blockOfAnchor.putIfAbsent(anchor, () => blockIndex),
     externalCss: externalCss,
+    docDir: docDir,
   );
   if (blocks.isEmpty) {
     return const _FileSegments(<_TextBlock>[], <_ChapterPart>[]);
@@ -1250,6 +1442,7 @@ List<_TextBlock> _mergeHardWrappedBlocks(List<_TextBlock> blocks) {
   while (i < blocks.length) {
     final first = blocks[i];
     var text = first.text;
+    final images = <EpubImageRef>[...first.images];
     var lastLineLen = text.length;
     var lastChar = text.isEmpty ? '' : text.substring(text.length - 1);
     while (i + 1 < blocks.length &&
@@ -1267,12 +1460,13 @@ List<_TextBlock> _mergeHardWrappedBlocks(List<_TextBlock> blocks) {
           next.text.isNotEmpty &&
           RegExp('[A-Za-z0-9]').hasMatch(next.text.substring(0, 1));
       text += (joinsAscii ? ' ' : '') + next.text;
+      images.addAll(next.images);
       lastLineLen = next.text.length;
       lastChar = next.text.isEmpty
           ? ''
           : next.text.substring(next.text.length - 1);
     }
-    out.add(_TextBlock(text, first.level, first.centered, first.style));
+    out.add(_TextBlock(text, first.level, first.centered, first.style, images));
     i++;
   }
   return out;
@@ -1306,12 +1500,19 @@ _ChapterLayoutData _layoutOfBlocks(
     }
     buffer.write(b.text);
   }
+  final text = buffer.toString();
+  // 占位符经过空白收敛 / 扫描行合并后位置平移，最后统一按顺序配对。
+  final refs = pairImageRefs(text, [
+    for (final b in blocks) ...b.images,
+  ]);
   return _ChapterLayoutData(
-    buffer.toString(),
+    text,
     starts,
     levels,
     centered,
     styles,
     styleIds,
+    [for (final r in refs) r.offset],
+    [for (final r in refs) r.ref],
   );
 }

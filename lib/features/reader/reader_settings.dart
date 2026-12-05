@@ -213,9 +213,21 @@ enum HeadingStyle {
   shade('底色'),
 
   /// 下划线 + 底色。
-  underlineShade('下划线+底色');
+  underlineShade('下划线+底色'),
 
-  const HeadingStyle(this.label);
+  /// 主题强调色的竖线题标。
+  leadingBar('彩色竖线', '▎\u2060'),
+
+  /// 主题强调色的菱形题标，窄空格与首字保持在一起。
+  diamond('菱形题标', '◆\u202F'),
+
+  /// 主题色双下划线。
+  doubleUnderline('双下划线');
+
+  const HeadingStyle(this.label, [this.prefix = '']);
+
+  /// 仅在排版时显示，原书文本不含题标。
+  final String prefix;
 
   /// 展示名。
   final String label;
@@ -245,7 +257,13 @@ enum RunningContent {
   bookPages('全文页'),
 
   /// 电池电量。
-  battery('电量');
+  battery('电量'),
+
+  /// 全文百分比和估算页数。
+  bookPercentPages('全文% + 全文页'),
+
+  /// 电量和当前时间。
+  batteryTime('电量 + 时间');
 
   const RunningContent(this.label);
 
@@ -295,10 +313,16 @@ abstract class ReadingSettings with _$ReadingSettings {
 
     /// 精排：保留书籍自身的排版样式。
     ///
+    /// **这是每本书自己的属性，不是全局设置、更不属于主题**（v3.13.0 起；
+    /// 按书存在 `Book.preciseTypesetting`，随书籍行同步）。这里的字段只是
+    /// 「当前这本书的生效值」的载体：阅读页用当前书的属性填进来再交给排版
+    /// （`settings.copyWith(preciseTypesetting: book.preciseTypesetting)`）。
+    /// 不落 prefs、不进主题快照——所以换主题不会改变任何一本书的精排。
+    ///
     /// 关（默认）= 阅读器统一接管字号/行距/颜色，各家 EPUB 观感一致；
     /// 开 = 只有主题底色参与，字号/行距/段落缩进/标题样式全部交给书籍
-    /// 自带的 CSS（"精排"）。适合排版讲究的书，也可能被粗糙的 CSS 弄乱，
-    /// 所以做成开关而不是默认开启。
+    /// 自带的 CSS（"精排"），并按原书尺寸显示插图。适合排版讲究的书，也
+    /// 可能被粗糙的 CSS 弄乱，所以在排版面板里按书开关。
     @Default(false) bool preciseTypesetting,
 
     /// 底部进度条显示的是全书进度还是本章进度。
@@ -404,6 +428,9 @@ abstract class ReadingSettings with _$ReadingSettings {
 }
 
 /// 手写序列化（json_serializable 与 freezed 3 在 Dart 3.8 下不兼容）。
+///
+/// 不含 `preciseTypesetting`：精排是每本书自己的属性（`Book.preciseTypesetting`），
+/// 既不落全局 prefs 也不进主题快照；旧数据里残留的该键在反序列化时被忽略。
 extension ReadingSettingsJson on ReadingSettings {
   /// 序列化为 JSON Map。
   Map<String, dynamic> toMap() => <String, dynamic>{
@@ -419,7 +446,6 @@ extension ReadingSettingsJson on ReadingSettings {
     'flow': flow.name,
     'pageTurnMode': pageTurnMode.name,
     'pageTurnSound': pageTurnSound.name,
-    'preciseTypesetting': preciseTypesetting,
     'progressScope': progressScope.name,
     'fontFamily': fontFamily,
     'paragraphSpacing': paragraphSpacing,
@@ -484,8 +510,14 @@ ReadingSettings readingSettingsFromMap(Map<String, dynamic> json) {
       64,
       16,
     ),
-    marginTop: _clamp((json['marginTop'] as num?)?.toDouble(), 0, 64, 12),
-    marginBottom: _clamp((json['marginBottom'] as num?)?.toDouble(), 0, 64, 12),
+    marginTop: ((json['marginTop'] as num?)?.toDouble() ?? 12).clamp(
+      0,
+      double.infinity,
+    ),
+    marginBottom: ((json['marginBottom'] as num?)?.toDouble() ?? 12).clamp(
+      0,
+      double.infinity,
+    ),
     flow: ReadingFlow.values.firstWhere(
       (f) => f.name == json['flow'],
       orElse: () => ReadingFlow.paginated,
@@ -495,7 +527,7 @@ ReadingSettings readingSettingsFromMap(Map<String, dynamic> json) {
       orElse: () => PageTurnMode.slide,
     ),
     pageTurnSound: _pageTurnSoundOf(json['pageTurnSound']),
-    preciseTypesetting: json['preciseTypesetting'] == true,
+    // 旧版把精排存在这里（全局开关）：现在按书记忆，这里的残留值不再读。
     progressScope: ProgressScope.values.firstWhere(
       (v) => v.name == json['progressScope'],
       orElse: () => ProgressScope.book,
@@ -709,7 +741,6 @@ class ReadingSettingsController extends _$ReadingSettingsController {
     ReadingFlow? flow,
     PageTurnMode? pageTurnMode,
     PageTurnSound? pageTurnSound,
-    bool? preciseTypesetting,
     ProgressScope? progressScope,
     double? paragraphSpacing,
     double? letterSpacing,
@@ -760,9 +791,6 @@ class ReadingSettingsController extends _$ReadingSettingsController {
     if (pageTurnMode != null) next = next.copyWith(pageTurnMode: pageTurnMode);
     if (pageTurnSound != null) {
       next = next.copyWith(pageTurnSound: pageTurnSound);
-    }
-    if (preciseTypesetting != null) {
-      next = next.copyWith(preciseTypesetting: preciseTypesetting);
     }
     if (progressScope != null) {
       next = next.copyWith(progressScope: progressScope);

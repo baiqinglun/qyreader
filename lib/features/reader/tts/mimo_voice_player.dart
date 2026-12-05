@@ -34,9 +34,15 @@ class MimoVoicePlayer {
     final player = _player ??= await _create();
     await player.stop(); // 换源前先停掉上一段
     await _applyRate(player, rate);
-    await player.play(BytesSource(wav));
     final done = Completer<bool>();
     _done = done;
+    try {
+      await player.play(BytesSource(wav));
+    } catch (e) {
+      if (identical(_done, done)) _done = null;
+      if (!done.isCompleted) done.complete(false);
+      rethrow;
+    }
     return done.future;
   }
 
@@ -86,6 +92,15 @@ class MimoVoicePlayer {
         final done = _done;
         _done = null;
         if (done != null && !done.isCompleted) done.complete(true);
+      });
+      player.onPlayerStateChanged.listen((state) {
+        if (state == PlayerState.stopped) {
+          final done = _done;
+          if (done != null && !done.isCompleted) {
+            _done = null;
+            done.complete(false);
+          }
+        }
       });
     }
     return player;

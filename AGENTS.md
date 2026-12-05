@@ -2,8 +2,9 @@
 
 > 给 AI 编码代理（以及人类协作者）的项目作业说明书。
 > **每轮对话结束前必须更新本文件**：刷新 §2「当前状态」，并在 §8「对话变更记录」追加一行。
+> **每轮有代码改动的对话结束前必须重新编译 Release APK**（递增版本并归档到 `qyreader/`）。
 
-最后更新：2026-11-20
+最后更新：2026-12-02
 
 ## 1. 项目速览
 
@@ -12,8 +13,8 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `2.78.0+224`（versionName 2.78.0 / versionCode 224），定义在 `pubspec.yaml` |
-| 数据库 | SQLite（drift），schema **v6**，唯一真相源，离线可用 |
+| 当前版本 | `3.16.2+270`（versionName 3.16.2 / versionCode 270），定义在 `pubspec.yaml` |
+| 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
 
@@ -22,6 +23,135 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2026-12-02（v3.16.2+270）：Windows 支持检查更新与平台下载入口；每日及年度阅读目标通过各设备清单同步，未知历史会话不再因增量水位线跳过。Windows 本机会话与日汇总均约 147.20 小时；手机数据未读取，差异根因尚未确认，需两端升级同步验收。flutter analyze 通过、902 项测试通过；Android 通用及三架构 Release APK 与 Windows x64 已归档并核验 APK 签名。Windows 下载链接尚未配置或发布；构建提示 NDK 版本差异。
+
+- 2026-12-02（v3.16.1+269）：更新清单支持 `notes` 分类数组并兼容旧字符串及 `updateNote`；关于弹窗读取安装包版本。生成 v3.16.0 分类清单及旧版兼容清单，保留网盘入口，尚未发布。flutter analyze 通过、897 项测试通过；Android 通用及三架构 Release APK 与 Windows x64 包已归档，APK 签名与上一版一致；构建提示 NDK 版本差异，真机待验收。
+
+- 2026-12-02（v3.16.0+268）：重新构建 Android 通用及 armeabi-v7a、arm64-v8a、x86_64 Release APK，并打包 Windows x64；四个 APK 版本与签名已核验，签名与 v3.15.0 一致。Gradle 构建提示 NDK 版本差异；未做真机验证。整理 v2.27.0 之后的更新，3.16.0 的具体变更记录缺失；未改代码或递增版本。
+
+- 2026-12-02：核对 `pubspec.yaml`，当前版本为 `3.16.0+268`；本轮仅更新文档，未改代码或构建 APK。
+
+- 2026-12-01：编写 QYReader 小红书介绍文案（涵盖截至 v3.15.0 的本地阅读、精排、AI 助手、云端听书、多端同步与统计亮点）。仅文档更新，未改代码、未递增版本。
+
+- 2026-11-25（v3.15.0+267）：AI 书架支持用对话、菜单或指令批量整理标签、分类等字段。每 50 本自动生成一批，有实际改动的批次进入右下角审批卡列表；跨会话显示待审数量，逐本勾选后写入，关闭预览保留待审。每本书在事务中核对旧值。静态检查与全量 889 项测试通过，Release APK 已归档，签名与上一版一致。Android 真机与真实模型待验收。
+
+- 2026-11-24（v3.14.1+266）：阅读器首行缩进宽度改为测量当前段落字体的中文字符实际步进，并用于分页和显示；精排继续采用原书缩进设置。真实中文字体专项测量、flutter analyze 与全量 885 项测试通过；Release APK 已归档，Android 真机效果待验收。
+
+- 2026-11-24（v3.14.0+265）：页眉页脚全文百分比固定两位小数，新增「全文% + 全文页」与「电量 + 时间」组合；修复页眉页脚边距控件重叠，正文与页眉页脚之间的上下边距可超过 64 并持久化。全文页数为估算值。flutter analyze 通过，全量测试 885 项通过，组合显示和边距专项测试通过；Release APK 已归档，Android 真机待验收。
+
+- 2026-11-24（v3.13.10+264）：修复首页与统计页阅读时长不一致。两页均按会话实际计入时长统计，跨午夜按本地日期比例分摊时长和字数。同步、删书、校准同步维护每日汇总；数据库升级到 v10 时自动重算旧缓存。全量测试 882 项通过，随后补充的 v9 升级测试通过，静态检查通过。Release APK 已归档，Android 真机待验收。
+
+- 2026-11-24（v3.13.9+263）：AI 问答回答内容改用 Markdown 渲染（新增依赖 `flutter_markdown_plus: ^1.0.7` 与共用组件 `ai_markdown_body.dart`）：① AI 书架助手（`ai_shelf_page.dart`）与阅读页「问 AI」（`ask_ai_sheet.dart`）的助手回复均使用 `AiMarkdownBody` 渲染标题、加粗、斜体、列表、引用、代码块、表格与链接（保留可选中复制，链接通过 `url_launcher` 安全打开）；② `flutter analyze` 0 issues、`ask_ai_sheet_test.dart` 与 `test/features/settings/ai/` 共 17 项全部通过；已递增 `pubspec.yaml` 至 `3.13.9+263` 并构建 Release APK `qyreader/QYReader-v3.13.9-20261124-ai-markdown.apk`（35.8MB），Android 真机待验收。
+
+- 2026-11-24（v3.13.8+262）：优化 AI 书架助手（`ai_category_suggestion.dart`、`ai_shelf_controller.dart`、`ai_shelf_page.dart`），支持分批生成多种方案并批量操作书籍信息：① `/` 指令菜单扩展为 `/方案`（综合信息方案）、`/分类`（分类方案）、`/标签`（标签方案）、`/信息`（书名/作者/阅读状态/评分/收藏/置顶方案），结合当前对话上下文按 50 本分批生成；② 新增 `AiBookPlanItem`、`parseAiBookPlanSuggestions`（支持代码块剥离）与 `AiPlanKind`，`AiBatchItem` 扩展多字段 `from*`/`to*` 与变更摘要展示（向后兼容旧版持久化数据）；③ `decideCard` 按修改字段调用 `BookRepository.setPersonalization`、`updateBookMeta`、`setFavorite`、`setPinned` 与 `applyAiCategory` 落库。`flutter analyze` 0 issues、`test/features/settings/ai/` 14 项全部通过；已递增 `pubspec.yaml` 至 `3.13.8+262` 并构建 Release APK `qyreader/QYReader-v3.13.8-20261124-ai-multi-plans.apk`（35.2MB），Android 真机待验收。
+
+- 2026-11-24（v3.13.7+261）：导出阅读数据选书弹窗（`reading_data_export.dart`）改用「筛选」折叠按钮：默认收起分类与标签胶囊，搜索框右侧提供「筛选 / 筛选中」按钮，点击后展开分类与标签筛选面板（`Wrap` 布局便于查看全部标签与分类）。`flutter analyze` 0 issues、`reading_data_export_test.dart` 4 项全部通过；已递增 `pubspec.yaml` 至 `3.13.7+261` 并构建 Release APK `qyreader/QYReader-v3.13.7-20261124-export-filter-toggle.apk`（35.2MB），Android 真机待验收。
+
+- 2026-11-24（v3.13.6+260）：阅读页选中文字新增「问 AI」功能（`selection_menu.dart`、`ask_ai_sheet.dart`、`reader_page.dart`、`ai_model_client.dart`）：① 选区菜单新增「问AI」入口；② 点击后弹出 `AskAiSheet`，复用「AI 书架助手」的模型配置（未配置时引导前往设置），展示所选原文与快捷提问胶囊（「解释这段话」「总结要点」「翻译成白话/中文」「分析背景与人物」），并支持自由输入多轮追问；③ 新增 `AiModelClient.chat`。`flutter analyze` 0 issues、选区/问AI/AI书架 19 项测试全部通过；已递增 `pubspec.yaml` 至 `3.13.6+260` 并构建 Release APK `qyreader/QYReader-v3.13.6-20261124-reader-ask-ai.apk`（35.2MB），Android 真机待验收。
+
+- 2026-11-24（v3.13.5+259）：AI 书架助手支持 `/` 指令生成方案与显式应用决策（`ai_shelf_page.dart`、`ai_shelf_controller.dart`）：① 输入 `/` 时弹出指令菜单，包含 `/方案`（支持直接点击或输入 `/方案 <额外要求>` 发送），结合当前对话上下文调用 `startClassify` 生成书架分类方案；② 待确认方案卡片底部新增显式「暂不应用」与「查看并应用」按钮，点击即可决定是否应用该批方案。`flutter analyze` 0 issues、`test/features/settings/ai/` 13 项全部通过；已递增 `pubspec.yaml` 至 `3.13.5+259` 并构建 Release APK `qyreader/QYReader-v3.13.5-20261124-ai-slash-plan.apk`（35.2MB），Android 真机待验收。
+
+- 2026-11-24（v3.13.4+258）：AI 书架助手新增上滑显示「回到底部」悬浮按钮（`ai_shelf_page.dart`）：① 监听对话列表滚动偏移，距离底部超过 `160px` 时右下角浮现 `FloatingActionButton.small`（「回到底部」），回到底部后自动隐藏；② 点击平滑滚到底部并多轮校准 `ListView.builder` 估算高度。`flutter analyze` 0 issues、`ai_shelf_page_test.dart` 3 项全部通过；已递增 `pubspec.yaml` 至 `3.13.4+258` 并构建 Release APK `qyreader/QYReader-v3.13.4-20261124-ai-scroll-bottom.apk`（35.2MB），Android 真机待验收。
+
+- 2026-11-24（v3.13.3+257）：设置页「导出阅读数据」选书弹窗（`reading_data_export.dart`）新增搜索与分类/标签筛选：① 新增书名/作者关键词搜索框（带清空按钮）；② 横向展示书架内已有的「分类：…」与「#标签」筛选胶囊，支持组合过滤；③ 「全选 / 全不选」按当前筛选结果局部生效，不误伤筛选范围外已勾选的书籍。`flutter analyze` 0 issues、`reading_data_export_test.dart` 4 项全部通过；已递增 `pubspec.yaml` 至 `3.13.3+257` 并构建 Release APK `qyreader/QYReader-v3.13.3-20261124-export-filter.apk`（35.2MB），Android 真机待验收。
+
+- 2026-11-24（v3.13.2+256）：已递增 `pubspec.yaml` 至 `3.13.2+256` 并重新构建 Release APK `qyreader/QYReader-v3.13.2-20261124-highlight-bgm-aishelf.apk`（35.2MB，包含高亮紧框高度、听书背景音乐修复、AI 书架助手自动定位最后问答及此前全部改动），同时在 `AGENTS.md` 写入「每轮代码改动后必须重打 APK」约定；Android 真机待验收。
+
+- 2026-11-24：AI 书架助手进入页面自动定位到最后一条问答（`ai_shelf_page.dart`）：① 在 `initState`（已有内存会话时）及 `_onStateChanged`（首次从本地历史 `restored` 恢复完成时）调用 `_jumpToBottom`（多轮 `addPostFrameCallback` 校准 `ListView.builder` 估算高度后 `jumpTo(maxScrollExtent)`）；② 恢复历史时跳过打字机动画。`flutter analyze` 0 issues，`ai_shelf_page_test.dart` 全部通过；尚未重打 APK，真机待验收。
+
+- 2026-11-24：修复听书背景音乐无声问题（`bgm_player.dart`）：`BgmPlayer.play` 原先拆成 `stop -> setSource -> setVolume -> resume`，在 Android `MediaPlayer` `prepareAsync()` 未就绪时调用 `resume()` 容易导致静音且失败后 `_loadedTrackId` 残留假状态；现改为原子调用 `player.play(audioSource, volume: _volume)` 并在失败时复位 `_loadedTrackId` 与打印日志。`flutter analyze` 0 issues，听书播放测试通过；尚未重打 APK，真机待验收。
+
+- 2026-11-24：优化阅读页高亮绘制高度（`native_reader_view.dart`）：普通高亮不再走撑满整行行高的 `TextStyle.backgroundColor`，改为与荧光笔共用 `_MarkerStripe`（`RenderParagraph.getBoxesForSelection` 默认紧框 `BoxHeightStyle.tight` + `highlightBandRect` 上下各收 `1px`），使高亮高度紧贴文字本身，行距较大时相邻两行不再连成一片。`flutter analyze` 0 issues，阅读面 34 项测试全部通过；尚未递增版本或重打 APK，真机待验收。
+
+- 2026-11-24（v3.13.1+255）：优化阅读页选区标注交互（`selection_menu.dart`、`reader_page.dart`）：① `SelectionMenu` 顶部新增 7 色圆点选择行（`AnnotationColor.values`）并由阅读页记忆上次所选颜色；② 选区后点「划线」或「高亮」按所选颜色直接落库并收起选区，不再自动弹出笔记编辑面板；仅点「笔记」或后续点击正文中的已有划线/高亮时才弹出笔记编辑面板。`flutter analyze` 0 issues，选区与阅读面测试全部通过；已递增 `pubspec.yaml` 至 `3.13.1+255` 并构建 Release APK `qyreader/QYReader-v3.13.1-20261124-selection-color.apk`（35.2MB），Android 真机待验收。
+
+- 2026-11-24（v3.13.0+254）：全流程优化与发版打包：① `MimoTtsClient` / `VolcengineTtsClient` 改为复用持久 `HttpClient` 连接池，减少句间 TLS 握手延迟；② `MimoVoicePlayer` 增加 `onPlayerStateChanged(PlayerState.stopped)` 异常停播兜底；③ `TtsPage` 增加 `ScrollController` 比例跳近 + 二次 `ensureVisible` 精对，解决长章中段进入听书页不自动滚动到当前句的问题；④ `VoicePickerSheet` 与 `TtsPlayback` 支持火山引擎自定义 `voice_type`（复刻/新增大模型音色）；⑤ `StatsRepository.rebuildDailyStats()` 与 `StatsPage` 右上角「校准统计」按钮支持从 `reading_sessions` 全量重算 `daily_stats`；⑥ 修复 `TtsPlaybackService.kt:186` `setSound(null)` 编译报错并递增 `pubspec.yaml` 至 `3.13.0+254`。`flutter analyze` 0 issues、全量 `flutter test` 870 项全部通过；产物 `qyreader/QYReader-v3.13.0-20261124-tts-reader-polish.apk`（35.2MB），Android 真机待验收。
+
+- 2026-11-24：听书新增可自定义朗读风格提示词（默认平缓讲故事风格、音量平稳不忽大忽小）：① `TtsSettings` 新增 `stylePrompt` 与 `kDefaultTtsStylePrompt`（默认「请用平缓、自然、像讲故事一样的语气朗读，保持语速稳定、音量平稳，不要忽大忽小或过度起伏」），`effectiveTtsStylePrompt` 支持自定义、留空关闭或恢复默认；② `MimoTtsClient.synthesize` 支持通过 `role: user` 传递 `stylePrompt`，`TtsPlayback` 将提示词纳入云端句级缓存 key 并提供 `updateStylePrompt`（朗读中立即从当前句生效）；③ 新增 `TtsPromptCard` 接入 `TtsSheet`、`TtsSettingsSheet` 与 `VoicePickerSheet` 试听。`flutter analyze` 0 issues，听书相关测试全部通过；未递增版本或重打 APK，真机效果待验收。
+
+- 2026-11-24：修复阅读器章节切换闪烁问题（`native_reader_view.dart`）：① `_onScrollPageChanged` 跨过哨兵页中点时若仍在拖动或 220ms 动画中，延迟到 `ScrollEndNotification` 落定后再提交切章，避免动画半途被 `jumpToPage` 截断；② `_onSpreadChanged` 切章时在 `setState` 内通过 `ScrollPosition.correctPixels` 同步修正滚动偏移到目标章页位，消除旧哨兵页位与下一帧 `addPostFrameCallback` 之间的 1 帧错页闪现（小章切小章最明显）。`flutter analyze` 0 issues，阅读面 33 项测试通过；尚未重打 APK，真机待验收。
+
+- 2026-11-24：新增火山引擎（豆包语音）云端听书引擎（`cloud.volcengine.tts`）：① 新增 `volcengine_tts_client.dart`（对接 `openspeech.bytedance.com/api/v1/tts`，AppID/Token/Cluster 存 `flutter_secure_storage`）与 `volcengine_key_card.dart`；② `TtsPlayback` 统一云端合成/缓存/预取路径以支持 MiMo 与火山引擎，并内置 `kVolcengineVoices` 预置音色；③ `TtsSheet`、`TtsSettingsSheet`、`VoicePickerSheet` 接入火山引擎凭据配置与音色试听；④ 修复 `MimoVoicePlayer.play` 中 `_done` 赋值顺序隐患及 `global_tts_bar_test.dart` 冗余导入。`flutter analyze` 0 issues，52 项听书相关测试通过；未递增版本或重打 APK，真机实网待验收。
+
+- 2026-11-24：核对工作区代码（含未发版 v3.13.0 改动，当前 `pubspec.yaml` 仍为 `3.12.0+253`）：① 精排已改为按书存储（`books.precise_typesetting`，schema v9），独立于主题并随书籍同步；② 听书保活（`TtsPlaybackService` 前台服务 + 唤醒锁、重试与引擎重连）及定时倒计时（`remaining` 暴露给悬浮控件、听书页与朗读设置面板）已在代码中实现，38 项听书相关测试通过，但 `flutter analyze` 有 1 处 `unnecessary_import`（`test/features/home/global_tts_bar_test.dart:8`），且 `MimoVoicePlayer.play` 存在 `_done` 赋值晚于 `await player.play` 的边界隐患、空闲态/启动前 `TtsSheet` 不显示倒计时；尚未递增版本或重打 APK。
+
+- 2026-11-24（v3.12.0+253）：精排图片排版实现——EPUB 解析把 `<img>` 折算成占位符 U+FFFC 并记录 zip 路径与原书宽高；原生排版在「精排开启 + 图库可用」时按原书尺寸预留图片行，阅读面在占位行上按需从 zip 解压并绘制真实图片。行内小图占宽不遮字，高于一页的图等比压回版心，缺图/坏图退化为极小占位；图片只改排版坐标，正文坐标（进度 / 检索 / 笔记）不变。新增 `epub_image_ref.dart`（提取与落点配对）、`native_images.dart`（zip 中央目录按需读、PNG/JPEG/GIF/WebP 头解析尺寸、原始字节与位图双层 LRU、`revision` 驱动尺寸就绪后重排）；非 EPUB / 图库失败时退回纯文本排版。flutter analyze 0 issues、flutter test 843 项全绿，Android 真机视觉与《鬼吹灯》插图待验收。产物 `qyreader/QYReader-v3.12.0-20261124-image-typeset.apk`。
+
+- 2026-11-23：检查精排图片需求及《鬼吹灯》EPUB：书中含 107 个图片资源和 862 个图片标签，包含行内小图；现有解析器丢弃图片，原生分页仅支持文本，图片排版尚未实现（v3.12.0 已实现，见上条）。仅文档更新，未递增版本，APK 已重建。
+
+- 2026-11-23：排查电脑与手机阅读总时长不一致；电脑统计缓存 145.13 小时，会话合计 143.28 小时，相差 1.85 小时，另有跨设备差异待对照手机数据，原因尚未确认。仅文档更新，未递增版本，APK 已重建。
+
+- 2026-11-23：已编译并打包 v3.10.2 Windows x64 发布版；仅文档更新，未递增版本。Android 同版本发布包已重新构建。
+
+- 2026-11-22（v3.10.2+252）：应用户要求**删除阅读页「微信读书热门划线」功能**，代码回退到 v3.10.2 状态（删除 `weread_popular.dart` 及其 14 项测试，还原 `reader_page.dart` 的底栏入口/字段/集成）；推荐详情页里的热门划线页签（v2.73.x）不受影响。versionCode 递增到 252（251 已被 v3.11.0 构建占用，保证已装 3.11.0 的设备可升级到本版）。flutter analyze 通过、784 项测试通过。
+
+- 2026-11-22（v3.11.0+251）：阅读页新增「微信读书热门划线」——底栏第 5 个入口「热门划线」（🔥），打开后拉取本书在微信读书的热门划线原文，`NoteLocator` 在本机章节里定位（精确 → 忽略空白标点 → 逐字缩短），以微信读书蓝**虚线下划线**画在正文里；点击划线弹窗查看原文（跟随阅读页配色，第 i/N 条 + 上一条/下一条）。bookId 解析三级回退：本机链接缓存 → 微信读书同步 links 反查 → 书架按书名(+作者)匹配（成功写回缓存）；开关与原文都落 prefs，重开书用缓存秒恢复不联网，拉取失败回退缓存并提示。flutter analyze 通过、798 项测试通过，Android 真机与真实账号待验收。**（已在 v3.10.2+252 应用户要求删除）**
+
+- 2026-11-22（v3.10.2+250）：修复听书「上一句」要按两次的问题——原来句子播完那一刻 `state.index` 就先跳到下一句，MiMo 句间合成空窗（1~3 秒）里按「上一句」会把刚播完的那句从头重读一遍、再点一次才切到上一句。现在主循环改由内部 `_cursor` 驱动，「正在读」的用户可见状态（index/高亮/currentText）延迟到那句真正出声时才写（`_markAudible`）：句间空窗里界面停在刚播完的句子，点一次「上一句」直接切到上一句；stop 的续读点也改按 `_cursor`（空窗里停下恢复时从没读过那句继续）。flutter analyze 通过、784 项测试通过，Android 真机待验收。
+
+- 2026-11-22（v3.10.1+249）：悬浮听书控件全局统一为一个实例——阅读页不再自绘控件也不再压住覆盖层，改由 `TtsBarOverlay` 在阅读页上同样挂载（主页／阅读页／二级页同一右下角位置，开书转场不再出现两个控件叠影）；在阅读页上点封面直接进全屏听书页（不再重复压栈阅读页）；阅读页显示工具条时通过 `overlayBottomInset` 把控件抬到底栏上方。flutter analyze 通过、783 项测试通过，Android 真机待验收。
+
+- 2026-11-22（v3.10.0+248）：阅读页听书控制条改为与全局共用的右下角悬浮封面控件（封面进度 + 暂停／继续 + 结束，点封面进听书页），删除旧整行 TtsBar；AI 书架助手重构为 keepAlive 控制器——退出页面后问答与分类流程继续进行，思考气泡实时显示批次状态（如「正在分析第 2/3 批（第 51–100 本）…」），分类按 50 本一批产出建议卡片，点卡片逐本勾选确认或跳过，确认后点「继续下一批」处理下一批；批次游标持久化，跨进程可恢复。flutter analyze 通过、781 项测试通过，Android 真机与真实模型待验收。
+
+- 2026-11-21（v3.9.0+247）：全局听书控制改为右下角悬浮封面进度、暂停／继续和结束；点击封面打开当前朗读章节位置。flutter analyze 通过、777 项测试通过，Android 真机与真实朗读待验收。
+
+
+- 2026-11-21（v3.8.0+246）：荧光笔改为文字框底部三分之一色带，新增橙、紫、青色，支持分组、分享与同步；flutter analyze 通过、776 项测试通过，Android 真机字体及绘制待验收。
+
+
+- 2026-11-21（v3.7.0+245）：标注编辑新增虚线、波浪线、荧光笔样式，支持颜色、想法和同步；跨章创建时同步样式。flutter analyze 通过、773 项测试通过，Android 真机视觉与旧版本设备同步表现待验收。
+
+
+- 2026-11-21（v3.6.1+244）：书籍推荐详情的热门划线与书评改为主题适配卡片，弹窗适配窄屏和短横屏；flutter analyze 通过、767 项测试通过，真实服务和 Android 真机视觉待验收。
+
+
+- 2026-11-21（v3.6.0+243）：更新弹窗支持四类加粗下划线标题、更新时间及命名网盘入口，兼容旧清单；示例见 docs/update-manifest.example.json。flutter analyze 通过、761 项测试通过，Android 真机待验收。
+
+
+- 2026-11-21（v3.5.0+242）：笔记漫游卡片新增位置跳转，支持划线和书签并保护原阅读进度，无有效位置时提示；flutter analyze 通过、759 项测试通过，Android 真机待验收。
+
+
+- 2026-11-21（v3.4.1+241）：优化首页及设置页滚动预构建、底栏重绘隔离及首页封面解码；首页卡片按需构建。flutter analyze 通过、757 项测试通过，Android 真机帧率待验收。
+
+
+- 2026-11-21（v3.4.0+240）：标注编辑支持高亮／划线切换，保存想法保留划线样式；绘制时跳过段首缩进。analyze 通过，757 项测试通过；Android 真机视觉待验收。
+
+- 2026-11-21：检查笔记划线／高亮切换及段首缩进；现有类型字段兼作笔记语义，切换尚未实现，缩进处理仍需专项验收。仅文档更新，未递增版本。
+
+- 2026-11-21（v3.3.2+239）：原生标注绘制尝试跳过段首缩进；笔记划线／高亮切换尚未实现，需真机及专项回归验收。
+
+- 2026-11-21（v3.3.1+238）：普通问答离开页面后尝试继续请求并保存结果；重新进入时实时恢复及分类方案后台保存尚未实现，真机待验收。
+
+- 2026-11-21（v3.3.0+237）：AI 问答增加思考动画及可跳过的打字效果；真机与真实模型待验收。
+
+- 2026-11-21（v3.2.0+236）：AI 问答按 30 本分批，新增本地历史与新建入口；退出页面后继续执行尚未实现，真机待验收。
+
+- 2026-11-21（v3.1.0+235）：AI 模型配置新增获取模型列表和测试连接，支持选择模型并保存配置；真实服务与 Android 真机待验收。
+
+- 2026-11-21（v3.0.9+234）：优化 AI 书架助手对话页面与模型配置面板，新增窄屏亮暗主题组件测试；真机视觉及真实模型待验收。
+
+- 2026-11-21（v3.0.8+233）：旧 AI 撤销记录迁入数据库，增加事务回滚与冲突测试；完整 UI 视觉验收尚未完成。
+
+- 2026-11-21（v3.0.7+232）：AI 分类撤销记录迁入数据库 schema v8，与书籍修改同事务；完整 UI 视觉验收仍未完成，旧版偏好中的撤销记录尚未迁移。
+
+- 2026-11-21（v3.0.6+231）：增加当前页面失败写入手动重试；撤销记录事务化与完整 UI 检查尚未完成。
+
+- 2026-11-21（v3.0.5+230）：AI 分类写入异常后自动重试并列出失败书籍；撤销记录事务化、手动重试、完整 UI 检查及真实模型和真机验收尚未完成。
+
+- 2026-11-21（v3.0.4+229）：AI 请求批次失败自动重试并跳过失败批次，撤销记录保存到本机，页面采用卡片样式；写入失败手动重试及完整 UI 验收尚未完成，本机无 Android 设备，真实模型待验收。
+
+- 2026-11-21（v3.0.3+228）：AI 分类支持当前页面会话内撤销与逐项反馈，调整配置入口；失败重试、完整批次容错及进一步 UI 统一仍未完成，真机待验收。
+
+- 2026-11-21（v3.0.2+227）：AI 分类写入增加事务内分类冲突检查；撤销、逐项结果与重试尚未实现，实际模型及真机待验收。
+
+- 2026-11-21（v3.0.1+226）：新增实验性 AI 书架对话、HTTPS 模型配置和分批分类预览确认；写入通过书籍仓储。并发检查与写入尚非原子操作，未实现撤销，真机和实际模型待验收。
+
+- 2026-11-21（v3.0.0+225）：仅实现 AI 分类建议解析校验，AI 对话、配置、方案确认及写库均未实现；本版为未完成版本。
+
+- 2026-11-21：已编写 3.0 AI 书架管理方案；功能和版本升级尚未实现。仅文档更新，未递增版本。
+
+- 2026-11-21：已初步检查 AI 书架管理需求及现有接口；通用模型配置、对话、方案确认和数据库执行尚未实现，版本未变。
 
 - 2026-11-21：已编译并打包 v2.78.0 Windows x64 发布版，压缩包包含可执行文件、Flutter DLL 和资源；仅文档更新，未递增版本。
 
@@ -104,11 +234,11 @@
 
 - 覆盖导入书源同步修复：更新书源哈希、大小、格式和目录，首次同步扫描分片修复已合并但仍保留旧书源的记录；按需下载仍需云端书源存在。
 
-- 应用版本：2.78.0+224 
+- 应用版本：3.12.0+253
 - Windows 桌面版：`qyreader/QYReader-v2.78.0-20261121-windows-x64.zip`（解压后运行 `qy_reader.exe`）
-- 数据库 schema：v7（books 增加 is_favorite）
-- 门禁：`flutter analyze` 0 issues、`flutter test` 749 项全绿（2026-11-20 验证）
-- 最近一次构建：`qyreader/QYReader-v2.78.0-20261120-oss-update.apk`
+- 数据库 schema：v8（v7 books.is_favorite；v8 AI 分类撤销记录表）
+- 门禁：`flutter analyze` 0 issues、`flutter test` 843 项全绿（2026-11-24 验证）
+- 最近一次构建：`qyreader/QYReader-v3.12.0-20261124-image-typeset.apk`
 - **作者管理（v2.70.0）**：设置 → 管理 →「作者管理」；书架的书按作者归组——未知作者组排最前（带「点击查看并补全」提示，点开书籍详情可补作者），其余按书数降序；卡片左侧 2×2 封面预览 + 本数，支持按作者名 / 书名搜索；点作者卡看名下全部书籍（显示阅读状态与进度，点书进书籍详情），菜单「重命名作者」可批量改组内全部书籍的作者名（清空 = 未知作者），详见 §7
 - **分类卡与书卡同尺寸（v2.69.2）**：`CategoryCard` 去掉 Card 默认 margin 与 8px 内边距，2×2 书位铺满整个格子——网格里分类卡与书封面视觉尺寸完全一致（分类名 / 书名行高不变）
 - **网格显示名称：分类也显示（v2.69.1）**：网格「显示名称」打开时分类格与书格一样显示分类名（单行居中，与书名同一字号），不再只是预留空白
@@ -222,6 +352,48 @@ qyreader/        APK 归档目录
 
 ## 7. 规范与已知坑
 
+- **AI 书架助手（v3.15.0）**：`AiShelfController` 为 keepAlive，离开页面后继续生成。对话中的整理请求、「批量整理」菜单和斜杠指令复用同一审批流程。
+  - 每批最多 50 本。每个有实际变更的批次生成一张 `AiBatchCard`；生成下一批时可以同时审批已有卡片。
+  - AI 书架页右下角「审批卡」汇总所有会话的待审批卡。卡片按书勾选，确认后通过 `applyAiBookEdit` 在单书事务内核对原字段、更新数据及同步记录。跳过和关闭预览分别表示放弃和留待稍后处理。
+  - `ai.shelf.history` 同时持久化会话、审批结果、未完成任务的方案类型、书籍 ID 顺序和游标。支持旧版历史及批次游标；进程重启后点「继续生成」可接续未完成的批次。
+  - 模型地址和模型名保存在 prefs，密钥保存在 secure storage；发送前沿用页面知情同意。控制器测试通过 `debugRequester` 注入模型替身，生产请求超时 90 秒，最多尝试 3 次。
+  - 回归见 `test/features/settings/ai/` 和 `test/data/repositories/book_repository_impl_test.dart`，覆盖自动分批、跨会话审批、恢复、并发生成、旧值冲突及事务回滚。
+- **悬浮听书控件全局单实例（v3.10.0 → v3.10.1 统一）**：全应用只有两处挂载点、
+  任意时刻只显示一个：① `HomeShell` 底栏上方的 `GlobalTtsBar`（主框架路由，
+  覆盖层在这时让位）；② `TtsBarOverlay`（`MaterialApp.builder` 覆盖层，
+  right:16 / bottom = safe+16）。`reader_page` **不自绘控件也不再调
+  `TtsBarOverlay.suppress()`**（v3.10.0 曾自绘 + 压住覆盖层，与主页控件
+  在同一位置先后出现、开书转场叠影）——覆盖层在阅读页上同样显示同一控件。
+  要点：
+  - 阅读页显示 chrome（底栏）时，通过
+    `TtsBarOverlay.overlayBottomInset`（静态 ValueNotifier）把控件抬高 88
+    （`_syncFloatingTtsInset` 在 build 里比对、帧末赋值，dispose 归零），
+    避免盖住底栏按钮。
+  - 覆盖层点封面：栈顶是 `/reader/*`（非 `/tts`）时直接 push 听书页
+    （`readerTtsPath`），**不要再压一个阅读页**；其他页面仍按高亮位置开书。
+  - 听书页继续用 `suppress()/unsuppress()` 盖住控件（页内有完整控制台）。
+  回归：`test/features/home/global_tts_bar_test.dart`（覆盖层在阅读页显示 /
+  点封面进听书页不压栈 / overlayBottomInset 抬高与回落 / suppress 隐藏 /
+  进度与按钮响应）。
+
+- **精排图片（v3.12.0）**：EPUB 里的 `<img>` 在解析阶段折算成占位符
+  `\uFFFC`（OBJECT REPLACEMENT CHARACTER，`epub_image_ref.dart`），引用带 zip 内
+  路径与原书 `width/height/widthPct`；正文文本与「没有图」时逐字一致，所以
+  **进度、FTS、笔记的章内偏移不变**（回归里专门断言了这一点，别把图片改成
+  独立段落/额外字符）。要点：
+  - 只在「精排开启 + `nativeImageLibraryProvider` 非空（EPUB 且打开成功）」时
+    排版预留图片行；否则占位符只留 4×2 的极小林位，不画图、不改变旧版观感。
+  - 图片行是 `fontSize:1 × height:图片高` 的独立样式段（测量与渲染共用
+    `segmentsOf`），行内小图用 `WidgetSpan` 真正占宽，后续文字自然折行。
+  - `ImageLayoutContext.sizeFor`：显式尺寸优先，超宽等比压回版心，小图不放大，
+    高度封顶到「一页高 − 48」；缺图/坏图返回 4×1。
+  - `NativeImageLibrary` **不要**整本 `ZipDecoder` 解压：只读中央目录、按偏移
+    raw inflate 需要的条目；PNG/JPEG/GIF/WebP 只解析文件头拿尺寸；原始字节
+    与解码位图各一层 LRU；尺寸就绪 `revision++` 触发整章重排。`autoDispose`
+    随阅读页释放，**dispose 后不许再回写缓存或通知**（有在途读取的回归用例）。
+  - 回归：`epub_image_test.dart`（提取/路径/CSS 宽高/外链跳过）、
+    `native_image_layout_test.dart`（显示尺寸/坐标稳定/分页占位/行内占宽）、
+    `native_reader_image_test.dart`（真实绘制像素、无图库不挂层）。
 - 注释、UI 文案一律中文；代码风格受 `analysis_options.yaml` 约束：
   `prefer_single_quotes`、`always_declare_return_types`、`unawaited_futures`。
 - 生成代码（`*.g.dart`、`*.freezed.dart`）在库内；改注解后必须重跑 build_runner。
@@ -940,6 +1112,18 @@ qyreader/        APK 归档目录
   起点/续章回调/goToSentence/越界夹紧/stop 后 restart/云端与预取）、
   `tts_page_test.dart`（idle/朗读中 override/回到书籍按钮存在性/BGM 选择）、
   `global_tts_bar_test.dart`（朗读中显示+点击进听书页/空闲收缩）。
+- **「正在读」延迟到真正出声（v3.10.2，修「上一句按两次才切歌」）**：
+  句子播完那一刻不能立刻把 `state.index` 前进到下一句——MiMo 句间还有
+  1~3 秒合成空窗（系统 TTS 有引擎启动空窗），空窗里按「上一句」
+  （`goToSentence(state.index - 1)`）会把刚播完的那句从头重读一遍，
+  再点一次才切到上一句。现在：主循环由内部 `_cursor`（下一句要读的
+  位置）驱动，`state.index`/高亮/`currentText` 在那句真正出声的那一刻才
+  写（`_markAudible`：系统 TTS 在 speak 调用前、MiMo 在合成完起播前）；
+  `stop()` 的续读点按 `_cursor` 记（空窗里停下，恢复时从没读过的那句
+  继续）。**不要改回「播完即推进 index」**——那会让上一句/下一句、进度
+  滑杆、文稿高亮在句间空窗里都提前跳到还没出声的句子。
+  回归：`tts_playback_test.dart` 的「云端引擎：句间合成空窗按『上一句』
+  直接切到上一句」（`_FakeMimoClient.delayFor` 放慢第三句合成制造空窗）。
 - **TTS 切句要吞掉句末标点后的闭合引号（v2.51.4）**：`native_tts_surface.dart`
   的 `splitSentences` 原来只并连续句末标点（？！…），`你说："很好吃。"` 的
   闭合引号会被剩成下一"句"（半截引号单独占一次合成+高亮）。现在标点 run
@@ -1535,6 +1719,77 @@ qyreader/        APK 归档目录
 
 ## 8. 对话变更记录
 
+- 2026-11-22（v3.10.2+252）：应用户要求删除阅读页「微信读书热门划线」功能并回退到 v3.10.2 代码状态；产物 QYReader-v3.10.2-20261122-revert-weread-popular.apk。
+
+- 2026-11-22（v3.11.0+251）：阅读页新增微信读书热门划线（底栏入口，虚线下划线 + 点击弹窗，bookId 三级解析与 prefs 缓存恢复）；产物 QYReader-v3.11.0-20261122-weread-popular-highlights.apk。
+
+- 2026-11-22（v3.10.2+250）：修复句间空窗按「上一句」先重读刚播完句子的问题（index 延迟到真正出声、游标 `_cursor` 驱动循环）；产物 QYReader-v3.10.2-20261122-tts-prev-sentence-gap.apk。
+
+- 2026-11-22（v3.10.1+249）：悬浮听书控件统一为覆盖层单实例，阅读页与主页同一位置；产物 QYReader-v3.10.1-20261122-tts-pill-unified.apk。
+
+- 2026-11-22（v3.10.0+248）：阅读页听书改共用悬浮控件 + AI 助手退出页面继续、批次卡片确认；产物 QYReader-v3.10.0-20261122-reader-tts-pill-ai-batch.apk。
+
+- 2026-11-21（v3.9.0+247）：重设计全局听书悬浮控件并跳转朗读位置；产物 QYReader-v3.9.0-20261121-tts-floating-controls.apk。
+
+
+- 2026-11-21（v3.8.0+246）：调整荧光笔色带并增加标注颜色；产物 QYReader-v3.8.0-20261121-marker-colors.apk。
+
+
+- 2026-11-21（v3.7.0+245）：新增三种标注样式；产物 QYReader-v3.7.0-20261121-annotation-styles.apk。
+
+
+- 2026-11-21（v3.6.1+244）：优化书籍推荐详情和热门内容布局；产物 QYReader-v3.6.1-20261121-recommendation-dialog.apk。
+
+
+- 2026-11-21（v3.6.0+243）：更新清单新格式及分类弹窗；产物 QYReader-v3.6.0-20261121-update-notes.apk。
+
+
+- 2026-11-21（v3.5.0+242）：笔记漫游增加跳转位置按钮；产物 QYReader-v3.5.0-20261121-notes-wander-locate.apk。
+
+
+- 2026-11-21（v3.4.1+241）：优化首页和设置页滚动；产物 QYReader-v3.4.1-20261121-home-settings-scroll.apk。
+
+
+- 2026-11-21（v3.4.0+240）：标注样式切换及段首缩进处理；产物 QYReader-v3.4.0-20261121-annotation-style.apk。
+
+
+- 2026-11-21：检查笔记样式切换与段首缩进，功能尚未完成；仅文档更新，未递增版本。
+
+
+| 2026-11-21 | 3.3.2+239 | 调整原生标注段首缩进绘制；切换功能未完成 | QYReader-v3.3.2-20261121-mark-indent.apk |
+
+| 2026-11-21 | 3.3.1+238 | 普通问答离页继续请求的初步修复，分类与实时恢复未完成 | QYReader-v3.3.1-20261121-ai-background.apk |
+
+| 2026-11-21 | 3.3.0+237 | AI 思考动画与打字机回复 | QYReader-v3.3.0-20261121-ai-typing.apk |
+
+| 2026-11-21 | 3.2.0+236 | AI 问答分批与历史入口；退出页面继续执行未完成 | QYReader-v3.2.0-20261121-ai-history.apk |
+
+| 2026-11-21 | 3.1.0+235 | AI 模型列表、连接测试与配置保存 | QYReader-v3.1.0-20261121-ai-models.apk |
+
+| 2026-11-21 | 3.0.9+234 | 优化 AI 对话界面、配置面板与窄屏亮暗主题测试 | QYReader-v3.0.9-20261121-ai-ui.apk |
+
+| 2026-11-21 | 3.0.8+233 | 迁移旧 AI 撤销记录并增加事务测试；UI 视觉验收未完成 | QYReader-v3.0.8-20261121-ai-migration.apk |
+
+| 2026-11-21 | 3.0.7+232 | AI 分类撤销记录事务化；UI 验收及旧记录迁移未完成 | QYReader-v3.0.7-20261121-ai-transaction.apk |
+
+| 2026-11-21 | 3.0.6+231 | AI 分类失败写入手动重试，撤销事务化及 UI 检查未完成 | QYReader-v3.0.6-20261121-ai-manual-retry.apk |
+
+| 2026-11-21 | 3.0.5+230 | 增加 AI 分类写入异常重试；剩余事项未完成 | QYReader-v3.0.5-20261121-ai-write-retry.apk |
+
+| 2026-11-21 | 3.0.4+229 | AI 批次自动重试、撤销记录持久化及界面调整；真机与模型待验收 | QYReader-v3.0.4-20261121-ai-retry.apk |
+
+| 2026-11-21 | 3.0.3+228 | AI 分类会话内撤销与逐项反馈；方案尚未全部完成 | QYReader-v3.0.3-20261121-ai-undo.apk |
+
+| 2026-11-21 | 3.0.2+227 | AI 分类写入增加事务内冲突检查；撤销与重试未完成 | QYReader-v3.0.2-20261121-ai-conflict.apk |
+
+| 2026-11-21 | 3.0.1+226 | AI 书架对话与分类预览确认；并发原子性和撤销尚未完成 | QYReader-v3.0.1-20261121-ai-shelf.apk |
+
+| 2026-11-21 | 3.0.0+225 | 新增 AI 分类建议解析校验，功能未完成 | QYReader-v3.0.0-20261121-ai-validation.apk |
+
+| 2026-11-21 | 2.78.0+224 | 编写 3.0 AI 书架管理方案，功能尚未实现；仅文档更新，未递增版本 | QYReader-v2.78.0-20261120-oss-update.apk |
+
+| 2026-11-21 | 2.78.0+224 | 初步检查 AI 书架管理需求，功能尚未实现；仅文档更新，未递增版本 | 无新产物 |
+
 | 2026-11-18 | 2.70.2+202 | 书架移除重复入场动画，优化滚动 | QYReader-v2.70.2-20261118-shelf-scroll.apk |
 
 | 2026-11-18 | 2.70.1+201 | 修复覆盖导入正文后跨设备书源不同步，并恢复旧记录；分析及 723 项测试通过 | QYReader-v2.70.1-20261118-content-sync.apk；QYReader-v2.70.1-20261118-windows-x64.zip |
@@ -1694,3 +1949,50 @@ qyreader/        APK 归档目录
 | 2026-11-20 | 2.78.0+224 | 整理近期更新内容；仅文档更新，未递增版本 | `qyreader/QYReader-v2.78.0-20261120-oss-update.apk` |
 
 | 2026-11-21 | 2.78.0+224 | 编译 Windows x64 发布包并核验文件；仅文档更新，未递增版本 | `qyreader/QYReader-v2.78.0-20261121-windows-x64.zip`、`qyreader/QYReader-v2.78.0-20261120-oss-update.apk` |
+
+
+
+
+
+
+
+
+
+
+| 2026-11-23 | 3.10.2+252 | 编译 Windows x64 发布压缩包并重新构建 Android APK；仅文档更新，未递增版本 | `qyreader/QYReader-v3.10.2-20261123-windows-x64.zip`、`qyreader/QYReader-v3.10.2-20261122-revert-weread-popular.apk` |
+
+| 2026-11-23 | 3.10.2+252 | 排查跨设备阅读时长差异，发现电脑统计缓存与会话合计不一致；手机侧数据及原因待确认。仅文档更新，未递增版本 | `qyreader/QYReader-v3.10.2-20261122-revert-weread-popular.apk` |
+
+| 2026-11-23 | 3.10.2+252 | 排查精排图片需求及《鬼吹灯》EPUB，功能尚未实现；仅文档更新，未递增版本 | `qyreader/QYReader-v3.10.2-20261122-revert-weread-popular.apk` |
+
+| 2026-11-24 | 3.12.0+253 | 实现精排图片排版：`<img>` 折算占位符、按需读 zip 条目并绘制、行内小图占宽、尺寸就绪重排；analyze 0 issues、843 项测试通过，真机待验收 | `qyreader/QYReader-v3.12.0-20261124-image-typeset.apk` |
+| 2026-11-24 | 3.12.0+253 | 核对精排按书存储与听书断连/定时倒计时现状：工作区已含未发版 v3.13.0 实现，38 项听书测试通过，analyze 1 处 info，未改代码、未重打 APK | `qyreader/QYReader-v3.12.0-20261124-image-typeset.apk` |
+| 2026-11-24 | 3.12.0+253 | 新增火山引擎云端听书引擎（`cloud.volcengine.tts`）及凭据配置/音色试听，修复 `MimoVoicePlayer.play` `_done` 顺序；analyze 0 issues、52 项听书测试通过，真机待验收 | `qyreader/QYReader-v3.12.0-20261124-image-typeset.apk` |
+| 2026-11-24 | 3.12.0+253 | 修复章节切换闪烁（哨兵落定再切章 + `correctPixels` 同步偏移消除错页帧）；analyze 0 issues、阅读面 33 项测试通过，真机待验收 | `qyreader/QYReader-v3.12.0-20261124-image-typeset.apk` |
+| 2026-11-24 | 3.12.0+253 | 听书新增自定义风格提示词（默认平缓讲故事、音量平稳），接入 MiMo 合成/试听/缓存与恢复默认；analyze 0 issues、听书测试全绿，真机待验收 | `qyreader/QYReader-v3.12.0-20261124-image-typeset.apk` |
+| 2026-11-24 | 3.13.0+254 | 全流程优化（HTTP 连接池复用、播放器状态兜底、听书页长章滚动、火山引擎自定义音色、统计校准、`TtsPlaybackService` 编译修复）；analyze 0 issues、870 项全绿，Release APK 已打包 | `qyreader/QYReader-v3.13.0-20261124-tts-reader-polish.apk` |
+| 2026-11-24 | 3.13.1+255 | 选区菜单支持选颜色划线/高亮，落库后不再自动弹出笔记面板、点击已有标注才显示；analyze 0 issues、相关测试全绿，Release APK 已构建 | `qyreader/QYReader-v3.13.1-20261124-selection-color.apk` |
+| 2026-11-24 | 3.13.1+255 | 普通高亮改为紧贴文字框绘制（`highlightBandRect`），避免多行连成一片；analyze 0 issues、阅读面 34 项测试通过，尚未重打 APK | `qyreader/QYReader-v3.13.1-20261124-selection-color.apk` |
+| 2026-11-24 | 3.13.1+255 | 修复听书背景音乐无声（`BgmPlayer.play` 改用 `player.play` 原子起播并复位失败状态）；analyze 0 issues、听书测试全绿，尚未重打 APK | `qyreader/QYReader-v3.13.1-20261124-selection-color.apk` |
+| 2026-11-24 | 3.13.1+255 | AI 书架助手进入或恢复历史后自动定位到最后一条问答（`_jumpToBottom` 多轮校准）；analyze 0 issues、组件测试通过，尚未重打 APK | `qyreader/QYReader-v3.13.1-20261124-selection-color.apk` |
+| 2026-11-24 | 3.13.2+256 | 递增版本并重新构建 Release APK（含高亮高度、背景音乐、AI 书架定位等全部改动），在 `AGENTS.md` 写入每轮重打 APK 规则 | `qyreader/QYReader-v3.13.2-20261124-highlight-bgm-aishelf.apk` |
+| 2026-11-24 | 3.13.3+257 | 设置页导出阅读数据新增书名/作者搜索、分类/标签筛选及局部全选/全不选；analyze 0 issues、导出测试全绿，Release APK 已构建 | `qyreader/QYReader-v3.13.3-20261124-export-filter.apk` |
+| 2026-11-24 | 3.13.4+258 | AI 书架助手上滑距底部 >160px 显示「回到底部」悬浮按钮并平滑回落；analyze 0 issues、组件测试全绿，Release APK 已构建 | `qyreader/QYReader-v3.13.4-20261124-ai-scroll-bottom.apk` |
+| 2026-11-24 | 3.13.5+259 | AI 书架助手支持 `/` 弹出 `/方案` 指令结合对话生成方案，卡片新增「暂不应用 / 查看并应用」按钮；analyze 0 issues、AI 测试 13 项全绿，Release APK 已构建 | `qyreader/QYReader-v3.13.5-20261124-ai-slash-plan.apk` |
+| 2026-11-24 | 3.13.6+260 | 阅读页选中文字新增「问 AI」入口及多轮问答弹窗（复用 AI 书架助手模型配置，支持快捷提问与追问）；analyze 0 issues、19 项测试全绿，Release APK 已构建 | `qyreader/QYReader-v3.13.6-20261124-reader-ask-ai.apk` |
+| 2026-11-24 | 3.13.7+261 | 导出阅读数据选书弹窗新增「筛选」按钮，点击后展开分类/标签筛选区；analyze 0 issues、导出测试 4 项全绿，Release APK 已构建 | `qyreader/QYReader-v3.13.7-20261124-export-filter-toggle.apk` |
+| 2026-11-24 | 3.13.8+262 | 优化 AI 书架助手支持 `/方案` `/分类` `/标签` `/信息` 分批生成多种方案并操作书籍分类、标签、书名、作者、阅读状态、评分、收藏与置顶；analyze 0 issues、AI 测试 14 项全绿，Release APK 已构建 | `qyreader/QYReader-v3.13.8-20261124-ai-multi-plans.apk` |
+| 2026-11-24 | 3.13.9+263 | AI 问答回答内容改用 Markdown 渲染（引入 `flutter_markdown_plus` 与共用 `AiMarkdownBody`，覆盖 AI 书架助手与阅读页「问 AI」）；analyze 0 issues、17 项测试全绿，Release APK 已构建 | `qyreader/QYReader-v3.13.9-20261124-ai-markdown.apk` |
+| 2026-11-24 | 3.13.10+264 | 统一首页及统计页的封顶时长和跨日归属，自动重算旧缓存，并修复删书后合计残留；全量测试及升级回归通过 | `qyreader/QYReader-v3.13.10-20261124-reading-stats.apk` |
+| 2026-11-24 | 3.14.0+265 | 页眉页脚全文百分比保留两位小数，新增进度及电量时间组合，修复边距控件重叠并放宽上下间距；检查及测试通过 | `qyreader/QYReader-v3.14.0-20261124-header-footer.apk` |
+| 2026-11-24 | 3.14.1+266 | 阅读器首行缩进按当前字体中文字符实际宽度计算，真实中文字体测量及全量测试通过 | `qyreader/QYReader-v3.14.1-20261124-chinese-indent.apk` |
+| 2026-11-25 | 3.15.0+267 | AI 书架批量生成审批卡，右下角汇总当前与历史会话待审数量，支持逐本确认、跳过及中断续批；静态检查与 889 项测试通过 | `qyreader/QYReader-v3.15.0-20261125-ai-shelf-approvals.apk` |
+| 2026-12-01 | 3.15.0+267 | 编写 QYReader 小红书介绍文案；仅文档更新，未改代码、未递增版本 | `qyreader/QYReader-v3.15.0-20261125-ai-shelf-approvals.apk` |
+
+- 2026-12-02：查询当前版本，确认 `pubspec.yaml` 为 `3.16.0+268`；仅更新文档。
+
+- 2026-12-02：重建 v3.16.0+268 Android 通用及三架构 APK、Windows x64 包，核验 APK 版本和签名；整理相对 v2.27.0 的更新。
+
+- 2026-12-02（v3.16.1+269）：更新清单分类列表、旧版兼容清单与关于弹窗版本号；analyze 和 897 项测试通过，Android 四种 APK 及 Windows x64 已构建归档。
+
+- 2026-12-02（v3.16.2+270）：Windows 更新检查、阅读目标跨设备同步与遗漏历史会话补拉；analyze、902 项测试通过，Android 四种 APK 和 Windows x64 已归档，双设备实测待完成。

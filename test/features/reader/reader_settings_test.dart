@@ -65,7 +65,6 @@ void main() {
         flow: ReadingFlow.scrolled,
         pageTurnMode: PageTurnMode.cover,
         pageTurnSound: PageTurnSound.second,
-        preciseTypesetting: true,
         fontFamily: 'qyfont_abc123',
       );
       final restored = readingSettingsFromMap(settings.toMap());
@@ -81,8 +80,20 @@ void main() {
       expect(restored.flow, ReadingFlow.scrolled);
       expect(restored.pageTurnMode, PageTurnMode.cover);
       expect(restored.pageTurnSound, PageTurnSound.second);
-      expect(restored.preciseTypesetting, isTrue);
       expect(restored.fontFamily, 'qyfont_abc123');
+    });
+
+    test('精排不属于全局设置：不进序列化，旧数据里的键被忽略（按书记忆）', () {
+      // 精排是每本书自己的属性（Book.preciseTypesetting）：这里只是阅读页
+      // 填进来的「当前书生效值」，既不落 prefs 也不进主题快照。
+      const on = ReadingSettings(preciseTypesetting: true);
+      expect(on.toMap(), isNot(contains('preciseTypesetting')));
+      // 升级前的 reader.settings / 主题快照里带着这个键：读回来必须是默认
+      // （关），否则换主题会改变一本书的精排。
+      final restored = readingSettingsFromMap(<String, dynamic>{
+        'preciseTypesetting': true,
+      });
+      expect(restored.preciseTypesetting, isFalse);
     });
 
     test('非法值逐字段兜底默认并夹紧范围', () {
@@ -103,7 +114,7 @@ void main() {
       expect(restored.backgroundFit, BackgroundImageFit.cover);
       expect(restored.fontSize, 28); // clamp 上限
       expect(restored.lineHeight, 1.2); // clamp 下限
-      expect(restored.marginTop, 64); // clamp 上限
+      expect(restored.marginTop, 999); // 保留自定义上边距
       expect(restored.marginBottom, 0); // clamp 下限
       expect(restored.marginLeft, 12);
       expect(restored.marginRight, 12);
@@ -173,3 +184,4 @@ void main() {
     });
   });
 }
+

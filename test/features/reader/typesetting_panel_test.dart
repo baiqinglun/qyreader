@@ -63,6 +63,32 @@ void main() {
     );
   });
 
+  testWidgets('标题样式可选并保存', (tester) async {
+    final container = await _pumpPanel(tester);
+    await tester.tap(find.text('标题'));
+    await tester.pumpAndSettle();
+    for (final style in [
+      HeadingStyle.leadingBar,
+      HeadingStyle.diamond,
+      HeadingStyle.doubleUnderline,
+    ]) {
+      await _pick(
+        tester,
+        find.byType(DropdownButton<HeadingStyle>),
+        style.label,
+      );
+      expect(
+        container.read(readingSettingsControllerProvider).headingStyle,
+        style,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        jsonDecode(prefs.getString('reader.settings')!)['headingStyle'],
+        style.name,
+      );
+    }
+  });
+
   testWidgets('正文缩进/字重可改（下拉框）', (tester) async {
     final container = await _pumpPanel(tester);
 

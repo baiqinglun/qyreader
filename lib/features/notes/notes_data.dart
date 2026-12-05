@@ -90,6 +90,7 @@ class NoteEntry {
     this.label,
     this.chapterIndex,
     this.colorToken,
+    this.locator,
   });
 
   /// 标注 / 书签 id。
@@ -109,6 +110,9 @@ class NoteEntry {
 
   /// 用户写的想法。
   final String? note;
+
+  /// 原始位置，用于跳转到阅读器。
+  final String? locator;
 
   /// 标注色 token（yellow / green / blue / rose；书签为 null，分享卡片用）。
   final String? colorToken;
@@ -221,6 +225,7 @@ List<NoteEntry> noteEntries({
           note: note.isEmpty ? null : note,
           chapterIndex: a.chapterIndex,
           colorToken: a.color.token,
+          locator: a.locatorStart,
         ),
       );
     }
@@ -239,6 +244,7 @@ List<NoteEntry> noteEntries({
           quote: label.isEmpty ? '书签' : label,
           label: label.isEmpty ? null : label,
           chapterIndex: _chapterIndexOf(b.locator),
+          locator: b.locator,
         ),
       );
     }

@@ -5,6 +5,8 @@
 /// 「排版」面板里，避免同一项配置出现在两个地方。
 library;
 
+import 'package:package_info_plus/package_info_plus.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -29,6 +31,7 @@ import '../../app/router.dart'
         kWeReadPath;
 import '../reader/widgets/font_picker_sheet.dart';
 import '../shelf/widgets/sync_sheet.dart';
+import 'ai/ai_shelf_page.dart';
 import 'appearance_provider.dart';
 import 'update_check.dart';
 import 'reading_data_export.dart';
@@ -49,6 +52,7 @@ class SettingsPage extends ConsumerWidget {
       appBar: AppBar(title: const Text('设置')),
       body: ListView(
         key: const PageStorageKey('settings-scroll'),
+        cacheExtent: 600,
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
           _SectionLabel(text: '外观', theme: theme),
@@ -251,6 +255,16 @@ class SettingsPage extends ConsumerWidget {
             child: Column(
               children: [
                 ListTile(
+                  leading: const Icon(Icons.auto_awesome),
+                  title: const Text('AI 书架助手'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AiShelfPage(),
+                    ),
+                  ),
+                ),
+                ListTile(
                   key: const ValueKey('settings-weread'),
                   leading: const Icon(Icons.science_outlined),
                   title: const Text('微信读书'),
@@ -300,10 +314,21 @@ class SettingsPage extends ConsumerWidget {
   }
 }
 
-void _showAbout(BuildContext context) {
+Future<void> _showAbout(BuildContext context) async {
+  String? version;
+  try {
+    final info = await PackageInfo.fromPlatform();
+    version = info.buildNumber.isEmpty
+        ? info.version
+        : '${info.version}+${info.buildNumber}';
+  } catch (_) {
+    version = null;
+  }
+  if (!context.mounted) return;
   showAboutDialog(
     context: context,
     applicationName: 'QYReader',
+    applicationVersion: version,
     applicationIcon: const Icon(Icons.menu_book_outlined, size: 36),
     applicationLegalese:
         '本地优先的 EPUB 阅读器\n'

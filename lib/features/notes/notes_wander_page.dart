@@ -10,6 +10,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../app/transitions/book_open_transition.dart';
+import '../../core/locator.dart';
 import '../../domain/entities/annotation.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/entities/bookmark.dart';
@@ -169,6 +171,7 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
                           entry: entry,
                           item: item,
                           onOpenBook: () => _openBook(entry.bookId),
+                          onOpenLocation: () => _openLocation(entry, item),
                           onShare: () => _shareCard(entry, item),
                         ),
                       );
@@ -281,6 +284,34 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
     if (_pageController.hasClients) _pageController.jumpToPage(0);
   }
 
+  void _openLocation(NoteEntry entry, ShelfItem item) {
+    final raw = entry.locator?.trim() ?? '';
+    final loc = locatorFromJson(raw);
+    if (loc == null ||
+        (loc.chapterIndex == null &&
+            (loc.href == null || loc.href!.isEmpty) &&
+            (loc.cfi == null || loc.cfi!.isEmpty) &&
+            loc.offset == null &&
+            loc.page == null)) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这条笔记没有可用的位置')));
+      return;
+    }
+    unawaited(
+      context.push(
+        readerPath(entry.bookId),
+        extra: BookLaunch(
+          bookId: entry.bookId,
+          kind: BookLaunchKind.card,
+          coverPath: item.book.coverPath,
+          initialLocatorJson: raw,
+          holdProgress: true,
+        ),
+      ),
+    );
+  }
+
   void _openBook(String bookId) {
     unawaited(
       ref
@@ -341,12 +372,14 @@ class _NoteCard extends StatelessWidget {
     required this.entry,
     required this.item,
     required this.onOpenBook,
+    required this.onOpenLocation,
     required this.onShare,
   });
 
   final NoteEntry entry;
   final ShelfItem item;
   final VoidCallback onOpenBook;
+  final VoidCallback onOpenLocation;
   final VoidCallback onShare;
 
   @override
@@ -391,14 +424,24 @@ class _NoteCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  noteTimeLabel(entry.createdAt),
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                    letterSpacing: 0.4,
+                Expanded(
+                  child: Text(
+                    noteTimeLabel(entry.createdAt),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      letterSpacing: 0.4,
+                    ),
                   ),
                 ),
-                const Spacer(),
+                IconButton(
+                  key: ValueKey('note-locate-${entry.id}'),
+                  tooltip: '跳转到笔记位置',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onOpenLocation,
+                  icon: const Icon(Icons.my_location_outlined, size: 20),
+                ),
                 // 紧凑分享按钮（卡片头部空间有限）
                 InkResponse(
                   key: ValueKey('note-share-${entry.id}'),

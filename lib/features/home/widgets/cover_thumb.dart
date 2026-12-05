@@ -53,7 +53,7 @@ class CoverThumb extends StatelessWidget {
       image = Image.file(
         File(path!),
         fit: BoxFit.cover,
-        cacheWidth: (width * 3).round(),
+        cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).ceil(),
         errorBuilder: (_, __, ___) => placeholder,
       );
     }

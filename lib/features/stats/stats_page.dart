@@ -12,6 +12,7 @@ import '../../../app/theme/layout.dart';
 import '../../../app/theme/motion.dart';
 import '../../../core/stats_revision.dart';
 import '../../../domain/entities/reading_stats.dart';
+import '../home/home_stats.dart' show formatReadingClock;
 import 'stats_prefs.dart';
 import 'widgets/stats_period_header.dart';
 
@@ -215,6 +216,23 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     );
   }
 
+  Future<void> _rebuildStats() async {
+    try {
+      final repo = await ref.read(statsRepositoryProvider.future);
+      await repo.rebuildDailyStats();
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('已从阅读明细重新校准统计')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('校准失败：$e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = _StatsPalette.of(context);
@@ -226,6 +244,12 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       appBar: AppBar(
         title: const Text('阅读统计'),
         actions: [
+          IconButton(
+            key: const ValueKey('stats-rebuild'),
+            tooltip: '校准统计',
+            icon: const Icon(Icons.sync_rounded),
+            onPressed: _rebuildStats,
+          ),
           IconButton(
             tooltip: '单页最长计时',
             onPressed: _editPageCap,
@@ -822,7 +846,7 @@ class _GoalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final fg = theme.chromeForeground;
     final progress = stats.todayGoalProgress;
-    final todayMin = stats.todayDurationMs ~/ 60000;
+    final todayTime = formatReadingClock(stats.todayDurationMs);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -864,7 +888,7 @@ class _GoalCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '今日已读 $todayMin 分钟',
+                  '今日已读 $todayTime',
                   style: TextStyle(
                     color: fg,
                     fontSize: 16,
@@ -907,6 +931,7 @@ String _humanDuration(int ms) {
   final h = ms ~/ 3600000;
   final m = (ms % 3600000) ~/ 60000;
   if (h > 0) return '$h 小时 $m 分';
+  if (ms > 0 && ms < 60000) return '${ms ~/ 1000} 秒';
   return '$m 分钟';
 }
 

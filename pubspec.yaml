@@ -2,7 +2,7 @@ name: qy_reader
 description: "QYReader：本地优先的跨平台阅读 App（书架 / 划线 / TTS / S3 同步）。"
 publish_to: 'none'
 
-version: 2.78.0+224
+version: 3.16.2+270
 
 environment:
   sdk: ^3.8.0
@@ -42,6 +42,8 @@ dependencies:
   flutter_secure_storage: ^10.3.4
   audioplayers: ^6.6.0
   qr_flutter: 4.1.0
+  flutter_markdown_plus: ^1.0.7
+  package_info_plus: ^9.0.1
 
 dev_dependencies:
   flutter_test:

@@ -93,6 +93,12 @@ class Books extends Table {
   /// 是否收藏。
   BoolColumn get isFavorite => boolean().withDefault(const Constant(false))();
 
+  /// 精排（v9）：**每本书自己的属性**，不随主题——开 = 保留书内自带的
+  /// 排版样式（字号 / 行距 / 缩进 / 对齐由书的 CSS 决定）并显示插图。
+  /// 非空、默认关：升级上来的旧行一律按关处理。
+  BoolColumn get preciseTypesetting =>
+      boolean().withDefault(const Constant(false))();
+
   /// 墓碑：删除时间（epoch ms），参与同步合并。
   IntColumn? get deletedAt => integer().nullable()();
 

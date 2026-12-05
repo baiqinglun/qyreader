@@ -17,8 +17,10 @@ import 'package:flutter/material.dart';
 
 import '../../../app/theme/reading_theme.dart';
 import '../../../data/parsers/epub/epub_block_style.dart';
+import '../../../data/parsers/epub/epub_image_ref.dart';
 import '../reader_settings.dart';
 import 'native_chapter_source.dart';
+import 'native_images.dart';
 
 /// 版式规格：分页与渲染共用同一份，保证量出来的行和画出来的一模一样。
 class ReaderTypeSpec {
@@ -32,6 +34,7 @@ class ReaderTypeSpec {
     required this.headingMarginTop,
     required this.headingMarginBottom,
     required this.headingStyleKind,
+    required this.headingAccent,
     this.preciseTypesetting = false,
   });
 
@@ -49,7 +52,10 @@ class ReaderTypeSpec {
       fontWeight: FontWeight.values[(weight ~/ 100) - 1],
       fontFamily: family,
     );
+    final doubleUnderline =
+        !s.preciseTypesetting && s.headingStyle == HeadingStyle.doubleUnderline;
     final underline =
+        doubleUnderline ||
         s.headingStyle == HeadingStyle.underline ||
         s.headingStyle == HeadingStyle.underlineShade;
     final shade =
@@ -65,6 +71,7 @@ class ReaderTypeSpec {
       decoration: underline ? TextDecoration.underline : TextDecoration.none,
       decorationColor: underline ? theme.accent : null,
       decorationThickness: underline ? 1.2 : null,
+      decorationStyle: doubleUnderline ? TextDecorationStyle.double : null,
       backgroundColor: shade ? theme.accent.withValues(alpha: 0.14) : null,
     );
     return ReaderTypeSpec(
@@ -77,6 +84,7 @@ class ReaderTypeSpec {
       headingMarginTop: s.headingMarginTop,
       headingMarginBottom: s.headingMarginBottom,
       headingStyleKind: s.headingStyle,
+      headingAccent: theme.accent,
       preciseTypesetting: s.preciseTypesetting,
     );
   }
@@ -107,65 +115,46 @@ class ReaderTypeSpec {
 
   /// 标题装饰（渲染层用）。
   final HeadingStyle headingStyleKind;
+  final Color headingAccent;
+
+  String get headingPrefix => preciseTypesetting ? '' : headingStyleKind.prefix;
 
   /// 精排：优先采用原书段落的字号 / 行高 / 对齐 / 缩进 / 段距。
   final bool preciseTypesetting;
 
-  static final Map<int, double> _indentAdvanceCache = {};
+  static final Map<TextStyle, (double, double)> _indentAdvanceCache = {};
 
-  /// 缩进字符（NBSP，U+00A0）在正文样式下的单字符步进。
-  ///
-  /// 用「两个前导缩进字符 + 锚字」减「一个缩进字符 + 锚字」取差值：空白
-  /// 只出现在行首（不会被当行尾空白裁掉），差值就是精确的单字符步进，
-  /// 已含正文 letterSpacing。纯空白文本的 painter.width 会因行尾空白
-  /// 被裁剪而失真，不能用。
-  static double _indentCharAdvance(TextStyle style) {
-    final key = Object.hash(
-      style.fontSize,
-      style.fontFamily,
-      style.fontFamilyFallback,
-      style.fontWeight,
-      style.letterSpacing,
-    );
-    return _indentAdvanceCache.putIfAbsent(key, () {
+  /// 测量当前字体中汉字和不换行空格的实际步进。
+  static (double, double) _indentAdvances(TextStyle style) {
+    return _indentAdvanceCache.putIfAbsent(style, () {
       double widthOf(String text) {
         final painter = TextPainter(
           text: TextSpan(text: text, style: style),
           textDirection: TextDirection.ltr,
           textScaler: TextScaler.noScaling,
         )..layout();
-        final w = painter.width;
+        final width = painter.width;
         painter.dispose();
-        return w;
+        return width;
       }
 
-      const anchor = '国';
-      return widthOf('\u00A0\u00A0$anchor') - widthOf('\u00A0$anchor');
+      final chineseWidth = widthOf('国国') - widthOf('国');
+      final spaceWidth = widthOf('\u00A0\u00A0国') - widthOf('\u00A0国');
+      return (chineseWidth, spaceWidth);
     });
   }
 
-  /// 首行缩进的专用样式：把每个缩进字符的步进精确补到一个汉字宽。
-  ///
-  /// 缩进字符是 NBSP，实际宽度由字体字形决定——不少（导入的）字体把
-  /// 空白字符做窄，缩进看起来只有半个字。用 letterSpacing 把步进补到
-  /// fontSize，落实「首行缩进 N 字」的中文惯例，与具体字体无关。
-  ///
-  /// 两个精度要点（2026-11-11）：
-  /// - 步进必须用**剥离了正文字距**的样式去量：`_indentCharAdvance(bodyStyle)`
-  ///   的差值里含正文 letterSpacing，补出来的步进 = fontSize − 正文字距——
-  ///   正文设了负字距时缩进会比一个字宽（用户实测「设 1 字渲染比 1 字多」）。
-  /// - 系统字号缩放 [textScale] 下字形步进随 fontSize 一起缩放，而
-  ///   letterSpacing 是绝对值不缩放，所以补偿量要乘 textScale，渲染步进
-  ///   才恒等于 fontSize × textScale。
+  /// 首行缩进的每个空格使用当前字体实际的汉字宽度。
   TextStyle indentStyleFor(double textScale) =>
       indentStyleForStyle(bodyStyle, textScale);
 
-  /// 任意段落样式下的首行缩进补宽样式（精排时每段字号可能不同）。
+  /// 精排段落使用该段落的字体和字号。
   static TextStyle indentStyleForStyle(TextStyle style, double textScale) {
-    final fontSize = style.fontSize ?? 16;
     final bare = style.copyWith(letterSpacing: 0);
-    final advance = _indentCharAdvance(bare);
-    return style.copyWith(letterSpacing: (fontSize - advance) * textScale);
+    final (chineseWidth, spaceWidth) = _indentAdvances(bare);
+    return style.copyWith(
+      letterSpacing: (chineseWidth - spaceWidth) * textScale,
+    );
   }
 
   /// 计算一段的最终文字样式（精排时套用原书字号 / 行高 / 粗细 / 斜体）。
@@ -197,8 +186,10 @@ class ReaderTypeSpec {
   }
 
   /// 一段的首行缩进字数（精排时用原书 text-indent）。
+  ///
+  /// 纯图片段落不缩进：缩进会把居中的插图顶偏，也不符合原书布局。
   int paragraphIndentChars(NativeParagraph p, TextStyle style) {
-    if (p.isHeading) return 0;
+    if (p.isHeading || isImageOnlyText(p.text)) return 0;
     final original = preciseTypesetting ? p.style : null;
     if (original == null) return indentChars;
     final px = original.indentPx;
@@ -236,6 +227,7 @@ class ReaderTypeSpec {
     headingMarginTop,
     headingMarginBottom,
     headingStyleKind,
+    headingAccent,
     preciseTypesetting,
   );
 
@@ -258,6 +250,7 @@ class ReaderTypeSpec {
     bodyAlign,
     headingAlign,
     indentChars,
+    headingPrefix,
     paragraphSpacing,
     headingMarginTop,
     headingMarginBottom,
@@ -282,6 +275,7 @@ class ReaderTypeSpec {
     bodyAlign,
     headingAlign,
     indentChars,
+    headingPrefix,
     preciseTypesetting,
   );
 
@@ -299,6 +293,48 @@ class ReaderTypeSpec {
   };
 }
 
+/// 段落文本是否只由图片占位符和空白组成（纯图片段落）。
+bool isImageOnlyText(String text) {
+  if (text.isEmpty) return false;
+  for (var i = 0; i < text.length; i++) {
+    final c = text[i];
+    if (c == kImagePlaceholder) continue;
+    if (c == ' ' || c == '\t' || c == '\u3000' || c == '\u00A0') continue;
+    return false;
+  }
+  return true;
+}
+
+/// 段内一张图的落点：显示坐标 + 预留的显示尺寸。
+///
+/// 排版时在占位符位置放一个「字号 1 × height=图片高」的字符段把行高
+/// 撑出来（与段距占位同一套机制），渲染时按这里的尺寸把真实图片画在
+/// 占位行上。测量与渲染共用同一份数据，页高两边一致。
+class LayoutImage {
+  const LayoutImage({
+    required this.offset,
+    required this.width,
+    required this.height,
+    this.ref,
+    this.standalone = false,
+  });
+
+  /// 占位符在章显示坐标里的位置。
+  final int offset;
+
+  /// 显示宽度（逻辑像素）。
+  final double width;
+
+  /// 显示高度（逻辑像素；= 占位行的行高）。
+  final double height;
+
+  /// 图片引用；null = 没有图库（非精排/纯文本书）——只留极小占位、不画图。
+  final EpubImageRef? ref;
+
+  /// 所在段落是否只由图片组成（渲染时按段落对齐方式摆位，不锚在字形旁）。
+  final bool standalone;
+}
+
 /// 排版后的段落（显示坐标）。
 class LayoutParagraph {
   const LayoutParagraph({
@@ -308,6 +344,7 @@ class LayoutParagraph {
     required this.displayEnd,
     required this.style,
     required this.align,
+    this.images = const <LayoutImage>[],
   });
 
   /// 原始段落。
@@ -331,6 +368,9 @@ class LayoutParagraph {
   /// 该段的对齐。
   final TextAlign align;
 
+  /// 段内的图片落点（显示坐标；不含缩进区）。
+  final List<LayoutImage> images;
+
   /// 是否标题。
   bool get isHeading => source.isHeading;
 
@@ -353,13 +393,18 @@ class ChapterLayout {
   });
 
   /// 按版式构建（缩进/段距都体现在 displayText 里）。
+  ///
+  /// [images] 非空时（精排 + 有图库），段落里的图片占位符按原书尺寸
+  /// 预留显示行；为空时占位符只留一个极小的行位（避免占位符字形漏出来）。
   factory ChapterLayout.build({
     required NativeChapter chapter,
     required ReaderTypeSpec spec,
+    ImageLayoutContext? images,
   }) {
     final buffer = StringBuffer();
     final paragraphs = <LayoutParagraph>[];
     final separators = <({int start, int end, double gap})>[];
+    var imageCursor = 0;
 
     void write(String text) {
       if (text.isEmpty) return;
@@ -395,12 +440,42 @@ class ChapterLayout {
       // 缩进区最前面还有个零宽锚（U+FEFF，indentPrefixStyle，字距 0）：
       // 补宽 span 带 letterSpacing，放行首会让整行右移 L/2（见
       // [ReaderTypeSpec.indentPrefixStyle]），锚把它顶到行中。
-      if (indent > 0) {
+      if (p.isHeading) {
+        write(spec.headingPrefix);
+      } else if (indent > 0) {
         write('\uFEFF');
         write(String.fromCharCode(0x00A0) * indent);
       }
       final start = buffer.length;
       write(p.text);
+      // 段内图片：章节图片按偏移升序，游标推进到本段（正文段落互不重叠，
+      // 单向扫一遍即可）。占位符在段文本里的下标 + displayStart 就是
+      // 它在显示坐标里的位置。
+      final paragraphImages = <LayoutImage>[];
+      final standalone = isImageOnlyText(p.text);
+      while (imageCursor < chapter.images.length &&
+          chapter.images[imageCursor].offset < p.start) {
+        imageCursor++;
+      }
+      for (
+        var k = imageCursor;
+        k < chapter.images.length &&
+            chapter.images[k].offset < p.start + p.text.length;
+        k++
+      ) {
+        final image = chapter.images[k];
+        final local = image.offset - p.start;
+        final (w, h) = images == null ? (4.0, 2.0) : images.sizeFor(image.ref);
+        paragraphImages.add(
+          LayoutImage(
+            offset: start + local,
+            width: w,
+            height: h,
+            ref: images == null ? null : image.ref,
+            standalone: standalone,
+          ),
+        );
+      }
       paragraphs.add(
         LayoutParagraph(
           source: p,
@@ -409,6 +484,7 @@ class ChapterLayout {
           displayEnd: buffer.length,
           style: style,
           align: align,
+          images: paragraphImages,
         ),
       );
     }
@@ -518,25 +594,74 @@ class ChapterLayout {
     double width,
     double textScale,
   ) {
-    final painter = TextPainter(
-      text: TextSpan(
-        style: spec.bodyStyle,
-        children: [
-          for (final (a, b, style) in segmentsOf(
-            start,
-            end,
-            textScale: textScale,
-          ))
-            TextSpan(text: displayText.substring(a, b), style: style),
-        ],
-      ),
-      textDirection: TextDirection.ltr,
-      textAlign: align,
-      textScaler: TextScaler.linear(textScale),
-    )..layout(maxWidth: width);
+    final painter = measurePainter(start, end, align, width, textScale);
     final h = painter.height;
     painter.dispose();
     return h;
+  }
+
+  LayoutImage? imageAt(int offset) {
+    final i = _paragraphIndexAfter(offset);
+    if (i >= paragraphs.length) return null;
+    for (final image in paragraphs[i].images) {
+      if (image.offset == offset) return image;
+    }
+    return null;
+  }
+
+  /// A real inline placeholder reserves width AND height. Its child is
+  /// inversely scaled because RichText automatically scales inline widgets.
+  InlineSpan spanForSegment(
+    int start,
+    int end,
+    TextStyle style, {
+    double textScale = 1,
+  }) {
+    final image = end == start + 1 ? imageAt(start) : null;
+    if (image == null) {
+      return TextSpan(text: displayText.substring(start, end), style: style);
+    }
+    final scale = textScale > 0 ? textScale : 1.0;
+    return WidgetSpan(
+      alignment: PlaceholderAlignment.bottom,
+      style: const TextStyle(fontSize: 1, height: 1),
+      child: SizedBox(width: image.width / scale, height: image.height / scale),
+    );
+  }
+
+  List<InlineSpan> inlineSpans(int start, int end, {double textScale = 1}) => [
+    for (final (a, b, style) in segmentsOf(start, end, textScale: textScale))
+      spanForSegment(a, b, style, textScale: textScale),
+  ];
+
+  TextPainter measurePainter(
+    int start,
+    int end,
+    TextAlign align,
+    double width,
+    double textScale,
+  ) {
+    final dimensions = <PlaceholderDimensions>[
+      for (final p in paragraphs)
+        if (p.displayEnd > start && p.displayStart < end)
+          for (final image in p.images)
+            if (image.offset >= start && image.offset < end)
+              PlaceholderDimensions(
+                size: Size(image.width, image.height),
+                alignment: PlaceholderAlignment.bottom,
+              ),
+    ];
+    return TextPainter(
+        text: TextSpan(
+          style: spec.bodyStyle,
+          children: inlineSpans(start, end, textScale: textScale),
+        ),
+        textDirection: TextDirection.ltr,
+        textAlign: align,
+        textScaler: TextScaler.linear(textScale),
+      )
+      ..setPlaceholderDimensions(dimensions)
+      ..layout(maxWidth: width);
   }
 
   /// 按**渲染模型**测量 [start, end) 这一页的实际高度。
@@ -642,7 +767,23 @@ class ChapterLayout {
       }
       final to = math.min(p.displayEnd, end);
       if (to > from) {
-        out.add((from, to, p.style));
+        // 图片占位符单独成段（字号 1 × height=图片高，把行高撑到图片
+        // 显示高度）；前后仍是段落样式。测量与渲染走同一个方法，页高
+        // 与画出来的行完全一致。
+        var segStart = from;
+        for (final image in p.images) {
+          if (image.offset < from || image.offset >= to) continue;
+          if (image.offset > segStart) {
+            out.add((segStart, image.offset, p.style));
+          }
+          out.add((
+            image.offset,
+            image.offset + 1,
+            TextStyle(fontSize: 1, height: image.height),
+          ));
+          segStart = image.offset + 1;
+        }
+        if (segStart < to) out.add((segStart, to, p.style));
         cursor = to;
       }
     }
@@ -692,9 +833,20 @@ class ChapterLayout {
         final cut = indent?.indentStart;
         if (indent != null && cut != null && cut >= pos && cut < next) {
           if (cut > pos) out.add((pos, cut, indent.style));
-          out.add((cut, cut + 1, indent.indentPrefixStyle));
-          if (cut + 1 < next) {
-            out.add((cut + 1, next, indent.indentStyleFor(textScale)));
+          if (indent.isHeading) {
+            out.add((
+              cut,
+              next,
+              indent.style.copyWith(
+                color: spec.headingAccent,
+                letterSpacing: 0,
+              ),
+            ));
+          } else {
+            out.add((cut, cut + 1, indent.indentPrefixStyle));
+            if (cut + 1 < next) {
+              out.add((cut + 1, next, indent.indentStyleFor(textScale)));
+            }
           }
         } else {
           out.add((pos, next, indent?.style ?? spec.bodyStyle));
@@ -727,12 +879,15 @@ class ChapterLayout {
     if (paragraphs.isEmpty) return 0;
     final p = _paragraphAt(display);
     final local = display - p.displayStart;
-    return p.source.start + local.clamp(0, p.source.text.length);
+    return chapter.textOffsetOfLayout(
+      p.source.start + local.clamp(0, p.source.text.length),
+    );
   }
 
   /// 章内字符坐标 → 显示坐标。
   int displayOfChapter(int chapterOffset) {
     if (paragraphs.isEmpty) return 0;
+    chapterOffset = chapter.layoutOffsetOfText(chapterOffset);
     var lo = 0;
     var hi = paragraphs.length - 1;
     var idx = 0;
@@ -787,7 +942,7 @@ class ChapterLayout {
     var idx = 0;
     while (lo <= hi) {
       final mid = (lo + hi) >> 1;
-      if (paragraphs[mid].displayStart <= display) {
+      if (paragraphs[mid].indentStart <= display) {
         idx = mid;
         lo = mid + 1;
       } else {
@@ -861,14 +1016,7 @@ PageFragment buildPageFragment(
       break;
     }
   }
-  final children = <InlineSpan>[
-    for (final (a, b, style) in layout.segmentsOf(
-      start,
-      realEnd,
-      textScale: textScale,
-    ))
-      TextSpan(text: layout.displayText.substring(a, b), style: style),
-  ];
+  final children = layout.inlineSpans(start, realEnd, textScale: textScale);
   return PageFragment(
     text: layout.displayText.substring(start, realEnd),
     span: TextSpan(style: layout.spec.bodyStyle, children: children),
@@ -1348,22 +1496,13 @@ class ChapterMeasurement {
     }
     // 缩进区（零宽锚 + 补宽 NBSP）与正文的样式分段直接复用 segmentsOf，
     // 与渲染端同一份逻辑——「量出来的行」和「画出来的行」才不会分叉。
-    final painter = TextPainter(
-      text: TextSpan(
-        style: layout.spec.bodyStyle,
-        children: [
-          for (final (a, b, style) in layout.segmentsOf(
-            paragraph.indentStart,
-            paragraph.displayEnd,
-            textScale: textScale,
-          ))
-            TextSpan(text: layout.displayText.substring(a, b), style: style),
-        ],
-      ),
-      textDirection: TextDirection.ltr,
-      textAlign: paragraph.align,
-      textScaler: TextScaler.linear(textScale),
-    )..layout(maxWidth: width);
+    final painter = layout.measurePainter(
+      paragraph.indentStart,
+      paragraph.displayEnd,
+      paragraph.align,
+      width,
+      textScale,
+    );
 
     final metrics = painter.computeLineMetrics();
     final starts = <int>[];
@@ -1741,24 +1880,13 @@ class NativePaginator {
         i = j + 1;
         continue;
       }
-      final painter = TextPainter(
-        text: TextSpan(
-          style: p.style,
-          children: [
-            // 缩进区（零宽锚 + 补宽 NBSP）与正文分段复用 segmentsOf，
-            // 与整段测量/渲染同一份逻辑。
-            for (final (a, b, style) in layout.segmentsOf(
-              fragStart,
-              p.displayEnd,
-              textScale: key.textScale,
-            ))
-              TextSpan(text: text.substring(a, b), style: style),
-          ],
-        ),
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        textScaler: TextScaler.linear(key.textScale),
-      )..layout(maxWidth: key.width);
+      final painter = layout.measurePainter(
+        fragStart,
+        p.displayEnd,
+        TextAlign.left,
+        key.width,
+        key.textScale,
+      );
       final metrics = painter.computeLineMetrics();
       if (metrics.isEmpty) {
         painter.dispose();
@@ -1886,15 +2014,13 @@ class NativePaginator {
         continue;
       }
 
-      final painter = TextPainter(
-        text: TextSpan(
-          text: layout.displayText.substring(fragStart, p.displayEnd),
-          style: p.style,
-        ),
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        textScaler: TextScaler.linear(key.textScale),
-      )..layout(maxWidth: key.width);
+      final painter = layout.measurePainter(
+        fragStart,
+        p.displayEnd,
+        TextAlign.left,
+        key.width,
+        key.textScale,
+      );
       final metrics = painter.computeLineMetrics();
       if (metrics.isEmpty) {
         painter.dispose();

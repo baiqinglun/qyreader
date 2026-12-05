@@ -6,11 +6,14 @@ import '../entities/book.dart';
 
 /// 颜色语义 token 的中文名。
 String annotationColorLabel(AnnotationColor color) => switch (color) {
-      AnnotationColor.yellow => '黄',
-      AnnotationColor.green => '绿',
-      AnnotationColor.blue => '蓝',
-      AnnotationColor.rose => '玫红',
-    };
+  AnnotationColor.yellow => '黄',
+  AnnotationColor.green => '绿',
+  AnnotationColor.blue => '蓝',
+  AnnotationColor.rose => '玫红',
+  AnnotationColor.orange => '橙',
+  AnnotationColor.purple => '紫',
+  AnnotationColor.teal => '青',
+};
 
 /// 把某本书的全部标注组织为 Markdown 文本。
 ///

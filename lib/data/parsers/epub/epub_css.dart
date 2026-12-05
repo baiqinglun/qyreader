@@ -101,6 +101,89 @@ class EpubCssResolver {
     return style.toStyle();
   }
 
+  /// 计算 [el] 的 CSS 显示尺寸（图片用；width/height 不是继承属性，
+  /// 只取命中该元素自身的规则与内联 style）。
+  ///
+  /// 返回 `(widthPx, widthPct, heightPx)`：px 与百分比都可能为空；
+  /// `width: 100%` 这类按版心宽度换算的声明给 [widthPct]。
+  ({double? widthPx, double? widthPct, double? heightPx})? imageSizeFor(
+    XmlElement el,
+  ) {
+    // 内联 style 也要算：书里没给外部样式表时，尺寸可能只写在元素上。
+    final inline = _parseDecls(el.getAttribute('style') ?? '');
+    if (_byTag.isEmpty &&
+        _byClass.isEmpty &&
+        _byId.isEmpty &&
+        _universal.isEmpty &&
+        inline.isEmpty) {
+      return null;
+    }
+    double? attr(String? value) {
+      if (value == null) return null;
+      return double.tryParse(value.replaceAll('px', '').trim());
+    }
+    double? widthPx = attr(el.getAttribute('width'));
+    double? widthPct;
+    double? heightPx = attr(el.getAttribute('height'));
+    var has = false;
+    void apply(Map<String, String> decls) {
+      final width = decls['width'];
+      if (width != null) {
+        final trimmed = width.trim().toLowerCase();
+        if (trimmed == 'auto') {
+          widthPx = null;
+          widthPct = null;
+          has = true;
+        } else if (trimmed.endsWith('%')) {
+          // 百分比宽度按版心换算。必须先判 %：_length 会把 '100%' 换算成
+          // 「相对 base 的 px」，直接走它会把满宽图当成固定 300px。
+          final pct = double.tryParse(
+            trimmed.substring(0, trimmed.length - 1),
+          );
+          if (pct != null) {
+            widthPct = pct / 100;
+            widthPx = null;
+            has = true;
+          }
+        } else {
+          final px = _length(width, base: 300);
+          if (px != null) {
+            widthPx = px;
+            widthPct = null;
+            has = true;
+          }
+        }
+      }
+      final height = decls['height'];
+      if (height != null) {
+        // 百分比高度没有基准（版心高度未知），忽略，交给内在宽高比决定。
+        if (height.trim().toLowerCase() == 'auto') {
+          heightPx = null;
+          has = true;
+        } else if (!height.trim().toLowerCase().endsWith('%')) {
+          final px = _length(height, base: 300);
+          if (px != null) {
+            heightPx = px;
+            has = true;
+          }
+        }
+      }
+    }
+
+    final tag = el.name.local.toLowerCase();
+    final classes = (el.getAttribute('class') ?? '')
+        .split(RegExp(r'\s+'))
+        .where((c) => c.isNotEmpty)
+        .toSet();
+    final id = el.getAttribute('id');
+    for (final rule in _matching(el)) {
+      if (rule.matches(tag, classes, id)) apply(rule.decls);
+    }
+    apply(inline);
+    if (!has) return null;
+    return (widthPx: widthPx, widthPct: widthPct, heightPx: heightPx);
+  }
+
   List<_CssRule> _matching(XmlElement el) {
     final tag = el.name.local.toLowerCase();
     final classes = (el.getAttribute('class') ?? '')

@@ -127,13 +127,36 @@ class AnnotationRepositoryImpl implements AnnotationRepository {
       _updateAnnotation(id, (row) => row.copyWith(color: color.token));
 
   @override
+  Future<void> setStyle(String id, {bool? underline, AnnotationType? style}) =>
+      _updateAnnotation(
+        id,
+        (row) => row.copyWith(
+          type:
+              (style ??
+                          (underline == true
+                              ? AnnotationType.underline
+                              : AnnotationType.highlight))
+                      .displayStyle ==
+                  AnnotationType.highlight
+              ? ((row.note ?? '').isEmpty
+                    ? AnnotationType.highlight.token
+                    : AnnotationType.note.token)
+              : (style ?? AnnotationType.underline).token,
+        ),
+      );
+
+  @override
   Future<void> setNote(String id, String note) => _updateAnnotation(
     id,
     (row) => row.copyWith(
       note: Value(note.isEmpty ? null : note),
-      type: note.isEmpty
-          ? AnnotationType.highlight.token
-          : AnnotationType.note.token,
+      type:
+          AnnotationType.fromToken(row.type).displayStyle !=
+              AnnotationType.highlight
+          ? row.type
+          : (note.isEmpty
+                ? AnnotationType.highlight.token
+                : AnnotationType.note.token),
     ),
   );
 

@@ -133,6 +133,12 @@ class RecommendationsCard extends ConsumerWidget {
                                       )
                                     : Image.network(
                                         book.cover!,
+                                        cacheWidth:
+                                            (96 *
+                                                    MediaQuery.devicePixelRatioOf(
+                                                      context,
+                                                    ))
+                                                .ceil(),
                                         fit: BoxFit.cover,
                                         errorBuilder: (_, __, ___) =>
                                             const ColoredBox(
@@ -202,165 +208,181 @@ class _RecommendationDialogState extends State<_RecommendationDialog> {
         insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-        child: SizedBox(
-          width: 500,
-          height: MediaQuery.sizeOf(context).height * 0.78,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 12, 14),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: SizedBox(
-                        width: 66,
-                        height: 90,
-                        child: book.cover == null || book.cover!.isEmpty
-                            ? ColoredBox(
-                                color: scheme.surfaceContainerHighest,
-                                child: const Icon(Icons.menu_book_outlined),
-                              )
-                            : Image.network(
-                                book.cover!,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => ColoredBox(
-                                  color: scheme.surfaceContainerHighest,
-                                  child: const Icon(Icons.menu_book_outlined),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 500;
+            return SizedBox(
+              width: 500,
+              height: constraints.maxHeight * (compact ? 0.96 : 0.9),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      compact ? 8 : 18,
+                      12,
+                      compact ? 8 : 14,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: SizedBox(
+                            width: compact ? 44 : 66,
+                            height: compact ? 60 : 90,
+                            child: book.cover == null || book.cover!.isEmpty
+                                ? ColoredBox(
+                                    color: scheme.surfaceContainerHighest,
+                                    child: const Icon(Icons.menu_book_outlined),
+                                  )
+                                : Image.network(
+                                    book.cover!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => ColoredBox(
+                                      color: scheme.surfaceContainerHighest,
+                                      child: const Icon(
+                                        Icons.menu_book_outlined,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                book.title,
+                                maxLines: compact ? 1 : 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  height: 1.3,
                                 ),
                               ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            book.title,
-                            maxLines: 3,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(height: 7),
-                          Text(
-                            book.author?.isNotEmpty == true
-                                ? book.author!
-                                : '作者未知',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '关闭',
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-              TabBar(
-                labelPadding: EdgeInsets.zero,
-                labelStyle: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-                tabs: const [
-                  Tab(text: '基本信息'),
-                  Tab(text: '目录'),
-                  Tab(text: '热门划线'),
-                  Tab(text: '热门书评'),
-                ],
-              ),
-              Expanded(
-                child: FutureBuilder<WeReadClient?>(
-                  future: _client,
-                  builder: (context, snapshot) {
-                    if (snapshot.connectionState != ConnectionState.done) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final client = snapshot.data;
-                    if (client == null || book.bookId.isEmpty) {
-                      return TabBarView(
-                        children: [
-                          SingleChildScrollView(
-                            padding: const EdgeInsets.all(12),
-                            child: _BookSummary(book: book, details: const {}),
-                          ),
-                          const _ReadingText(text: '暂无目录'),
-                          const _ReadingText(text: '暂无数据'),
-                          const _ReadingText(text: '暂无数据'),
-                        ],
-                      );
-                    }
-                    return TabBarView(
-                      children: [
-                        _DetailFuture<Map<String, dynamic>>(
-                          future: _info ??= client.fetchRecommendationInfo(
-                            book.bookId,
-                          ),
-                          builder: (data) =>
-                              _BookSummary(book: book, details: data),
-                        ),
-                        _DetailFuture<List<Map<String, dynamic>>>(
-                          future: _chapters ??= client.fetchChapters(
-                            book.bookId,
-                          ),
-                          builder: (items) => items.isEmpty
-                              ? const _ReadingText(text: '暂无目录')
-                              : Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    for (final item in items)
-                                      Padding(
-                                        padding: EdgeInsets.fromLTRB(
-                                          (((item['level'] as num?)?.toInt() ??
-                                                          1) -
-                                                      1)
-                                                  .clamp(0, 5) *
-                                              16.0,
-                                          8,
-                                          0,
-                                          8,
-                                        ),
-                                        child: Text('${item['title'] ?? ''}'),
-                                      ),
-                                  ],
+                              const SizedBox(height: 7),
+                              Text(
+                                book.author?.isNotEmpty == true
+                                    ? book.author!
+                                    : '作者未知',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: scheme.onSurfaceVariant,
                                 ),
-                        ),
-                        _DetailFuture<List<String>>(
-                          future: _highlights ??= client.fetchPopularHighlights(
-                            book.bookId,
-                          ),
-                          builder: (items) => _SeparatedEntries(
-                            items: items,
-                            emptyText: '暂无热门划线',
+                              ),
+                            ],
                           ),
                         ),
-                        _DetailFuture<List<String>>(
-                          future: _reviews ??= client.fetchPopularReviews(
-                            book.bookId,
-                          ),
-                          builder: (items) => _SeparatedEntries(
-                            items: items,
-                            emptyText: '暂无热门书评',
-                          ),
+                        IconButton(
+                          tooltip: '关闭',
+                          onPressed: () => Navigator.pop(context),
+                          icon: const Icon(Icons.close),
                         ),
                       ],
-                    );
-                  },
-                ),
+                    ),
+                  ),
+                  TabBar(
+                    isScrollable: true,
+                    tabAlignment: TabAlignment.start,
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 16),
+                    labelStyle: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                    tabs: const [
+                      Tab(text: '基本信息'),
+                      Tab(text: '目录'),
+                      Tab(text: '热门划线'),
+                      Tab(text: '热门书评'),
+                    ],
+                  ),
+                  Expanded(
+                    child: FutureBuilder<WeReadClient?>(
+                      future: _client,
+                      builder: (context, snapshot) {
+                        if (snapshot.connectionState != ConnectionState.done) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        final client = snapshot.data;
+                        if (client == null || book.bookId.isEmpty) {
+                          return TabBarView(
+                            children: [
+                              SingleChildScrollView(
+                                padding: const EdgeInsets.all(12),
+                                child: _BookSummary(
+                                  book: book,
+                                  details: const {},
+                                ),
+                              ),
+                              const _ReadingText(text: '暂无目录'),
+                              const _ReadingText(text: '暂无数据'),
+                              const _ReadingText(text: '暂无数据'),
+                            ],
+                          );
+                        }
+                        return TabBarView(
+                          children: [
+                            _DetailFuture<Map<String, dynamic>>(
+                              future: _info ??= client.fetchRecommendationInfo(
+                                book.bookId,
+                              ),
+                              builder: (data) =>
+                                  _BookSummary(book: book, details: data),
+                            ),
+                            _DetailFuture<List<Map<String, dynamic>>>(
+                              future: _chapters ??= client.fetchChapters(
+                                book.bookId,
+                              ),
+                              builder: (items) => items.isEmpty
+                                  ? const _ReadingText(text: '暂无目录')
+                                  : Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        for (final item in items)
+                                          Padding(
+                                            padding: EdgeInsets.fromLTRB(
+                                              (((item['level'] as num?)
+                                                                  ?.toInt() ??
+                                                              1) -
+                                                          1)
+                                                      .clamp(0, 5) *
+                                                  16.0,
+                                              8,
+                                              0,
+                                              8,
+                                            ),
+                                            child: Text(
+                                              '${item['title'] ?? ''}',
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                            ),
+                            _PopularEntriesFuture(
+                              future: _highlights ??= client
+                                  .fetchPopularHighlights(book.bookId),
+                              isReview: false,
+                            ),
+                            _PopularEntriesFuture(
+                              future: _reviews ??= client.fetchPopularReviews(
+                                book.bookId,
+                              ),
+                              isReview: true,
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -583,23 +605,99 @@ class _ReadingText extends StatelessWidget {
   );
 }
 
-/// 热门内容逐条展示，条目之间用分隔线区分。
-class _SeparatedEntries extends StatelessWidget {
-  const _SeparatedEntries({required this.items, required this.emptyText});
+class _PopularEntriesFuture extends StatelessWidget {
+  const _PopularEntriesFuture({required this.future, required this.isReview});
+  final Future<List<String>> future;
+  final bool isReview;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<String>>(
+    future: future,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return const Center(child: Text('加载失败，请稍后重试'));
+      if (!snapshot.hasData) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return RecommendationEntries(items: snapshot.data!, isReview: isReview);
+    },
+  );
+}
+
+/// 推荐书籍中的热门划线或书评列表。
+class RecommendationEntries extends StatelessWidget {
+  const RecommendationEntries({
+    required this.items,
+    required this.isReview,
+    super.key,
+  });
   final List<String> items;
-  final String emptyText;
+  final bool isReview;
 
   @override
   Widget build(BuildContext context) {
-    if (items.isEmpty) return _ReadingText(text: emptyText);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const Divider(height: 24),
-          _ReadingText(text: items[i]),
-        ],
-      ],
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    if (items.isEmpty) {
+      return Center(child: Text(isReview ? '暂无热门书评' : '暂无热门划线'));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+      itemCount: items.length,
+      itemBuilder: (context, index) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Container(
+          key: ValueKey('recommendation-entry-$index'),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.5),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      isReview
+                          ? Icons.chat_bubble_outline_rounded
+                          : Icons.format_quote_rounded,
+                      size: 20,
+                      color: scheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    isReview ? '热门书评' : '热门划线',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: scheme.primary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    '${index + 1}'.padLeft(2, '0'),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                items[index],
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: scheme.onSurface,
+                  height: 1.6,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

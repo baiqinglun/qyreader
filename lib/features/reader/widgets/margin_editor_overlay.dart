@@ -136,7 +136,13 @@ class _MarginEditorOverlayState extends State<MarginEditorOverlay> {
   };
 
   ReadingSettings _withValue(String edge, double raw) {
-    final value = raw.clamp(0.0, 64.0).toDouble();
+    final verticalGap =
+        (_group == MarginGroup.body && (edge == 'top' || edge == 'bottom')) ||
+        (_group == MarginGroup.header && edge == 'bottom') ||
+        (_group == MarginGroup.footer && edge == 'top');
+    final value = verticalGap
+        ? math.max(0.0, raw)
+        : raw.clamp(0.0, 64.0).toDouble();
     return switch (_group) {
       MarginGroup.body => switch (edge) {
         'top' => _draft.copyWith(marginTop: value),
@@ -252,8 +258,16 @@ class _MarginEditorOverlayState extends State<MarginEditorOverlay> {
                   ),
                 ),
               if (_guidesVisible)
-                for (final chip in chips)
+                for (final chip in chips.where((chip) => chip.edge != _edge))
                   _chip(context, chip, fg, accent, size),
+              if (_guidesVisible)
+                _chip(
+                  context,
+                  chips.firstWhere((chip) => chip.edge == _edge),
+                  fg,
+                  accent,
+                  size,
+                ),
               Center(child: _toolbar(context, fg, surface, accent)),
             ],
           );
@@ -281,10 +295,10 @@ class _MarginEditorOverlayState extends State<MarginEditorOverlay> {
         ),
       ],
       MarginGroup.header => [
-        _ChipData('top', Offset(cx, geo.header.top), false),
+        _ChipData('top', Offset(cx - 70, geo.header.top), false),
         _ChipData(
           'bottom',
-          Offset(cx, (geo.headerTextBottom + geo.body.top) / 2),
+          Offset(cx + 70, (geo.headerTextBottom + geo.body.top) / 2),
           false,
         ),
         _ChipData('left', Offset(geo.header.left, geo.header.center.dy), true),
@@ -297,10 +311,10 @@ class _MarginEditorOverlayState extends State<MarginEditorOverlay> {
       MarginGroup.footer => [
         _ChipData(
           'top',
-          Offset(cx, (geo.body.bottom + geo.footerTextTop) / 2),
+          Offset(cx - 70, (geo.body.bottom + geo.footerTextTop) / 2),
           false,
         ),
-        _ChipData('bottom', Offset(cx, geo.footer.bottom), false),
+        _ChipData('bottom', Offset(cx + 70, geo.footer.bottom), false),
         _ChipData('left', Offset(geo.footer.left, geo.footer.center.dy), true),
         _ChipData(
           'right',

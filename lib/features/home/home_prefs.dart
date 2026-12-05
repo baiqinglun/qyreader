@@ -1,10 +1,11 @@
 /// 首页偏好：年度阅读目标（册数）。
 ///
-/// 只落 shared_preferences，不进库、不参与同步——和书架设置一样属于
-/// 本机展示偏好。每日目标仍走 `StatsRepository`（统计页共用）。
+/// 与每日目标一起通过同步空间在设备间合并。
 library;
 
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../data/sync/goal_sync.dart';
 
 /// 首页偏好读写。
 class HomePrefs {
@@ -37,6 +38,6 @@ class HomePrefs {
   /// 写入年度目标（夹在 1..999）。
   static Future<void> saveYearlyGoal(int value) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(yearlyGoalKey, value.clamp(1, 999));
+    await GoalSync.save(prefs, yearlyGoalKey, value.clamp(1, 999));
   }
 }

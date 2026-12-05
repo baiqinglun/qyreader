@@ -96,10 +96,18 @@ class MimoTtsClient {
 
   /// 合成 [text]（应为单句/短段），返回 WAV 字节。
   ///
-  /// [voice] 是 MiMo 音色 ID（如 `冰糖`、`mimo_default`）。倍速不在合成侧
-  /// 控制（指令不可靠），由 `MimoVoicePlayer` 的播放器变速即时实现。
-  Future<Uint8List> synthesize(String text, {required String voice}) async {
+  /// [voice] 是 MiMo 音色 ID（如 `冰糖`、`mimo_default`）。[stylePrompt] 为
+  /// 可选风格指令（放在 `role: user` 消息中）；倍速不在合成侧控制，由
+  /// `MimoVoicePlayer` 的播放器变速即时实现。
+  Future<Uint8List> synthesize(
+    String text, {
+    required String voice,
+    String? stylePrompt,
+  }) async {
+    final trimmedPrompt = stylePrompt?.trim();
     final messages = <Map<String, dynamic>>[
+      if (trimmedPrompt != null && trimmedPrompt.isNotEmpty)
+        <String, dynamic>{'role': 'user', 'content': trimmedPrompt},
       // 待合成文本必须放 assistant 角色（MiMo TTS 协议约定）
       <String, dynamic>{'role': 'assistant', 'content': text},
     ];
@@ -172,14 +180,18 @@ class MimoTtsClient {
         : trimmed.substring(0, trimmed.length.clamp(0, 200));
   }
 
+  /// 复用长连接池，避免每句重新走 TCP/TLS 握手。
+  static final HttpClient _sharedHttp = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15)
+    ..idleTimeout = const Duration(seconds: 30);
+
   /// 默认传输：dart:io HttpClient（不加 http 依赖）。
   static Future<Map<String, dynamic>> _postJson(
     Uri url,
     Map<String, String> headers,
     Map<String, dynamic> body,
   ) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 15);
+    final client = _sharedHttp;
     try {
       final request = await client
           .postUrl(url)

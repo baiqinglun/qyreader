@@ -66,6 +66,92 @@ bool _hasUnderline(InlineSpan span) {
 }
 
 void main() {
+  testWidgets('彩色题标参与分页与显示，正文坐标可还原，精排保留原书标题', (tester) async {
+    final chapter = NativeChapter.fromBlocks(
+      idx: 0,
+      title: '标题',
+      href: 'c',
+      blocks: [
+        const ParsedBlock(text: '前言'),
+        ParsedBlock(text: '这是一段会换行的长标题' * 4, level: 1),
+        const ParsedBlock(text: '正文'),
+      ],
+      fallbackText: '',
+    );
+    for (final style in [
+      HeadingStyle.leadingBar,
+      HeadingStyle.diamond,
+      HeadingStyle.doubleUnderline,
+    ]) {
+      final settings = ReadingSettings(
+        headingStyle: style,
+        headingAlign: TextAlignMode.left,
+      );
+      final spec = ReaderTypeSpec.fromSettings(settings, ReadingTheme.night);
+      final layout = ChapterLayout.build(chapter: chapter, spec: spec);
+      final heading = layout.paragraphs[1];
+      expect(
+        layout.displayText.substring(heading.indentStart, heading.displayStart),
+        style.prefix,
+      );
+      expect(
+        layout.chapterOfDisplay(heading.indentStart),
+        heading.source.start,
+      );
+      for (var i = 0; i < chapter.text.length; i++) {
+        expect(layout.chapterOfDisplay(layout.displayOfChapter(i)), i);
+      }
+      await tester.pumpWidget(
+        _host(
+          NativeReaderView(
+            chapters: [chapter],
+            settings: settings,
+            theme: ReadingTheme.night,
+            padding: const EdgeInsets.all(16),
+            initialChapterIndex: 0,
+            initialOffset: 0,
+            onPosition: (_) {},
+            onCenterTap: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final spans = tester
+          .widgetList<RichText>(find.byType(RichText))
+          .map((w) => w.text)
+          .whereType<TextSpan>()
+          .expand((s) => s.children ?? const <InlineSpan>[])
+          .whereType<TextSpan>();
+      if (style.prefix.isNotEmpty) {
+        expect(
+          spans.any(
+            (s) =>
+                s.text == style.prefix &&
+                s.style?.color == ReadingTheme.night.accent,
+          ),
+          isTrue,
+        );
+      } else {
+        expect(
+          spans.any(
+            (s) => s.style?.decorationStyle == TextDecorationStyle.double,
+          ),
+          isTrue,
+        );
+      }
+      final original = ReaderTypeSpec.fromSettings(
+        settings.copyWith(preciseTypesetting: true),
+        ReadingTheme.night,
+      );
+      expect(original.headingPrefix, isEmpty);
+      expect(
+        original.headingStyle.decorationStyle,
+        isNot(TextDecorationStyle.double),
+      );
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('恢复章节内偏移时显示对应页面', (tester) async {
     final positions = <NativePosition>[];
     await tester.pumpWidget(
@@ -173,7 +259,31 @@ void main() {
     // 页眉页脚整屏一份：章页码「N/M」与全书进度「0%」都只出现一次
     // （正文是「这是第N段正文。」，不含这两类字符串）。
     expect(find.textContaining(RegExp(r'^\d+/\d+$')), findsOneWidget);
-    expect(find.text('0%'), findsOneWidget);
+    expect(find.text('0.00%'), findsOneWidget);
+  });
+
+  testWidgets('页眉页脚组合显示全文进度与电量时间', (tester) async {
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [_chapter()],
+          settings: const ReadingSettings(
+            headerCenter: RunningContent.bookPercentPages,
+            footerCenter: RunningContent.batteryTime,
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          theme: ReadingTheme.paper,
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining(RegExp(r'^0\.00%  \d+/\d+$')), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^--  \d{2}:\d{2}$')), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   test('全书进度按内容字符量算：长短章不再均摊', () {
@@ -584,6 +694,143 @@ void main() {
 
     final richTexts = tester.widgetList<RichText>(find.byType(RichText));
     expect(richTexts.any((w) => _hasUnderline(w.text)), isTrue);
+  });
+
+  for (final lineStyle in [
+    TextDecorationStyle.dashed,
+    TextDecorationStyle.wavy,
+  ]) {
+    testWidgets('标注绘制线型 $lineStyle', (tester) async {
+      await tester.pumpWidget(
+        _host(
+          NativeReaderView(
+            chapters: [_chapter()],
+            settings: const ReadingSettings(
+              fontSize: 18,
+              bodyIndent: ParagraphIndent.none,
+            ),
+            padding: const EdgeInsets.all(16),
+            theme: ReadingTheme.paper,
+            initialChapterIndex: 0,
+            initialOffset: 0,
+            marks: [
+              NativeMark(
+                id: 'line',
+                chapterIndex: 0,
+                start: 0,
+                end: 4,
+                color: Colors.blue,
+                underline: true,
+                lineStyle: lineStyle,
+              ),
+            ],
+            onPosition: (_) {},
+            onCenterTap: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      bool containsStyle(InlineSpan span) {
+        if (span is! TextSpan) return false;
+        return (span.style?.decoration == TextDecoration.underline &&
+                span.style?.decorationStyle == lineStyle) ||
+            (span.children ?? const <InlineSpan>[]).any(containsStyle);
+      }
+
+      expect(
+        tester
+            .widgetList<RichText>(find.byType(RichText))
+            .any((w) => containsStyle(w.text)),
+        isTrue,
+      );
+    });
+  }
+
+  testWidgets('荧光笔只绘制文字框底部三分之一，仍可选字', (tester) async {
+    final bounds = markerStripeRect(const Rect.fromLTWH(10, 20, 60, 30));
+    expect(bounds, const Rect.fromLTWH(10, 40, 60, 10));
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [_chapter()],
+          settings: const ReadingSettings(fontSize: 18),
+          padding: const EdgeInsets.all(16),
+          theme: ReadingTheme.paper,
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          marks: const [
+            NativeMark(
+              id: 'marker',
+              chapterIndex: 0,
+              start: 0,
+              end: 18,
+              color: Colors.orange,
+              marker: true,
+            ),
+          ],
+          onSelection: (_) {},
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_MarkerStripe',
+      ),
+      findsWidgets,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('普通高亮紧贴文字框绘制，不用撑满行高的 backgroundColor', (tester) async {
+    final band = highlightBandRect(const Rect.fromLTWH(10, 20, 60, 24));
+    expect(band, const Rect.fromLTWH(10, 21, 60, 22));
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [_chapter()],
+          settings: const ReadingSettings(fontSize: 18, lineHeight: 2.0),
+          padding: const EdgeInsets.all(16),
+          theme: ReadingTheme.paper,
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          marks: const [
+            NativeMark(
+              id: 'hl-tight',
+              chapterIndex: 0,
+              start: 0,
+              end: 24,
+              color: Colors.amber,
+            ),
+          ],
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_MarkerStripe',
+      ),
+      findsWidgets,
+    );
+    // 不再通过 TextStyle.backgroundColor 撑满整行高
+    var hasBgSpan = false;
+    void walk(InlineSpan span) {
+      if (span is TextSpan) {
+        if (span.style?.backgroundColor != null) hasBgSpan = true;
+        span.children?.forEach(walk);
+      }
+    }
+
+    for (final r in tester.widgetList<RichText>(find.byType(RichText))) {
+      walk(r.text);
+    }
+    expect(hasBgSpan, isFalse);
   });
 
   group('实时预览', _previewCommitTests);
@@ -1328,5 +1575,65 @@ void _previewCommitTests() {
         reason: '高亮 span 含缩进字符: $s',
       );
     }
+  });
+
+  testWidgets('小章切小章：翻页落定才切章且任意帧都不闪现下下章', (tester) async {
+    NativeChapter small(int idx, String marker) => NativeChapter.fromBlocks(
+      idx: idx,
+      title: '第${idx + 1}章',
+      href: 'c${idx + 1}.xhtml',
+      blocks: [ParsedBlock(text: marker, level: 0)],
+      fallbackText: '',
+    );
+
+    final chapters = [
+      small(0, 'UNIQUE_CH0_BODY'),
+      small(1, 'UNIQUE_CH1_BODY'),
+      small(2, 'UNIQUE_CH2_BODY'),
+      small(3, 'UNIQUE_CH3_BODY'),
+    ];
+    final positions = <NativePosition>[];
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: chapters,
+          settings: const ReadingSettings(
+            fontSize: 18,
+            lineHeight: 1.7,
+            pageTurnMode: PageTurnMode.slide,
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          theme: ReadingTheme.paper,
+          initialChapterIndex: 1,
+          initialOffset: 0,
+          onPosition: positions.add,
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(positions.last.chapterIndex, 1);
+
+    // 点右侧翻到第 3 章（索引 2）
+    final box = tester.getRect(find.byType(NativeReaderView));
+    await tester.tapAt(Offset(box.right - 20, box.center.dy));
+
+    // 逐帧推进 220ms 动画及收尾：每一帧都不能闪现下下章（UNIQUE_CH3_BODY）
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      final texts = tester
+          .widgetList<RichText>(find.byType(RichText))
+          .map((r) => r.text.toPlainText())
+          .join('\n');
+      expect(
+        texts.contains('UNIQUE_CH3_BODY'),
+        isFalse,
+        reason: '第 $i 帧闪现了下一章的哨兵内容',
+      );
+    }
+    await tester.pumpAndSettle();
+
+    expect(positions.last.chapterIndex, 2);
+    expect(positions.last.page, 1);
   });
 }

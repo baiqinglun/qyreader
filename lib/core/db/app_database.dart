@@ -15,6 +15,7 @@ import 'daos/progress_dao.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
+part 'session_statistics.dart';
 
 /// 主数据库类。
 @DriftDatabase(
@@ -36,16 +37,18 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (m) async {
       await m.createAll();
       await _createBookFts();
+      await _createAiUndo();
     },
     onUpgrade: (m, from, to) async {
       // 迁移纪律：每个版本单独处理，永不删表重建。
+      if (from < 8) await _createAiUndo();
       if (from < 2) {
         // v2：book_fts 增加 href 列（检索命中跳转需要章 href）。
         // book_fts 是派生数据（可由书籍文件重建），直接重建安全。
@@ -74,7 +77,18 @@ class AppDatabase extends _$AppDatabase {
         // v6：读完时间（微信读书 finishTime）。
         await m.addColumn(books, books.finishedAt);
       }
+      if (from < 9) {
+        // v9：精排改为按书记忆（原来是全局排版设置、会随主题快照切换）。
+        // 旧行默认关；旧的全局开关由启动时的一次性补种搬过来（见
+        // BookRepositoryImpl.seedLegacyPreciseTypesetting）。
+        await m.addColumn(books, books.preciseTypesetting);
+      }
+      if (from < 10) await rebuildSessionStatistics();
     },
+  );
+
+  Future<void> _createAiUndo() => customStatement(
+    'CREATE TABLE IF NOT EXISTS ai_category_undo (book_id TEXT PRIMARY KEY, title TEXT NOT NULL, previous TEXT, applied TEXT NOT NULL)',
   );
 
   /// 创建 FTS5 全文索引虚拟表。

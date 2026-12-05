@@ -138,6 +138,12 @@ abstract class Book with _$Book {
     /// 是否收藏。
     @Default(false) bool isFavorite,
 
+    /// 精排：保留书内自带的排版样式并显示插图。
+    ///
+    /// 是**这本书自己的属性**（排版面板里切换只影响当前书，随书籍行同步），
+    /// 不属于主题：换主题不会改变它。
+    @Default(false) bool preciseTypesetting,
+
     /// 墓碑（epoch ms），参与 LWW 合并。
     int? deletedAt,
 
@@ -181,6 +187,7 @@ Map<String, dynamic> bookToJson(Book b) => <String, dynamic>{
   if (b.category != null && b.category!.isNotEmpty) 'category': b.category,
   if (b.pinnedAt != null) 'pinnedAt': b.pinnedAt,
   'isFavorite': b.isFavorite,
+  'preciseTypesetting': b.preciseTypesetting,
   if (b.deletedAt != null) 'deletedAt': b.deletedAt,
   if (b.metaJson != null) 'metaJson': b.metaJson,
   'hlc': b.hlc,
@@ -216,6 +223,8 @@ Book bookFromJson(Map<String, dynamic> json) => Book(
   category: json['category'] as String?,
   pinnedAt: (json['pinnedAt'] as num?)?.toInt(),
   isFavorite: json['isFavorite'] as bool? ?? false,
+  // 旧版本（v3.12.0 及以前）的同步数据没有这个字段：按关处理。
+  preciseTypesetting: json['preciseTypesetting'] as bool? ?? false,
   deletedAt: (json['deletedAt'] as num?)?.toInt(),
   metaJson: json['metaJson'] as String?,
   hlc: json['hlc'] as String? ?? '',

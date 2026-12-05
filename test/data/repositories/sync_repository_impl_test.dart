@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:qy_reader/core/db/app_database.dart';
 import 'package:qy_reader/core/hlc.dart';
@@ -73,6 +74,7 @@ void main() {
   late _Device b;
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({});
     tempRoot = await Directory.systemTemp.createTemp('qy_sync_test');
     bucketDir = Directory('${tempRoot.path}/bucket');
     await bucketDir.create(recursive: true);
@@ -289,6 +291,34 @@ void main() {
     )..where((r) => r.day.equals(day))).get();
     expect(again.firstWhere((r) => r.bookId == '').durationMs, 12 * 60 * 1000);
     expect(again.firstWhere((r) => r.bookId == '').sessions, 1);
+  });
+
+  test('补拉水位线之前未知的会话，重复同步不重复计时', () async {
+    final book = await a.importBook(await writeEpub('missed-session.epub'));
+    await a.sync.syncNow();
+    await b.sync.syncNow();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await a.stats.recordSession(
+      bookId: book.id,
+      startedAt: now - 60000,
+      endedAt: now,
+      charsRead: 100,
+    );
+    await a.sync.syncNow();
+    final opsDir = Directory('${bucketDir.path}/spaces/test-space/ops');
+    await for (final entity in opsDir.list()) {
+      if (entity is File &&
+          entity.path.split(Platform.pathSeparator).last.startsWith('ses-')) {
+        await entity.setLastModified(
+          DateTime.now().subtract(const Duration(days: 2)),
+        );
+      }
+    }
+    expect((await b.sync.syncNow()).ok, isTrue);
+    expect(await b.db.select(b.db.readingSessions).get(), hasLength(1));
+    expect((await b.stats.overview()).totalDurationMs, 60000);
+    await b.sync.syncNow();
+    expect((await b.stats.overview()).totalDurationMs, 60000);
   });
 
   test('两台设备各读一段：合并后当日合计是两段之和', () async {

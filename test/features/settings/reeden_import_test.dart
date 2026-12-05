@@ -240,7 +240,7 @@ void main() {
         (a) => (a.quotedText ?? '').contains('终其一生'),
       );
       expect(withNote.note, '真纯粹');
-      expect(withNote.type, AnnotationType.note);
+      expect(withNote.type, AnnotationType.underline);
       expect(withNote.color, AnnotationColor.rose); // red → rose
       expect(withNote.chapterIndex, 0);
       expect(withNote.locatorStart, contains('@0:'));
@@ -333,3 +333,4 @@ void main() {
     });
   });
 }
+

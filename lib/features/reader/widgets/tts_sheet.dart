@@ -12,8 +12,10 @@ import '../tts/audio_library.dart';
 import '../tts/bgm_player.dart';
 import '../tts/mimo_key_card.dart';
 import '../tts/tts_playback.dart';
+import '../tts/tts_prompt_card.dart';
 import '../tts/voice_picker_sheet.dart';
 import '../tts/tts_settings.dart';
+import '../tts/volcengine_key_card.dart';
 
 /// 引擎下拉里是否选中了 MiMo 云端引擎。
 bool _isMimo(String? engine) => engine == kMimoTtsEngine;
@@ -110,6 +112,10 @@ class _TtsSheetState extends ConsumerState<TtsSheet> {
             bgmVolume: nextVolume,
           ),
         );
+    // 朗读中改定时要立即生效（这个面板只在未朗读时打开，保险起见照样通知）
+    if (timerMinutes != null) {
+      ref.read(ttsPlaybackProvider.notifier).applySleepTimer(timerMinutes);
+    }
     // 背景音乐流已存在（朗读中）就立即换曲 / 调音量；还没开始朗读时只落
     // 设置，起停由阅读页监听 TTS 状态驱动
     if (bgmChanged || bgmVolume != null) {
@@ -417,9 +423,24 @@ class _TtsSheetState extends ConsumerState<TtsSheet> {
               if (_isMimo(settings.engine)) ...[
                 const SizedBox(height: 12),
                 MimoKeyCard(theme: theme),
+                const SizedBox(height: 12),
+                TtsPromptCard(theme: theme),
                 const SizedBox(height: 8),
                 Text(
                   '云端大模型逐句合成，需联网；倍速由播放器即时变速。',
+                  style: TextStyle(
+                    color: fg.withValues(alpha: 0.45),
+                    fontSize: 11,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+              if (isVolcengineEngine(settings.engine)) ...[
+                const SizedBox(height: 12),
+                VolcengineKeyCard(theme: theme),
+                const SizedBox(height: 8),
+                Text(
+                  '火山引擎豆包语音逐句合成，需联网；倍速由播放器即时变速。',
                   style: TextStyle(
                     color: fg.withValues(alpha: 0.45),
                     fontSize: 11,

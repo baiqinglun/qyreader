@@ -14,8 +14,11 @@ import '../../../app/theme/reading_theme.dart';
 import '../reader_settings.dart';
 import 'audio_library.dart';
 import 'bgm_player.dart';
+import 'mimo_key_card.dart';
 import 'tts_playback.dart';
+import 'tts_prompt_card.dart';
 import 'tts_settings.dart';
+import 'volcengine_key_card.dart';
 
 /// 弹出朗读设置面板。
 Future<void> showTtsSettingsSheet(BuildContext context, ReadingTheme theme) {
@@ -88,6 +91,10 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
       bgmVolume: nextVolume,
     );
     await ref.read(ttsSettingsControllerProvider.notifier).update(next);
+    // 朗读中改定时要立即生效（从现在起倒计时 / 取消），不能等下次开始朗读
+    if (timerMinutes != null) {
+      ref.read(ttsPlaybackProvider.notifier).applySleepTimer(timerMinutes);
+    }
     // 引擎切换：朗读中从当前句用新引擎重读（面板内不区分朗读与否）
     if (nextEngine != s.engine) {
       await _tts.changeEngine(nextEngine);
@@ -120,6 +127,8 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
   Widget build(BuildContext context) {
     final theme = ref.watch(readingSettingsControllerProvider).theme;
     final settings = ref.watch(ttsSettingsControllerProvider);
+    // 定时倒计时（朗读中选了定时才非空）
+    final tts = ref.watch(ttsPlaybackProvider);
     final settingsRestored = ref
         .watch(ttsSettingsControllerProvider.notifier)
         .restored;
@@ -236,24 +245,65 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
                     child: Text('定时', style: TextStyle(color: fg)),
                   ),
                   Expanded(
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        for (final m in const [0, 5, 15, 30, 60, 90])
-                          ChoiceChip(
-                            key: ValueKey('tts-settings-timer-$m'),
-                            label: Text(m == 0 ? '关' : '$m 分'),
-                            selected: settings.timerMinutes == m,
-                            selectedColor: theme.accent.withValues(alpha: 0.25),
-                            labelStyle: TextStyle(
-                              color: settings.timerMinutes == m
-                                  ? theme.accent
-                                  : fg.withValues(alpha: 0.8),
-                              fontSize: 13,
-                            ),
-                            onSelected: (_) => _patch(timerMinutes: m),
-                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final m in const [0, 5, 15, 30, 60, 90])
+                              ChoiceChip(
+                                key: ValueKey('tts-settings-timer-$m'),
+                                label: Text(m == 0 ? '关' : '$m 分'),
+                                selected: settings.timerMinutes == m,
+                                selectedColor: theme.accent.withValues(
+                                  alpha: 0.25,
+                                ),
+                                labelStyle: TextStyle(
+                                  color: settings.timerMinutes == m
+                                      ? theme.accent
+                                      : fg.withValues(alpha: 0.8),
+                                  fontSize: 13,
+                                ),
+                                onSelected: (_) => _patch(timerMinutes: m),
+                              ),
+                          ],
+                        ),
+                        // 倒计时：朗读中（含暂停）选了定时就一直显示
+                        ValueListenableBuilder<Duration?>(
+                          valueListenable: _tts.remaining,
+                          builder: (context, left, _) => left == null
+                              ? const SizedBox.shrink()
+                              : Padding(
+                                  key: const ValueKey(
+                                    'tts-settings-timer-remaining',
+                                  ),
+                                  padding: const EdgeInsets.only(top: 8),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        Icons.alarm_rounded,
+                                        size: 16,
+                                        color: theme.accent,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        tts.status == TtsPlaybackStatus.paused
+                                            ? '剩余 ${formatSleepRemaining(left)}（暂停中不走）'
+                                            : '剩余 ${formatSleepRemaining(left)} 后停止',
+                                        style: TextStyle(
+                                          color: theme.accent,
+                                          fontSize: 13,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                        ),
                       ],
                     ),
                   ),
@@ -342,6 +392,16 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
                     ),
                   ],
                 ),
+              ],
+              if (isMimoEngine(settings.engine)) ...[
+                const SizedBox(height: 12),
+                MimoKeyCard(theme: theme),
+                const SizedBox(height: 12),
+                TtsPromptCard(theme: theme),
+              ],
+              if (isVolcengineEngine(settings.engine)) ...[
+                const SizedBox(height: 12),
+                VolcengineKeyCard(theme: theme),
               ],
               const SizedBox(height: 8),
               Text(

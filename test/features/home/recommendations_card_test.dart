@@ -91,4 +91,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('喜欢科幻'), findsOneWidget);
   });
+  for (final brightness in Brightness.values) {
+    for (final size in [const Size(375, 812), const Size(812, 375)]) {
+      testWidgets('热门内容在 $brightness $size 可阅读并滚动', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(brightness: brightness),
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: size,
+                textScaler: const TextScaler.linear(1.4),
+                disableAnimations: true,
+              ),
+              child: Scaffold(
+                body: RecommendationEntries(
+                  isReview: true,
+                  items: List.generate(
+                    12,
+                    (index) => '第 $index 条书评，包含较长的阅读感受。' * 4,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(find.text('热门书评'), findsWidgets);
+        await tester.drag(find.byType(ListView), const Offset(0, -500));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('recommendation-entry-4')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+  for (final size in [const Size(375, 812), const Size(812, 375)]) {
+    testWidgets('详情弹窗在 $size 适配较大文字', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            recommendationsProvider.overrideWith(
+              (ref) async => [
+                const WeReadRecommendation(
+                  title: '测试书籍',
+                  author: '作者',
+                  intro: '简介',
+                ),
+              ],
+            ),
+          ],
+          child: MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.4),
+                disableAnimations: true,
+              ),
+              child: child!,
+            ),
+            home: const Scaffold(body: RecommendationsCard()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('测试书籍'));
+      await tester.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget);
+      expect(find.byTooltip('关闭'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

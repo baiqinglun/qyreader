@@ -8,6 +8,7 @@ import 'package:qy_reader/features/settings/appearance_provider.dart';
 import 'package:qy_reader/features/settings/settings_page.dart';
 import 'package:qy_reader/features/shelf/shelf_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
@@ -76,6 +77,20 @@ void main() {
     // 关于：关于 + 开源协议
     expect(find.text('关于 QYReader'), findsOneWidget);
     expect(find.text('开源协议'), findsOneWidget);
+  });
+
+  testWidgets('关于弹窗显示安装包版本', (tester) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'QYReader',
+      packageName: 'com.qyreader.qy_reader',
+      version: '3.16.1',
+      buildNumber: '269',
+      buildSignature: '',
+    );
+    await pumpSettings(tester);
+    await tester.tap(find.text('关于 QYReader'));
+    await tester.pumpAndSettle();
+    expect(find.text('3.16.1+269'), findsOneWidget);
   });
 
   testWidgets('已移除：阅读主题 / 书架设置 / 每日目标 / 临时文件 / 数据存储', (tester) async {

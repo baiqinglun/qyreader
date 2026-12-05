@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' hide Locator;
 
 import '../../../data/parsers/epub/epub_block_style.dart';
+import '../../../data/parsers/epub/epub_image_ref.dart';
 import '../../../data/parsers/epub/epub_parser.dart';
 import '../../../data/parsers/plain_text_parser.dart';
 import '../../../core/locator.dart';
@@ -55,13 +56,18 @@ class NativeChapter {
     required this.idx,
     required this.title,
     required this.href,
-    required this.text,
+    required String text,
+    String? plainText,
     required this.paragraphStarts,
     required this.paragraphLevels,
     required this.paragraphCentered,
     required this.paragraphStyles,
     required this.paragraphStyleIds,
-  });
+    this.imageOffsets = const <int>[],
+    this.imageRefs = const <EpubImageRef>[],
+  }) : layoutText = text,
+       text = plainText ??
+           (text.contains(kImagePlaceholder) ? textWithoutImages(text) : text);
 
   /// 从解析结果构造（紧凑数组）。
   factory NativeChapter.fromCompact({
@@ -69,11 +75,14 @@ class NativeChapter {
     required String title,
     required String href,
     required String text,
+    String? plainText,
     required List<int> paragraphStarts,
     required List<int> paragraphLevels,
     required List<bool> paragraphCentered,
     List<EpubBlockStyle> paragraphStyles = const <EpubBlockStyle>[],
     List<int> paragraphStyleIds = const <int>[],
+    List<int> imageOffsets = const <int>[],
+    List<EpubImageRef> imageRefs = const <EpubImageRef>[],
   }) {
     // 旧数据/纯文本：没有段落数组时整章作为一段
     if (paragraphStarts.isEmpty && text.trim().isNotEmpty) {
@@ -82,11 +91,14 @@ class NativeChapter {
         title: title,
         href: href,
         text: text.trim(),
+        plainText: plainText,
         paragraphStarts: const <int>[0],
         paragraphLevels: const <int>[0],
         paragraphCentered: const <bool>[false],
         paragraphStyles: const <EpubBlockStyle>[],
         paragraphStyleIds: const <int>[-1],
+        imageOffsets: imageOffsets,
+        imageRefs: imageRefs,
       );
     }
     return NativeChapter._(
@@ -94,11 +106,14 @@ class NativeChapter {
       title: title,
       href: href,
       text: text,
+      plainText: plainText,
       paragraphStarts: paragraphStarts,
       paragraphLevels: paragraphLevels,
       paragraphCentered: paragraphCentered,
       paragraphStyles: paragraphStyles,
       paragraphStyleIds: paragraphStyleIds,
+      imageOffsets: imageOffsets,
+      imageRefs: imageRefs,
     );
   }
 
@@ -122,6 +137,7 @@ class NativeChapter {
     final styles = <EpubBlockStyle>[];
     final styleIds = <int>[];
     final buffer = StringBuffer();
+    final blockImages = <EpubImageRef>[];
     int idOf(EpubBlockStyle style) {
       final existing = styles.indexOf(style);
       if (existing >= 0) return existing;
@@ -137,8 +153,10 @@ class NativeChapter {
       levels.add(b.level);
       centered.add(b.centered);
       styleIds.add(b.style == null ? -1 : idOf(b.style!));
+      blockImages.addAll(b.images);
       buffer.write(text);
     }
+    final refs = pairImageRefs(buffer.toString(), blockImages);
     return NativeChapter.fromCompact(
       idx: idx,
       title: title,
@@ -149,6 +167,8 @@ class NativeChapter {
       paragraphCentered: centered,
       paragraphStyles: styles,
       paragraphStyleIds: styleIds,
+      imageOffsets: [for (final r in refs) r.offset],
+      imageRefs: [for (final r in refs) r.ref],
     );
   }
 
@@ -163,6 +183,46 @@ class NativeChapter {
 
   /// 正文纯文本（段落之间用换行分隔；标注/TTS/进度都用这个坐标系）。
   final String text;
+
+  /// Visual text and paragraph arrays use a separate image-aware coordinate.
+  final String layoutText;
+
+  List<int>? _layoutToText;
+  List<int>? _textToLayout;
+
+  void _ensureOffsetMaps() {
+    if (_layoutToText != null || layoutText == text) return;
+    final forward = List<int>.filled(layoutText.length + 1, text.length);
+    final reverse = List<int>.filled(text.length + 1, layoutText.length);
+    var j = 0;
+    bool white(String c) => c.trim().isEmpty;
+    for (var i = 0; i < layoutText.length; i++) {
+      final c = layoutText[i];
+      while (j < text.length && text[j] != c &&
+          c != kImagePlaceholder && !white(c) && white(text[j])) {
+        reverse[j++] = i;
+      }
+      forward[i] = j;
+      reverse[j] = i;
+      if (j < text.length && c == text[j]) j++;
+    }
+    forward[layoutText.length] = text.length;
+    reverse[text.length] = layoutText.length;
+    _layoutToText = forward;
+    _textToLayout = reverse;
+  }
+
+  int textOffsetOfLayout(int offset) {
+    _ensureOffsetMaps();
+    return _layoutToText == null ? offset.clamp(0, text.length)
+        : _layoutToText![offset.clamp(0, layoutText.length)];
+  }
+
+  int layoutOffsetOfText(int offset) {
+    _ensureOffsetMaps();
+    return _textToLayout == null ? offset.clamp(0, layoutText.length)
+        : _textToLayout![offset.clamp(0, text.length)];
+  }
 
   /// 段落起点（相对 [text]，升序）。
   final List<int> paragraphStarts;
@@ -179,6 +239,24 @@ class NativeChapter {
   /// 每段在 [paragraphStyles] 里的下标（-1 = 没有）。
   final List<int> paragraphStyleIds;
 
+  /// 图片占位符在 [text] 里的偏移（升序；与 [imageRefs] 平行）。
+  final List<int> imageOffsets;
+
+  /// 图片引用（与 [imageOffsets] 平行）。
+  final List<EpubImageRef> imageRefs;
+
+  List<ChapterImageRef>? _images;
+
+  /// 图片落点（偏移 + 引用，按偏移升序；解析时已配对，直接平行取）。
+  List<ChapterImageRef> get images => _images ??= [
+    for (
+      var i = 0;
+      i < imageOffsets.length && i < imageRefs.length;
+      i++
+    )
+      ChapterImageRef(offset: imageOffsets[i], ref: imageRefs[i]),
+  ];
+
   List<NativeParagraph>? _paragraphs;
 
   /// 分段结构（按需生成；只在当前章排版时用到）。
@@ -188,11 +266,11 @@ class NativeChapter {
       final start = paragraphStarts[i];
       final end = i + 1 < paragraphStarts.length
           ? paragraphStarts[i + 1] - 1
-          : text.length;
+          : layoutText.length;
       if (start >= end) continue;
       out.add(
         NativeParagraph(
-          text: text.substring(start, end),
+          text: layoutText.substring(start, end),
           start: start,
           level: i < paragraphLevels.length ? paragraphLevels[i] : 0,
           centered: i < paragraphCentered.length ? paragraphCentered[i] : false,
@@ -303,14 +381,17 @@ final nativeChaptersProvider =
           idx: out.length,
           title: c.title.isEmpty ? '第 ${out.length + 1} 章' : c.title,
           href: c.href,
-          text: c.bodyText,
+          text: c.layoutText.isEmpty ? c.bodyText : c.layoutText,
+          plainText: c.bodyText,
           paragraphStarts: c.paragraphStarts,
           paragraphLevels: c.paragraphLevels,
           paragraphCentered: c.paragraphCentered,
           paragraphStyles: c.paragraphStyles,
           paragraphStyleIds: c.paragraphStyleIds,
+          imageOffsets: c.imageOffsets,
+          imageRefs: c.imageRefs,
         );
-        if (chapter.text.trim().isEmpty) continue; // 跳过封面/空占位章节
+        if (chapter.layoutText.trim().isEmpty) continue; // 跳过空占位章节
         out.add(chapter);
       }
       return out;

@@ -1,7 +1,7 @@
 /// 全屏听书页面（「文稿」式）：整章句子随朗读滚动，当前句高亮，点句跳转；
 /// 底部功能行（原文/语速/音色/音乐/设置）+ 进度滑杆 + 运输排。
 ///
-/// 从阅读页的朗读控制条（TtsBar）或全局控制条进入；控制器是全局单例
+/// 从阅读页的悬浮听书控件（FloatingTtsControls）或全局控制条进入；控制器是全局单例
 /// （`ttsPlaybackProvider`），页面被盖住时阅读页的计时守卫（isListening）
 /// 自动继续，本页不碰会话。
 library;
@@ -39,6 +39,7 @@ class TtsPage extends ConsumerStatefulWidget {
 class _TtsPageState extends ConsumerState<TtsPage> {
   /// 文稿句子的 GlobalKey（自动滚动到当前句用，按需生长）。
   final List<GlobalKey> _sentenceKeys = <GlobalKey>[];
+  final ScrollController _scrollController = ScrollController();
 
   int _lastAutoScrollIndex = -1;
 
@@ -52,10 +53,15 @@ class _TtsPageState extends ConsumerState<TtsPage> {
     super.initState();
     // 听书页本身就是听书界面：藏掉全局控制条（dispose 归还）
     TtsBarOverlay.suppress();
+    final initial = ref.read(ttsPlaybackProvider);
+    if (initial.active && initial.sentences.isNotEmpty) {
+      _scheduleAutoScroll(initial.index);
+    }
   }
 
   @override
   void dispose() {
+    _scrollController.dispose();
     TtsBarOverlay.unsuppress();
     super.dispose();
   }
@@ -70,7 +76,7 @@ class _TtsPageState extends ConsumerState<TtsPage> {
     }
   }
 
-  /// 当前句变化后把文稿滚动到可见位置（只对已构建的句生效）。
+  /// 当前句变化后把文稿滚动到可见位置（未构建到视口时先按比例跳近再精对）。
   void _scheduleAutoScroll(int index) {
     if (index == _lastAutoScrollIndex) return;
     _lastAutoScrollIndex = index;
@@ -78,13 +84,30 @@ class _TtsPageState extends ConsumerState<TtsPage> {
       if (!mounted) return;
       if (index < 0 || index >= _sentenceKeys.length) return;
       final itemContext = _sentenceKeys[index].currentContext;
-      if (itemContext == null) return;
-      Scrollable.ensureVisible(
-        itemContext,
-        alignment: 0.32,
-        duration: const Duration(milliseconds: 320),
-        curve: kSmoothCurve,
-      );
+      if (itemContext != null) {
+        Scrollable.ensureVisible(
+          itemContext,
+          alignment: 0.32,
+          duration: const Duration(milliseconds: 320),
+          curve: kSmoothCurve,
+        );
+        return;
+      }
+      if (!_scrollController.hasClients || _sentenceKeys.length <= 1) return;
+      final ratio = (index / (_sentenceKeys.length - 1)).clamp(0.0, 1.0);
+      final target = _scrollController.position.maxScrollExtent * ratio;
+      _scrollController.jumpTo(target);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || index >= _sentenceKeys.length) return;
+        final built = _sentenceKeys[index].currentContext;
+        if (built == null) return;
+        Scrollable.ensureVisible(
+          built,
+          alignment: 0.32,
+          duration: const Duration(milliseconds: 220),
+          curve: kSmoothCurve,
+        );
+      });
     });
   }
 
@@ -222,6 +245,7 @@ class _TtsPageState extends ConsumerState<TtsPage> {
                 tts: tts,
                 theme: theme,
                 keys: _sentenceKeys,
+                controller: _scrollController,
               ),
             ),
             _Deck(
@@ -304,11 +328,13 @@ class _ManuscriptView extends ConsumerWidget {
     required this.tts,
     required this.theme,
     required this.keys,
+    required this.controller,
   });
 
   final TtsPlaybackState tts;
   final ReadingTheme theme;
   final List<GlobalKey> keys;
+  final ScrollController controller;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -341,6 +367,7 @@ class _ManuscriptView extends ConsumerWidget {
     }
 
     return ListView.builder(
+      controller: controller,
       padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
       itemCount: tts.sentences.length,
       itemBuilder: (context, i) {
@@ -539,15 +566,94 @@ class _Deck extends ConsumerWidget {
                 ),
               ),
               const SizedBox(width: 24),
-              IconButton(
-                key: const ValueKey('tts-page-timer'),
-                tooltip: '定时 / 设置',
-                onPressed: onOpenSettings,
-                icon: Icon(Icons.alarm_rounded, color: fg, size: 28),
+              // 定时：没定时时是普通图标按钮；定了时图标下方常驻倒计时
+              //（暂停中变灰：倒计时停走，继续朗读后接着走）。倒计时走独立的
+              // ValueNotifier，不随听书状态每秒重建整页。
+              ValueListenableBuilder<Duration?>(
+                valueListenable: ref
+                    .read(ttsPlaybackProvider.notifier)
+                    .remaining,
+                builder: (context, remaining, _) => _TimerButton(
+                  remaining: remaining,
+                  paused: tts.status == TtsPlaybackStatus.paused,
+                  theme: theme,
+                  onTap: onOpenSettings,
+                ),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 定时按钮（听书页运输排右侧）：图标 + 倒计时。
+class _TimerButton extends StatelessWidget {
+  const _TimerButton({
+    required this.remaining,
+    required this.paused,
+    required this.theme,
+    required this.onTap,
+  });
+
+  /// 定时剩余时间；null = 没定时，只显示图标。
+  final Duration? remaining;
+
+  /// 是否暂停中（倒计时停走，显示成灰色）。
+  final bool paused;
+
+  final ReadingTheme theme;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = theme.chromeForeground;
+    final remaining = this.remaining;
+    final countdown = remaining == null
+        ? null
+        : formatSleepRemaining(remaining);
+    // 暂停中倒计时停走：用正文色，避免看起来还在走
+    final tint = remaining != null && !paused ? theme.accent : fg;
+    final semantics = countdown == null
+        ? '定时 / 设置'
+        : '定时停止${paused ? '（暂停中）' : ''}，剩余 $countdown，点按修改';
+    return Semantics(
+      button: true,
+      label: semantics,
+      child: Tooltip(
+        message: countdown ?? '定时 / 设置',
+        child: InkWell(
+          key: const ValueKey('tts-page-timer'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: onTap,
+          child: SizedBox(
+            width: 64,
+            height: 68,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.alarm_rounded,
+                  color: tint,
+                  size: countdown == null ? 28 : 22,
+                ),
+                if (countdown != null)
+                  Text(
+                    countdown,
+                    key: const ValueKey('tts-page-countdown'),
+                    style: TextStyle(
+                      color: tint,
+                      fontSize: 12,
+                      height: 1.2,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -52,6 +52,44 @@ void main() {
       expect(looksLikeWav(out), isTrue);
     });
 
+    test('传入 stylePrompt 时作为 user 消息置于 assistant 之前', () async {
+      Map<String, dynamic>? capturedBody;
+      final wav = Uint8List.fromList(
+        [0x52, 0x49, 0x46, 0x46, ...List<int>.filled(16, 1)],
+      );
+      final client = MimoTtsClient(
+        apiKey: 'test-key',
+        post: (_, __, body) async {
+          capturedBody = body;
+          return <String, dynamic>{
+            'choices': [
+              <String, dynamic>{
+                'message': <String, dynamic>{
+                  'audio': <String, dynamic>{'data': base64Encode(wav)},
+                },
+              },
+            ],
+          };
+        },
+      );
+
+      await client.synthesize(
+        '正文内容。',
+        voice: '冰糖',
+        stylePrompt: '声音平缓，像讲故事一样',
+      );
+      final messages = capturedBody?['messages'] as List;
+      expect(messages, hasLength(2));
+      expect(messages[0], <String, dynamic>{
+        'role': 'user',
+        'content': '声音平缓，像讲故事一样',
+      });
+      expect(messages[1], <String, dynamic>{
+        'role': 'assistant',
+        'content': '正文内容。',
+      });
+    });
+
     test('HTTP 错误透出 error.message', () async {
       final client = MimoTtsClient(
         apiKey: 'k',

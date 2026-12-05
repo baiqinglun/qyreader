@@ -30,6 +30,7 @@ import '../sync/book_shard.dart';
 import '../sync/audio_sync.dart';
 import '../sync/background_sync.dart';
 import '../sync/font_sync.dart';
+import '../sync/goal_sync.dart';
 import '../sync/s3_object_store.dart' show describeStoreError;
 import '../sync/theme_sync.dart';
 import '../../domain/sync/sync_status.dart';
@@ -449,6 +450,13 @@ class SyncRepositoryImpl implements SyncRepository {
       // 主题清单最后同步：背景图先到位，主题里的文件名才能还原成本机路径。
       onProgress?.call(SyncProgress('正在同步主题', total, total));
       final themes = await _syncThemes();
+      onProgress?.call(SyncProgress('正在同步阅读目标', total, total));
+      await GoalSync(
+        store: _store,
+        spaceId: _spaceId,
+        deviceId: _deviceId,
+        prefs: await SharedPreferences.getInstance(),
+      ).run();
       await _setState(_kLastSyncAt, '${DateTime.now().millisecondsSinceEpoch}');
       await _setState(_kLastError, '');
       return SyncResult(
@@ -740,7 +748,12 @@ class SyncRepositoryImpl implements SyncRepository {
     for (final entry in entries) {
       if (!entry.key.endsWith('.json')) continue;
       // 修改时间取不到（0）时按「可能更新」处理，宁可多拉。
-      if (entry.modifiedAtMs > 0 && entry.modifiedAtMs <= cutoff) continue;
+      final isSession = _opIdFromKey(entry.key)?.startsWith('ses-') ?? false;
+      if (!isSession &&
+          entry.modifiedAtMs > 0 &&
+          entry.modifiedAtMs <= cutoff) {
+        continue;
+      }
       // 对象名就是 opId：已知 op 直接按 key 跳过，连下载都不做。
       final keyOpId = _opIdFromKey(entry.key);
       if (keyOpId != null && known.contains(keyOpId)) {
@@ -850,11 +863,7 @@ class SyncRepositoryImpl implements SyncRepository {
     });
   }
 
-  /// 合并远端阅读会话：按会话 id 幂等插入，再按天重算 daily_stats。
-  ///
-  /// 会话只增不改（append-only），所以不需要 LWW——重复应用同一 op
-  /// 靠「id 已存在就跳过」保证不重复计数；聚合靠重算而不是累加，
-  /// 即使 op 幂等记录丢失也不会算错。
+  /// 按会话 id 去重，在同一事务更新明细和按日统计。
   Future<void> _mergeSession(Map<String, dynamic> payload) async {
     final id = payload['id'] as String? ?? '';
     final bookId = payload['bookId'] as String? ?? '';
@@ -863,90 +872,30 @@ class SyncRepositoryImpl implements SyncRepository {
     final durationMs = (payload['durationMs'] as num?)?.toInt() ?? 0;
     final charsRead = (payload['charsRead'] as num?)?.toInt() ?? 0;
     final deviceId = payload['deviceId'] as String? ?? '';
-    if (id.isEmpty || durationMs <= 0 || startedAt <= 0) return;
+    if (id.isEmpty ||
+        durationMs <= 0 ||
+        startedAt <= 0 ||
+        endedAt <= startedAt) {
+      return;
+    }
     final existing = await (_db.select(
       _db.readingSessions,
     )..where((r) => r.id.equals(id))).getSingleOrNull();
     if (existing != null) return; // 幂等：同一会话只算一次
-    await _db
-        .into(_db.readingSessions)
-        .insert(
-          ReadingSessionsCompanion.insert(
-            id: id,
-            bookId: bookId,
-            startedAt: startedAt,
-            endedAt: endedAt,
-            durationMs: durationMs,
-            charsRead: Value(charsRead < 0 ? 0 : charsRead),
-            deviceId: deviceId,
-          ),
-        );
-    await _recomputeDailyStats(
-      _dayOf(DateTime.fromMillisecondsSinceEpoch(startedAt)),
+    await _db.insertSessionWithStats(
+      ReadingSessionRow(
+        id: id,
+        bookId: bookId,
+        startedAt: startedAt,
+        endedAt: endedAt,
+        durationMs: durationMs,
+        charsRead: charsRead < 0 ? 0 : charsRead,
+        deviceId: deviceId,
+      ),
     );
     // 远端会话合并进当日聚合：通知可见的首页/统计页重拉
     bumpStatsRevision();
   }
-
-  /// 重算某一天的 daily_stats（单书行 + 全书合计）。
-  ///
-  /// daily_stats 只是缓存（可由 reading_sessions 重算）：按会话重算
-  /// 而不是增量累加，重复合并也幂等；当天会话被清空的书（如另一设备
-  /// 删了书）对应行归零。
-  Future<void> _recomputeDailyStats(String day) async {
-    final parts = day.split('-');
-    final y = int.tryParse(parts.isEmpty ? '' : parts[0]);
-    final m = parts.length > 1 ? int.tryParse(parts[1]) : null;
-    final d = parts.length > 2 ? int.tryParse(parts[2]) : null;
-    if (y == null || m == null || d == null) return;
-    final startMs = DateTime(y, m, d).millisecondsSinceEpoch;
-    final endMs = DateTime(y, m, d + 1).millisecondsSinceEpoch;
-    final sessions =
-        await (_db.select(_db.readingSessions)
-              ..where((r) => r.startedAt.isBiggerOrEqualValue(startMs))
-              ..where((r) => r.startedAt.isSmallerThanValue(endMs)))
-            .get();
-    final agg = <String, List<int>>{}; // bookId -> [时长ms, 字数, 会话数]
-    for (final s in sessions) {
-      final cur = agg.putIfAbsent(s.bookId, () => <int>[0, 0, 0]);
-      cur[0] += s.durationMs;
-      cur[1] += s.charsRead;
-      cur[2] += 1;
-    }
-    // 全书合计（bookId=''）
-    final totals = <int>[0, 0, 0];
-    for (final v in agg.values) {
-      totals[0] += v[0];
-      totals[1] += v[1];
-      totals[2] += v[2];
-    }
-    agg[''] = totals;
-    // 当天已有但会话已消失的行（删书墓碑清了 sessions）：归零
-    final existingRows = await (_db.select(
-      _db.dailyStats,
-    )..where((r) => r.day.equals(day))).get();
-    for (final row in existingRows) {
-      if (!agg.containsKey(row.bookId)) agg[row.bookId] = <int>[0, 0, 0];
-    }
-    for (final entry in agg.entries) {
-      await _db
-          .into(_db.dailyStats)
-          .insertOnConflictUpdate(
-            DailyStatsCompanion.insert(
-              day: day,
-              bookId: Value(entry.key),
-              durationMs: Value(entry.value[0]),
-              charsRead: Value(entry.value[1]),
-              sessions: Value(entry.value[2]),
-            ),
-          );
-    }
-  }
-
-  /// 本地日期 yyyy-MM-dd（与 stats_repository_impl._dayOf 同口径）。
-  static String _dayOf(DateTime t) =>
-      '${t.year}-${t.month.toString().padLeft(2, '0')}-'
-      '${t.day.toString().padLeft(2, '0')}';
 
   // ---- 实体合并 ----
 
@@ -964,9 +913,7 @@ class SyncRepositoryImpl implements SyncRepository {
       await (_db.delete(
         _db.readingProgress,
       )..where((t) => t.bookId.equals(tombstoneId))).go();
-      await (_db.delete(
-        _db.readingSessions,
-      )..where((t) => t.bookId.equals(tombstoneId))).go();
+      await _db.deleteBookSessions(tombstoneId);
       await (_db.delete(
         _db.chapters,
       )..where((t) => t.bookId.equals(tombstoneId))).go();
@@ -1057,6 +1004,13 @@ class SyncRepositoryImpl implements SyncRepository {
               payload.containsKey('isFavorite')
                   ? remote.isFavorite
                   : local.isFavorite,
+            ),
+            // 同理：旧版本（v3.12.0 及以前）不带精排字段，不能把本机按书
+            // 打开的精排同步成关。
+            preciseTypesetting: Value(
+              payload.containsKey('preciseTypesetting')
+                  ? remote.preciseTypesetting
+                  : local.preciseTypesetting,
             ),
             deletedAt: Value(remote.deletedAt),
             hlc: Value(remote.hlc),
@@ -1167,6 +1121,7 @@ class SyncRepositoryImpl implements SyncRepository {
     category: Value(b.category),
     pinnedAt: Value(b.pinnedAt),
     isFavorite: Value(b.isFavorite),
+    preciseTypesetting: Value(b.preciseTypesetting),
     deletedAt: Value(b.deletedAt),
     metaJson: Value(b.metaJson),
     hlc: b.hlc,

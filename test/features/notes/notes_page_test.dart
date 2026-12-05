@@ -4,6 +4,8 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:qy_reader/app/transitions/book_open_transition.dart';
 import 'package:qy_reader/domain/entities/annotation.dart';
 import 'package:qy_reader/domain/entities/book.dart';
 import 'package:qy_reader/domain/entities/bookmark.dart';
@@ -36,13 +38,14 @@ Annotation _annotation(
   required String quote,
   String? note,
   required DateTime at,
+  String locator = '{}',
 }) => Annotation(
   id: id,
   bookId: bookId,
   type: AnnotationType.highlight,
   color: AnnotationColor.yellow,
-  locatorStart: '{}',
-  locatorEnd: '{}',
+  locatorStart: locator,
+  locatorEnd: locator,
   quotedText: quote,
   note: note,
   createdAt: at.millisecondsSinceEpoch,
@@ -73,7 +76,13 @@ void main() {
       note: '喜欢这句',
       at: DateTime(2025, 3, 3, 10),
     ),
-    _annotation('a3', 'b2', quote: '沉默是一种生活方式', at: DateTime(2025, 3, 5, 9)),
+    _annotation(
+      'a3',
+      'b2',
+      quote: '沉默是一种生活方式',
+      at: DateTime(2025, 3, 5, 9),
+      locator: '{"chapterIndex":3,"offset":42}',
+    ),
   ];
   final bookmarks = [
     Bookmark(
@@ -156,5 +165,59 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(-320, 0));
     await tester.pumpAndSettle();
     expect(find.text('2 / 3'), findsOneWidget);
+  });
+  testWidgets('漫游跳转传递位置并保护阅读进度，书签同样可跳转', (tester) async {
+    BookLaunch? launch;
+    final router = GoRouter(
+      routes: [
+        GoRoute(path: '/', builder: (_, __) => const NotesWanderPage()),
+        GoRoute(
+          path: '/reader/:id',
+          builder: (_, state) {
+            launch = state.extra as BookLaunch;
+            return const Scaffold(body: Text('阅读器'));
+          },
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          shelfItemsProvider.overrideWith((ref) => Stream.value(items)),
+          allAnnotationsProvider.overrideWith(
+            (ref) => Stream.value(annotations),
+          ),
+          allBookmarksProvider.overrideWith((ref) => Stream.value(bookmarks)),
+        ],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('note-locate-a3')));
+    await tester.pumpAndSettle();
+    expect(launch!.bookId, 'b2');
+    expect(launch!.initialLocatorJson, '{"chapterIndex":3,"offset":42}');
+    expect(launch!.holdProgress, isTrue);
+    router.pop();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('notes-kind-bookmark')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('note-locate-bm1')));
+    await tester.pumpAndSettle();
+    expect(launch!.bookId, 'b1');
+    expect(launch!.initialLocatorJson, '{"chapterIndex":2}');
+    expect(launch!.holdProgress, isTrue);
+  });
+
+  testWidgets('无可用位置时提示用户', (tester) async {
+    await pump(tester, const NotesWanderPage());
+    await tester.tap(find.byKey(const ValueKey('notes-kind-highlight')));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(-320, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('note-locate-a1')));
+    await tester.pump();
+    expect(find.text('这条笔记没有可用的位置'), findsOneWidget);
   });
 }

@@ -305,6 +305,20 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _preciseTypesettingMeta =
+      const VerificationMeta('preciseTypesetting');
+  @override
+  late final GeneratedColumn<bool> preciseTypesetting = GeneratedColumn<bool>(
+    'precise_typesetting',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("precise_typesetting" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _deletedAtMeta = const VerificationMeta(
     'deletedAt',
   );
@@ -376,6 +390,7 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
     category,
     pinnedAt,
     isFavorite,
+    preciseTypesetting,
     deletedAt,
     metaJson,
     hlc,
@@ -580,6 +595,15 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
         isFavorite.isAcceptableOrUnknown(data['is_favorite']!, _isFavoriteMeta),
       );
     }
+    if (data.containsKey('precise_typesetting')) {
+      context.handle(
+        _preciseTypesettingMeta,
+        preciseTypesetting.isAcceptableOrUnknown(
+          data['precise_typesetting']!,
+          _preciseTypesettingMeta,
+        ),
+      );
+    }
     if (data.containsKey('deleted_at')) {
       context.handle(
         _deletedAtMeta,
@@ -725,6 +749,10 @@ class $BooksTable extends Books with TableInfo<$BooksTable, BookRow> {
         DriftSqlType.bool,
         data['${effectivePrefix}is_favorite'],
       )!,
+      preciseTypesetting: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}precise_typesetting'],
+      )!,
       deletedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}deleted_at'],
@@ -832,6 +860,11 @@ class BookRow extends DataClass implements Insertable<BookRow> {
   /// 是否收藏。
   final bool isFavorite;
 
+  /// 精排（v9）：**每本书自己的属性**，不随主题——开 = 保留书内自带的
+  /// 排版样式（字号 / 行距 / 缩进 / 对齐由书的 CSS 决定）并显示插图。
+  /// 非空、默认关：升级上来的旧行一律按关处理。
+  final bool preciseTypesetting;
+
   /// 墓碑：删除时间（epoch ms），参与同步合并。
   final int? deletedAt;
 
@@ -871,6 +904,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     this.category,
     this.pinnedAt,
     required this.isFavorite,
+    required this.preciseTypesetting,
     this.deletedAt,
     this.metaJson,
     required this.hlc,
@@ -930,6 +964,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       map['pinned_at'] = Variable<int>(pinnedAt);
     }
     map['is_favorite'] = Variable<bool>(isFavorite);
+    map['precise_typesetting'] = Variable<bool>(preciseTypesetting);
     if (!nullToAbsent || deletedAt != null) {
       map['deleted_at'] = Variable<int>(deletedAt);
     }
@@ -992,6 +1027,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
           ? const Value.absent()
           : Value(pinnedAt),
       isFavorite: Value(isFavorite),
+      preciseTypesetting: Value(preciseTypesetting),
       deletedAt: deletedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(deletedAt),
@@ -1036,6 +1072,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       category: serializer.fromJson<String?>(json['category']),
       pinnedAt: serializer.fromJson<int?>(json['pinnedAt']),
       isFavorite: serializer.fromJson<bool>(json['isFavorite']),
+      preciseTypesetting: serializer.fromJson<bool>(json['preciseTypesetting']),
       deletedAt: serializer.fromJson<int?>(json['deletedAt']),
       metaJson: serializer.fromJson<String?>(json['metaJson']),
       hlc: serializer.fromJson<String>(json['hlc']),
@@ -1073,6 +1110,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       'category': serializer.toJson<String?>(category),
       'pinnedAt': serializer.toJson<int?>(pinnedAt),
       'isFavorite': serializer.toJson<bool>(isFavorite),
+      'preciseTypesetting': serializer.toJson<bool>(preciseTypesetting),
       'deletedAt': serializer.toJson<int?>(deletedAt),
       'metaJson': serializer.toJson<String?>(metaJson),
       'hlc': serializer.toJson<String>(hlc),
@@ -1108,6 +1146,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     Value<String?> category = const Value.absent(),
     Value<int?> pinnedAt = const Value.absent(),
     bool? isFavorite,
+    bool? preciseTypesetting,
     Value<int?> deletedAt = const Value.absent(),
     Value<String?> metaJson = const Value.absent(),
     String? hlc,
@@ -1140,6 +1179,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     category: category.present ? category.value : this.category,
     pinnedAt: pinnedAt.present ? pinnedAt.value : this.pinnedAt,
     isFavorite: isFavorite ?? this.isFavorite,
+    preciseTypesetting: preciseTypesetting ?? this.preciseTypesetting,
     deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
     metaJson: metaJson.present ? metaJson.value : this.metaJson,
     hlc: hlc ?? this.hlc,
@@ -1194,6 +1234,9 @@ class BookRow extends DataClass implements Insertable<BookRow> {
       isFavorite: data.isFavorite.present
           ? data.isFavorite.value
           : this.isFavorite,
+      preciseTypesetting: data.preciseTypesetting.present
+          ? data.preciseTypesetting.value
+          : this.preciseTypesetting,
       deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
       metaJson: data.metaJson.present ? data.metaJson.value : this.metaJson,
       hlc: data.hlc.present ? data.hlc.value : this.hlc,
@@ -1231,6 +1274,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
           ..write('category: $category, ')
           ..write('pinnedAt: $pinnedAt, ')
           ..write('isFavorite: $isFavorite, ')
+          ..write('preciseTypesetting: $preciseTypesetting, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('metaJson: $metaJson, ')
           ..write('hlc: $hlc, ')
@@ -1268,6 +1312,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
     category,
     pinnedAt,
     isFavorite,
+    preciseTypesetting,
     deletedAt,
     metaJson,
     hlc,
@@ -1304,6 +1349,7 @@ class BookRow extends DataClass implements Insertable<BookRow> {
           other.category == this.category &&
           other.pinnedAt == this.pinnedAt &&
           other.isFavorite == this.isFavorite &&
+          other.preciseTypesetting == this.preciseTypesetting &&
           other.deletedAt == this.deletedAt &&
           other.metaJson == this.metaJson &&
           other.hlc == this.hlc &&
@@ -1338,6 +1384,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
   final Value<String?> category;
   final Value<int?> pinnedAt;
   final Value<bool> isFavorite;
+  final Value<bool> preciseTypesetting;
   final Value<int?> deletedAt;
   final Value<String?> metaJson;
   final Value<String> hlc;
@@ -1371,6 +1418,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     this.category = const Value.absent(),
     this.pinnedAt = const Value.absent(),
     this.isFavorite = const Value.absent(),
+    this.preciseTypesetting = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.metaJson = const Value.absent(),
     this.hlc = const Value.absent(),
@@ -1405,6 +1453,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     this.category = const Value.absent(),
     this.pinnedAt = const Value.absent(),
     this.isFavorite = const Value.absent(),
+    this.preciseTypesetting = const Value.absent(),
     this.deletedAt = const Value.absent(),
     this.metaJson = const Value.absent(),
     required String hlc,
@@ -1448,6 +1497,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     Expression<String>? category,
     Expression<int>? pinnedAt,
     Expression<bool>? isFavorite,
+    Expression<bool>? preciseTypesetting,
     Expression<int>? deletedAt,
     Expression<String>? metaJson,
     Expression<String>? hlc,
@@ -1482,6 +1532,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
       if (category != null) 'category': category,
       if (pinnedAt != null) 'pinned_at': pinnedAt,
       if (isFavorite != null) 'is_favorite': isFavorite,
+      if (preciseTypesetting != null) 'precise_typesetting': preciseTypesetting,
       if (deletedAt != null) 'deleted_at': deletedAt,
       if (metaJson != null) 'meta_json': metaJson,
       if (hlc != null) 'hlc': hlc,
@@ -1518,6 +1569,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     Value<String?>? category,
     Value<int?>? pinnedAt,
     Value<bool>? isFavorite,
+    Value<bool>? preciseTypesetting,
     Value<int?>? deletedAt,
     Value<String?>? metaJson,
     Value<String>? hlc,
@@ -1552,6 +1604,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
       category: category ?? this.category,
       pinnedAt: pinnedAt ?? this.pinnedAt,
       isFavorite: isFavorite ?? this.isFavorite,
+      preciseTypesetting: preciseTypesetting ?? this.preciseTypesetting,
       deletedAt: deletedAt ?? this.deletedAt,
       metaJson: metaJson ?? this.metaJson,
       hlc: hlc ?? this.hlc,
@@ -1644,6 +1697,9 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
     if (isFavorite.present) {
       map['is_favorite'] = Variable<bool>(isFavorite.value);
     }
+    if (preciseTypesetting.present) {
+      map['precise_typesetting'] = Variable<bool>(preciseTypesetting.value);
+    }
     if (deletedAt.present) {
       map['deleted_at'] = Variable<int>(deletedAt.value);
     }
@@ -1692,6 +1748,7 @@ class BooksCompanion extends UpdateCompanion<BookRow> {
           ..write('category: $category, ')
           ..write('pinnedAt: $pinnedAt, ')
           ..write('isFavorite: $isFavorite, ')
+          ..write('preciseTypesetting: $preciseTypesetting, ')
           ..write('deletedAt: $deletedAt, ')
           ..write('metaJson: $metaJson, ')
           ..write('hlc: $hlc, ')
@@ -5751,6 +5808,7 @@ typedef $$BooksTableCreateCompanionBuilder =
       Value<String?> category,
       Value<int?> pinnedAt,
       Value<bool> isFavorite,
+      Value<bool> preciseTypesetting,
       Value<int?> deletedAt,
       Value<String?> metaJson,
       required String hlc,
@@ -5786,6 +5844,7 @@ typedef $$BooksTableUpdateCompanionBuilder =
       Value<String?> category,
       Value<int?> pinnedAt,
       Value<bool> isFavorite,
+      Value<bool> preciseTypesetting,
       Value<int?> deletedAt,
       Value<String?> metaJson,
       Value<String> hlc,
@@ -6012,6 +6071,11 @@ class $$BooksTableFilterComposer extends Composer<_$AppDatabase, $BooksTable> {
 
   ColumnFilters<bool> get isFavorite => $composableBuilder(
     column: $table.isFavorite,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get preciseTypesetting => $composableBuilder(
+    column: $table.preciseTypesetting,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -6280,6 +6344,11 @@ class $$BooksTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get preciseTypesetting => $composableBuilder(
+    column: $table.preciseTypesetting,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get deletedAt => $composableBuilder(
     column: $table.deletedAt,
     builder: (column) => ColumnOrderings(column),
@@ -6408,6 +6477,11 @@ class $$BooksTableAnnotationComposer
 
   GeneratedColumn<bool> get isFavorite => $composableBuilder(
     column: $table.isFavorite,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get preciseTypesetting => $composableBuilder(
+    column: $table.preciseTypesetting,
     builder: (column) => column,
   );
 
@@ -6584,6 +6658,7 @@ class $$BooksTableTableManager
                 Value<String?> category = const Value.absent(),
                 Value<int?> pinnedAt = const Value.absent(),
                 Value<bool> isFavorite = const Value.absent(),
+                Value<bool> preciseTypesetting = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<String?> metaJson = const Value.absent(),
                 Value<String> hlc = const Value.absent(),
@@ -6617,6 +6692,7 @@ class $$BooksTableTableManager
                 category: category,
                 pinnedAt: pinnedAt,
                 isFavorite: isFavorite,
+                preciseTypesetting: preciseTypesetting,
                 deletedAt: deletedAt,
                 metaJson: metaJson,
                 hlc: hlc,
@@ -6652,6 +6728,7 @@ class $$BooksTableTableManager
                 Value<String?> category = const Value.absent(),
                 Value<int?> pinnedAt = const Value.absent(),
                 Value<bool> isFavorite = const Value.absent(),
+                Value<bool> preciseTypesetting = const Value.absent(),
                 Value<int?> deletedAt = const Value.absent(),
                 Value<String?> metaJson = const Value.absent(),
                 required String hlc,
@@ -6685,6 +6762,7 @@ class $$BooksTableTableManager
                 category: category,
                 pinnedAt: pinnedAt,
                 isFavorite: isFavorite,
+                preciseTypesetting: preciseTypesetting,
                 deletedAt: deletedAt,
                 metaJson: metaJson,
                 hlc: hlc,

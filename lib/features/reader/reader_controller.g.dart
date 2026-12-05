@@ -6,7 +6,7 @@ part of 'reader_controller.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$readerControllerHash() => r'4dd5e3adc59ddb410234d4b8df0621e1d7e05cc7';
+String _$readerControllerHash() => r'6d6f072f588856183e73ac42007b112016821181';
 
 /// Copied from Dart SDK
 class _SystemHash {

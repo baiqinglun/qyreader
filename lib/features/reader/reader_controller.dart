@@ -237,6 +237,24 @@ class ReaderController extends _$ReaderController {
     }
   }
 
+  /// 切换这本书的精排（排版面板「精排」开关）。
+  ///
+  /// 精排是**每本书自己的属性**、不属于主题：这里只写当前这本书的书籍行
+  /// （随书籍同步），其它书与全局排版设置都不受影响。先更新内存里的 book
+  /// （阅读页立即按新值重排），再落库；落库失败不回滚显示，下次打开书仍
+  /// 以数据库为准。
+  Future<void> setPreciseTypesetting(bool enabled) async {
+    final book = state.book;
+    if (book == null || book.preciseTypesetting == enabled) return;
+    state = state.copyWith(book: book.copyWith(preciseTypesetting: enabled));
+    try {
+      final repo = await ref.read(bookRepositoryProvider.future);
+      await repo.setPreciseTypesetting(bookId, enabled);
+    } catch (e) {
+      debugPrint('精排保存失败: $e');
+    }
+  }
+
   /// 可视页位置回报（WebView relocated）。
   void onRelocated(
     Locator locator, {

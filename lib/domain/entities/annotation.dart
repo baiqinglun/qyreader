@@ -13,6 +13,15 @@ enum AnnotationType {
   /// 下划线。
   underline('underline'),
 
+  /// 虚线。
+  dashed('dashed'),
+
+  /// 波浪线。
+  wavy('wavy'),
+
+  /// 荧光笔。
+  marker('marker'),
+
   /// 笔记（无原文选区也可独立存在，v1 依附于划线）。
   note('note');
 
@@ -20,6 +29,12 @@ enum AnnotationType {
 
   /// 存储层语义 token。
   final String token;
+
+  /// 是否为线条样式。
+  bool get isLine => this == underline || this == dashed || this == wavy;
+
+  /// 笔记类型沿用高亮样式。
+  AnnotationType get displayStyle => this == note ? highlight : this;
 
   /// 从 token 反解；未知值回退 highlight。
   static AnnotationType fromToken(String token) =>
@@ -34,7 +49,10 @@ enum AnnotationColor {
   yellow('yellow'),
   green('green'),
   blue('blue'),
-  rose('rose');
+  rose('rose'),
+  orange('orange'),
+  purple('purple'),
+  teal('teal');
 
   const AnnotationColor(this.token);
 

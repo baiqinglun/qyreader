@@ -42,6 +42,9 @@ abstract interface class AnnotationRepository {
   /// 修改划线颜色。
   Future<void> setColor(String id, AnnotationColor color);
 
+  /// 修改标注的显示样式，保留笔记正文。
+  Future<void> setStyle(String id, {bool? underline, AnnotationType? style});
+
   /// 保存笔记正文（空串即清除）。
   Future<void> setNote(String id, String note);
 

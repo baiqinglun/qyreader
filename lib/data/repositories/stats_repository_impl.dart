@@ -12,6 +12,7 @@ import '../../core/hlc.dart';
 import '../../core/stats_revision.dart';
 import '../../domain/entities/reading_stats.dart';
 import '../../domain/repositories/stats_repository.dart';
+import '../sync/goal_sync.dart';
 
 /// 生产实现。
 class StatsRepositoryImpl implements StatsRepository {
@@ -48,32 +49,28 @@ class StatsRepositoryImpl implements StatsRepository {
     if (durationMs < 0) durationMs = 0;
     // 极短会话（<10s）视为误触，不记录
     if (durationMs < 10000) return;
-    final day = _dayOf(DateTime.fromMillisecondsSinceEpoch(startedAt));
     final chars = charsRead < 0 ? 0 : charsRead;
     final id = _uuid.v4();
     final hlc = _hlcClock.tick();
     await _db.transaction(() async {
-      await _db
-          .into(_db.readingSessions)
-          .insert(
-            ReadingSessionsCompanion.insert(
-              id: id,
-              bookId: bookId,
-              startedAt: startedAt,
-              endedAt: endedAt,
-              durationMs: durationMs,
-              charsRead: Value(chars),
-              deviceId: deviceId,
-            ),
-          );
-      // 按日聚合两份：单书 + 全书合计（bookId=''）
-      await _bumpDaily(day, bookId, durationMs, chars);
-      await _bumpDaily(day, '', durationMs, chars);
+      await _db.insertSessionWithStats(
+        ReadingSessionRow(
+          id: id,
+          bookId: bookId,
+          startedAt: startedAt,
+          endedAt: endedAt,
+          durationMs: durationMs,
+          charsRead: chars,
+          deviceId: deviceId,
+        ),
+      );
       // 会话也是同步单元：op 与会话同事务落库，其他设备按 id 合并后
       // 重算 daily_stats（合并逻辑见 sync_repository_impl._mergeSession）。
       // opId 固定派生自会话 id：历史会话补传（sync.sessionsBackfilled）
       // 用同一规则，天然去重。
-      await _db.into(_db.syncOps).insert(
+      await _db
+          .into(_db.syncOps)
+          .insert(
             SyncOpsCompanion.insert(
               opId: 'ses-$id',
               entity: 'session',
@@ -96,45 +93,6 @@ class StatsRepositoryImpl implements StatsRepository {
     });
     // 会话落库：通知可见的首页/统计页重拉（返回首页数字马上跟上）
     bumpStatsRevision();
-  }
-
-  Future<void> _bumpDaily(
-    String day,
-    String bookId,
-    int durationMs,
-    int charsRead,
-  ) async {
-    final existing =
-        await (_db.select(_db.dailyStats)
-              ..where((r) => r.day.equals(day))
-              ..where((r) => r.bookId.equals(bookId)))
-            .getSingleOrNull();
-    if (existing == null) {
-      await _db
-          .into(_db.dailyStats)
-          .insert(
-            DailyStatsCompanion.insert(
-              day: day,
-              bookId: Value(bookId),
-              durationMs: Value(durationMs),
-              charsRead: Value(charsRead < 0 ? 0 : charsRead),
-              sessions: const Value(1),
-            ),
-          );
-      return;
-    }
-    await (_db.update(_db.dailyStats)
-          ..where((r) => r.day.equals(day))
-          ..where((r) => r.bookId.equals(bookId)))
-        .write(
-          DailyStatsCompanion(
-            durationMs: Value(existing.durationMs + durationMs),
-            charsRead: Value(
-              existing.charsRead + (charsRead < 0 ? 0 : charsRead),
-            ),
-            sessions: Value(existing.sessions + 1),
-          ),
-        );
   }
 
   @override
@@ -235,21 +193,17 @@ class StatsRepositoryImpl implements StatsRepository {
       final a = s.startedAt < startMs ? startMs : s.startedAt;
       final b = s.endedAt > endMs ? endMs : s.endedAt;
       if (b <= a) continue;
-      final fullMs = s.endedAt - s.startedAt;
-      final clippedMs = b - a;
-      final chars = fullMs <= 0
-          ? 0
-          : (s.charsRead * clippedMs / fullMs).round();
-      totalMs += clippedMs;
-      totalChars += chars;
+      final part = s.allocation(a, b);
+      totalMs += part.durationMs;
+      totalChars += part.charsRead;
       totalSessions++;
 
       final acc = byBook.putIfAbsent(s.bookId, _BookAcc.new);
-      acc.durationMs += clippedMs;
-      acc.charsRead += chars;
+      acc.durationMs += part.durationMs;
+      acc.charsRead += part.charsRead;
       acc.sessions++;
 
-      _distributeToBuckets(period, buckets, a, b, chars);
+      _distributeToBuckets(period, buckets, a, b, s);
     }
 
     final books =
@@ -291,10 +245,10 @@ class StatsRepositoryImpl implements StatsRepository {
     final d = DateTime(anchor.year, anchor.month, anchor.day);
     switch (period) {
       case StatsPeriod.day:
-        return (d, d.add(const Duration(days: 1)));
+        return (d, DateTime(d.year, d.month, d.day + 1));
       case StatsPeriod.week:
-        final monday = d.subtract(Duration(days: d.weekday - 1));
-        return (monday, monday.add(const Duration(days: 7)));
+        final monday = DateTime(d.year, d.month, d.day - d.weekday + 1);
+        return (monday, DateTime(monday.year, monday.month, monday.day + 7));
       case StatsPeriod.month:
         return (DateTime(d.year, d.month, 1), DateTime(d.year, d.month + 1, 1));
       case StatsPeriod.year:
@@ -326,7 +280,7 @@ class StatsRepositoryImpl implements StatsRepository {
     List<_BucketAcc> buckets,
     int startMs,
     int endMs,
-    int chars,
+    ReadingSessionRow session,
   ) {
     final totalMs = endMs - startMs;
     if (totalMs <= 0) return;
@@ -339,8 +293,9 @@ class StatsRepositoryImpl implements StatsRepository {
       if (segMs > 0) {
         final index = _bucketIndex(period, dt);
         if (index >= 0 && index < buckets.length) {
-          buckets[index].durationMs += segMs;
-          buckets[index].charsRead += (chars * segMs / totalMs).round();
+          final part = session.allocation(cursor, segEnd);
+          buckets[index].durationMs += part.durationMs;
+          buckets[index].charsRead += part.charsRead;
         }
       }
       cursor = segEnd;
@@ -366,16 +321,7 @@ class StatsRepositoryImpl implements StatsRepository {
       case StatsPeriod.day:
         return t.hour;
       case StatsPeriod.week:
-        final monday = DateTime(
-          t.year,
-          t.month,
-          t.day,
-        ).subtract(Duration(days: t.weekday - 1));
-        return DateTime(
-          t.year,
-          t.month,
-          t.day,
-        ).difference(monday).inDays.clamp(0, 6);
+        return t.weekday - 1;
       case StatsPeriod.month:
         return t.day - 1;
       case StatsPeriod.year:
@@ -392,7 +338,7 @@ class StatsRepositoryImpl implements StatsRepository {
   @override
   Future<void> setDailyGoalMinutes(int minutes) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_kGoalKey, minutes.clamp(0, 600));
+    await GoalSync.save(prefs, _kGoalKey, minutes.clamp(0, 600));
   }
 
   @override
@@ -442,6 +388,12 @@ class StatsRepositoryImpl implements StatsRepository {
               ..where((r) => r.day.isBiggerOrEqualValue(sinceDay)))
             .get();
     return {for (final r in rows) r.day: r.durationMs};
+  }
+
+  @override
+  Future<void> rebuildDailyStats() async {
+    await _db.rebuildSessionStatistics();
+    bumpStatsRevision();
   }
 
   /// 本地日期 yyyy-MM-dd（按本地时区，与 daily_stats 语义一致）。

@@ -143,7 +143,9 @@ class _AnnotationShareSheetState extends State<AnnotationShareSheet> {
                       labelStyle: TextStyle(
                         color: _template == i
                             ? theme.colorScheme.primary
-                            : theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                            : theme.colorScheme.onSurface.withValues(
+                                alpha: 0.7,
+                              ),
                         fontSize: 13,
                       ),
                       onSelected: (_) => setState(() => _template = i),
@@ -282,11 +284,7 @@ class _AnnotationShareSheetState extends State<AnnotationShareSheet> {
 
 /// 底部动作位（与阅读分享面板同款）。
 class _Action extends StatelessWidget {
-  const _Action({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
+  const _Action({required this.icon, required this.label, required this.onTap});
 
   final IconData icon;
   final String label;
@@ -326,6 +324,9 @@ Color _accentOf(String? colorToken) => switch (colorToken) {
   'green' => const Color(0xFF8FBF7F),
   'blue' => const Color(0xFF7FA8E8),
   'rose' => const Color(0xFFE88FA8),
+  'orange' => const Color(0xFFC56B19),
+  'purple' => const Color(0xFF8053B5),
+  'teal' => const Color(0xFF168579),
   'yellow' => const Color(0xFFE5B84B),
   _ => const Color(0xFFD6A400),
 };
@@ -496,11 +497,7 @@ class _NotePaperPoster extends StatelessWidget {
               data.quote,
               maxLines: 11,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: ink,
-                fontSize: 19,
-                height: 1.65,
-              ),
+              style: const TextStyle(color: ink, fontSize: 19, height: 1.65),
             ),
           ),
           if (data.note != null && data.note!.trim().isNotEmpty)
@@ -581,9 +578,7 @@ class _MinimalPoster extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Center(
-            child: Container(width: 26, height: 2, color: accent),
-          ),
+          Center(child: Container(width: 26, height: 2, color: accent)),
           Expanded(
             child: Center(
               child: Text(
@@ -591,11 +586,7 @@ class _MinimalPoster extends StatelessWidget {
                 maxLines: 12,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: ink,
-                  fontSize: 19,
-                  height: 1.7,
-                ),
+                style: const TextStyle(color: ink, fontSize: 19, height: 1.7),
               ),
             ),
           ),
@@ -629,10 +620,7 @@ class _MinimalPoster extends StatelessWidget {
           Text(
             '${_authorLabel(data.author)} · ${_dateLabel(data.createdAt)}',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: ink.withValues(alpha: 0.4),
-              fontSize: 10.5,
-            ),
+            style: TextStyle(color: ink.withValues(alpha: 0.4), fontSize: 10.5),
           ),
         ],
       ),

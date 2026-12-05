@@ -89,8 +89,8 @@ class _AnnotationTabState extends State<AnnotationTab> {
       : widget.annotations
             .where(
               (a) => _typeFilter == AnnotationType.underline
-                  ? a.type == AnnotationType.underline
-                  : a.type != AnnotationType.underline,
+                  ? a.type.isLine
+                  : !a.type.isLine,
             )
             .toList();
 
@@ -99,6 +99,9 @@ class _AnnotationTabState extends State<AnnotationTab> {
     AnnotationColor.green => const Color(0xFFA9D98B),
     AnnotationColor.blue => const Color(0xFF9CC3F5),
     AnnotationColor.rose => const Color(0xFFF2A9B8),
+    AnnotationColor.orange => const Color(0xFFF6B77B),
+    AnnotationColor.purple => const Color(0xFFC3A7E8),
+    AnnotationColor.teal => const Color(0xFF81D4CA),
   };
 
   @override
@@ -279,7 +282,7 @@ class _AnnotationTabState extends State<AnnotationTab> {
           author: widget.author,
           createdAt: a.createdAt,
           colorToken: a.color.token,
-          kindLabel: a.type == AnnotationType.underline
+          kindLabel: a.type.isLine
               ? '划线'
               : a.type == AnnotationType.note
               ? '笔记'
@@ -496,12 +499,18 @@ class _AnnotationTabState extends State<AnnotationTab> {
       AnnotationColor.green,
       AnnotationColor.blue,
       AnnotationColor.rose,
+      AnnotationColor.orange,
+      AnnotationColor.purple,
+      AnnotationColor.teal,
     ];
     const names = {
       AnnotationColor.yellow: '黄色',
       AnnotationColor.green: '绿色',
       AnnotationColor.blue: '蓝色',
       AnnotationColor.rose: '玫红',
+      AnnotationColor.orange: '橙色',
+      AnnotationColor.purple: '紫色',
+      AnnotationColor.teal: '青色',
     };
     final groups = <_Group>[];
     for (final c in order) {

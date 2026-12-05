@@ -2,6 +2,7 @@
 library;
 
 import '../../core/result.dart';
+import '../entities/ai_batch_item.dart';
 import '../entities/book.dart';
 
 /// 书籍仓储。
@@ -82,6 +83,12 @@ abstract interface class BookRepository {
   /// 设置收藏状态。
   Future<void> setFavorite(String bookId, bool favorite);
 
+  /// 设置这本书的精排开关（按书记忆、随书籍行同步；与主题无关）。
+  ///
+  /// 开 = 排版保留书内自带的样式（字号 / 行距 / 缩进 / 对齐）并显示插图；
+  /// 关 = 阅读器统一接管。只影响这一本书，其它书与主题都不变。
+  Future<void> setPreciseTypesetting(String bookId, bool enabled);
+
   Future<void> setPinned(String bookId, bool pinned);
 
   /// 编辑书籍元数据（书籍详情页：书名 / 作者）。
@@ -96,4 +103,27 @@ abstract interface class BookRepository {
   /// 对话框里选择「同时删除笔记」）；false 则保留标注数据（可先导出）。
   /// 书籍文件、章节目录、阅读进度、阅读会话始终删除，并写一条同步墓碑。
   Future<void> deleteBook(String bookId, {required bool deleteAnnotations});
+}
+
+/// 支持 AI 方案的条件写入与分类撤销。
+abstract interface class ConditionalCategoryRepository {
+  /// 在事务中核对待修改字段的原值，并应用这本书已获审批的全部变更。
+  Future<bool> applyAiBookEdit(AiBatchItem item);
+
+  /// 书籍已删除或分类已改变时返回 false。
+  Future<bool> setCategoryIfUnchanged(String id, String? expected, String next);
+
+  /// 事务保存分类与撤销信息。
+  Future<bool> applyAiCategory(String id, String? expected, String next);
+
+  /// 读取已保存的撤销记录。
+  Future<Map<String, (String, String?, String)>> loadAiCategoryUndo();
+
+  /// 导入旧版撤销记录，已有新记录优先。
+  Future<void> importAiCategoryUndo(
+    Map<String, (String, String?, String)> records,
+  );
+
+  /// 事务撤销分类并移除记录。
+  Future<bool> undoAiCategory(String id);
 }

@@ -95,6 +95,9 @@ class _FakeBookRepository implements BookRepository {
   Future<void> setFavorite(String bookId, bool favorite) async {}
 
   @override
+  Future<void> setPreciseTypesetting(String bookId, bool enabled) async {}
+
+  @override
   Future<void> setPinned(String bookId, bool pinned) =>
       throw UnimplementedError();
 

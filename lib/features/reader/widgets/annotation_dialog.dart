@@ -16,6 +16,7 @@ class AnnotationEditResult {
   const AnnotationEditResult({
     required this.color,
     required this.note,
+    this.style = AnnotationType.highlight,
     this.delete = false,
     this.copy = false,
   });
@@ -25,6 +26,12 @@ class AnnotationEditResult {
 
   /// 保存后的想法（空串表示清空）。
   final String note;
+
+  /// 标注显示样式。
+  final AnnotationType style;
+
+  /// 是否为普通下划线。
+  bool get underline => style == AnnotationType.underline;
 
   /// true = 删除这条标注。
   final bool delete;
@@ -81,11 +88,13 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
   late final TextEditingController _note;
   final FocusNode _noteFocus = FocusNode();
   late AnnotationColor _color;
+  late AnnotationType _style;
 
   @override
   void initState() {
     super.initState();
     _color = widget.annotation.color;
+    _style = widget.annotation.type.displayStyle;
     _note = TextEditingController(text: widget.annotation.note ?? '');
     if (widget.focusNote) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -102,9 +111,13 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
   }
 
   void _save() {
-    Navigator.of(
-      context,
-    ).pop(AnnotationEditResult(color: _color, note: _note.text.trim()));
+    Navigator.of(context).pop(
+      AnnotationEditResult(
+        color: _color,
+        note: _note.text.trim(),
+        style: _style,
+      ),
+    );
   }
 
   void _delete() {
@@ -112,6 +125,7 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
       AnnotationEditResult(
         color: _color,
         note: _note.text.trim(),
+        style: _style,
         delete: true,
       ),
     );
@@ -123,7 +137,12 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
     // 先关闭弹窗再写剪贴板：平台通道在部分测试/桌面环境可能较慢，
     // 不应让用户等它返回才看到面板收起。
     Navigator.of(context).pop(
-      AnnotationEditResult(color: _color, note: _note.text.trim(), copy: true),
+      AnnotationEditResult(
+        color: _color,
+        note: _note.text.trim(),
+        style: _style,
+        copy: true,
+      ),
     );
     unawaited(Clipboard.setData(ClipboardData(text: quote)));
   }
@@ -186,6 +205,25 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
                 ),
                 const SizedBox(height: 14),
               ],
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final choice in const [
+                    (AnnotationType.highlight, '高亮'),
+                    (AnnotationType.underline, '划线'),
+                    (AnnotationType.dashed, '虚线'),
+                    (AnnotationType.wavy, '波浪线'),
+                    (AnnotationType.marker, '荧光笔'),
+                  ])
+                    ChoiceChip(
+                      label: Text(choice.$2),
+                      selected: _style == choice.$1,
+                      onSelected: (_) => setState(() => _style = choice.$1),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 14),
               Text(
                 '颜色',
                 style: TextStyle(
@@ -195,7 +233,9 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              Row(
+              Wrap(
+                spacing: 4,
+                runSpacing: 8,
                 children: [
                   for (final color in AnnotationColor.values)
                     Padding(
@@ -203,7 +243,7 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
                       child: Semantics(
                         selected: _color == color,
                         button: true,
-                        label: '标注颜色 ${color.name}',
+                        label: '标注颜色 ${kAnnotationColorNames[color]}',
                         child: InkWell(
                           key: ValueKey('annotation-color-${color.name}'),
                           customBorder: const CircleBorder(),

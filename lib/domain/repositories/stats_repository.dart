@@ -39,4 +39,7 @@ abstract interface class StatsRepository {
   ///
   /// key = 本地日期 yyyy-MM-dd（无阅读的天不在结果里），value = 时长 ms。
   Future<Map<String, int>> bookDailyDurations(String bookId, {int days});
+
+  /// 从 `reading_sessions` 明细全量重算 `daily_stats` 缓存（校准统计差异）。
+  Future<void> rebuildDailyStats();
 }

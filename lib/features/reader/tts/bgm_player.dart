@@ -47,11 +47,11 @@ class BgmPlayer {
   Future<void> play(AudioTrack track, {required double volume}) async {
     _volume = volume.clamp(0.0, 1.0);
     final changed = _loadedTrackId != track.id;
-    _loadedTrackId = track.id;
-    _paused = false;
     final source = track.assetSourceKey();
     final override = debugPlayOverride;
     if (override != null) {
+      _loadedTrackId = track.id;
+      _paused = false;
       await override('play', source);
       return;
     }
@@ -59,22 +59,28 @@ class BgmPlayer {
       final player = _player ??= await _create();
       if (changed) {
         await player.stop();
+        final Source audioSource;
         if (source != null) {
-          await player.setSource(AssetSource(source));
+          audioSource = AssetSource(source);
         } else if (track.fileName != null) {
           final dir = await audioLibraryDir();
-          await player.setSource(
-            DeviceFileSource(p.join(dir.path, track.fileName)),
-          );
+          audioSource = DeviceFileSource(p.join(dir.path, track.fileName));
+        } else {
+          return;
         }
-        await player.setVolume(_volume);
-        await player.resume();
+        // 直接走 player.play(source, volume: ...)，避免 Android MediaPlayer
+        // 下 setSource(prepareAsync) 未就绪时调 resume() 导致静音。
+        await player.play(audioSource, volume: _volume);
       } else {
         await player.setVolume(_volume);
         await player.resume();
       }
-    } catch (_) {
-      // 没有音频后端 / 资源缺失：静默降级（TTS 不受影响）
+      _loadedTrackId = track.id;
+      _paused = false;
+    } catch (e) {
+      // 没有音频后端 / 资源缺失：静默降级（TTS 不受影响），且不留假状态
+      if (changed) _loadedTrackId = null;
+      debugPrint('bgm: play failed: $e');
     }
   }
 
