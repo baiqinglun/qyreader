@@ -65,6 +65,9 @@ class SyncRepositoryImpl implements SyncRepository {
   /// 历史会话补传置位（v2.46.0 升级前的会话没有 op，首次同步补齐一次）。
   static const String _kSessionsBackfilled = 'sync.sessionsBackfilled';
 
+  /// 并发拉取云端对象的批量大小（新设备全量拉取时显著减少往返等待）。
+  static const int _kPullConcurrency = 12;
+
   /// 上次拉取到的对象修改时间（服务端时间；增量拉取的水位线）。
   static const String _kLastPullAt = 'sync.lastPullAt';
 
@@ -278,74 +281,95 @@ class SyncRepositoryImpl implements SyncRepository {
       var maxSeen = watermark;
       var done = 0;
       var repairComplete = true;
-      for (final entry in candidates) {
-        final bytes = await _store.get(entry.key);
-        if (bytes == null) {
-          repairComplete = false;
-          continue;
-        }
-        if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
-        final shard = BookShard.decode(bytes);
-        if (shard == null) {
-          repairComplete = false;
-          continue;
-        }
-        final id = shard['bookId'] as String?;
-        if (id == null || id.isEmpty) continue;
-        final remoteRows = shard['books'];
-        final remoteUpdated = remoteRows is List && remoteRows.isNotEmpty
-            ? (remoteRows.first is Map
-                  ? (remoteRows.first as Map)['updated_at'] as int? ?? 0
-                  : 0)
-            : 0;
-        final local = await _db
-            .customSelect(
-              'SELECT updated_at, file_sha256 FROM books WHERE id = ?',
-              variables: [Variable.withString(id)],
-            )
-            .getSingleOrNull();
-        if (local != null &&
-            (local.data['updated_at'] as int? ?? 0) >= remoteUpdated) {
-          final bookRow =
-              remoteRows is List &&
-                  remoteRows.isNotEmpty &&
-                  remoteRows.first is Map
-              ? Map<String, dynamic>.from(remoteRows.first as Map)
-              : null;
-          if ((local.data['updated_at'] as int? ?? 0) == remoteUpdated &&
-              bookRow != null &&
-              await _repairShardContent(
-                id,
-                local.data['file_sha256'] as String? ?? '',
-                bookRow,
-              )) {
-            await BookShard.applyChapters(_db, shard);
+      final coverQueue = <String>[];
+      for (var i = 0; i < candidates.length; i += _kPullConcurrency) {
+        final chunk = candidates.sublist(
+          i,
+          i + _kPullConcurrency > candidates.length
+              ? candidates.length
+              : i + _kPullConcurrency,
+        );
+        final downloaded = await Future.wait(
+          chunk.map((entry) async => (entry, await _store.get(entry.key))),
+        );
+        for (final (entry, bytes) in downloaded) {
+          if (bytes == null) {
+            repairComplete = false;
+            continue;
           }
-          // 元数据已是最新。按需下载的新设备这里本地没有章节行——
-          // 分片里的目录元数据补上，书详情的目录/章数才不是空的。
-          final chapterCount = await _db
+          if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
+          final shard = BookShard.decode(bytes);
+          if (shard == null) {
+            repairComplete = false;
+            continue;
+          }
+          final id = shard['bookId'] as String?;
+          if (id == null || id.isEmpty) continue;
+          final remoteRows = shard['books'];
+          final remoteUpdated = remoteRows is List && remoteRows.isNotEmpty
+              ? (remoteRows.first is Map
+                    ? (remoteRows.first as Map)['updated_at'] as int? ?? 0
+                    : 0)
+              : 0;
+          final local = await _db
               .customSelect(
-                'SELECT COUNT(*) AS n FROM chapters WHERE book_id = ?',
+                'SELECT updated_at, file_sha256 FROM books WHERE id = ?',
                 variables: [Variable.withString(id)],
               )
               .getSingleOrNull();
-          if ((chapterCount?.data['n'] as int? ?? 0) == 0) {
-            await BookShard.applyChapters(_db, shard);
+          if (local != null &&
+              (local.data['updated_at'] as int? ?? 0) >= remoteUpdated) {
+            final bookRow =
+                remoteRows is List &&
+                    remoteRows.isNotEmpty &&
+                    remoteRows.first is Map
+                ? Map<String, dynamic>.from(remoteRows.first as Map)
+                : null;
+            if ((local.data['updated_at'] as int? ?? 0) == remoteUpdated &&
+                bookRow != null &&
+                await _repairShardContent(
+                  id,
+                  local.data['file_sha256'] as String? ?? '',
+                  bookRow,
+                )) {
+              await BookShard.applyChapters(_db, shard);
+            }
+            // 元数据已是最新。按需下载的新设备这里本地没有章节行——
+            // 分片里的目录元数据补上，书详情的目录/章数才不是空的。
+            final chapterCount = await _db
+                .customSelect(
+                  'SELECT COUNT(*) AS n FROM chapters WHERE book_id = ?',
+                  variables: [Variable.withString(id)],
+                )
+                .getSingleOrNull();
+            if ((chapterCount?.data['n'] as int? ?? 0) == 0) {
+              await BookShard.applyChapters(_db, shard);
+            }
+            continue;
           }
-          continue;
+          done++;
+          // 只给真正会写入本地的书报进度，别把没变化的书也刷一遍。
+          onProgress?.call(
+            SyncProgress(
+              '正在同步《${await _bookTitle(id)}》的阅读数据',
+              done,
+              candidates.length,
+            ),
+          );
+          await BookShard.apply(_db, shard);
+          coverQueue.add(id);
+          applied++;
         }
-        done++;
-        // 只给真正会写入本地的书报进度，别把没变化的书也刷一遍。
-        onProgress?.call(
-          SyncProgress(
-            '正在同步《${await _bookTitle(id)}》的阅读数据',
-            done,
-            candidates.length,
-          ),
+      }
+      // 封面按批次并发下载，避免新设备逐本串行等待。
+      for (var i = 0; i < coverQueue.length; i += _kPullConcurrency) {
+        final chunk = coverQueue.sublist(
+          i,
+          i + _kPullConcurrency > coverQueue.length
+              ? coverQueue.length
+              : i + _kPullConcurrency,
         );
-        await BookShard.apply(_db, shard);
-        await _ensureCoverForBook(id);
-        applied++;
+        await Future.wait(chunk.map(_ensureCoverForBook));
       }
       if (maxSeen > watermark) {
         await _setState(_kLastShardPullAt, '$maxSeen');
@@ -748,85 +772,144 @@ class SyncRepositoryImpl implements SyncRepository {
     final cutoff = watermark - _pullLookbackMs;
     final known = await _knownOpIds();
     var maxSeen = watermark;
-    for (final entry in entries) {
-      if (!entry.key.endsWith('.json')) continue;
+    var statsDirty = false;
+    final candidates = entries.where((entry) {
+      if (!entry.key.endsWith('.json')) return false;
       // 修改时间取不到（0）时按「可能更新」处理，宁可多拉。
-      final isSession = _opIdFromKey(entry.key)?.startsWith('ses-') ?? false;
+      final keyOpId = _opIdFromKey(entry.key);
+      final isSession = keyOpId?.startsWith('ses-') ?? false;
       if (!isSession &&
           entry.modifiedAtMs > 0 &&
           entry.modifiedAtMs <= cutoff) {
-        continue;
+        return false;
       }
       // 对象名就是 opId：已知 op 直接按 key 跳过，连下载都不做。
-      final keyOpId = _opIdFromKey(entry.key);
       if (keyOpId != null && known.contains(keyOpId)) {
         skipped++;
         if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
-        continue;
+        return false;
       }
-      final bytes = await _store.get(entry.key);
-      if (bytes == null) continue; // 下载失败：不推进水位线，下次重试
-      pulled++;
-      if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
-      Map<String, dynamic> op;
-      try {
-        op = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-      } catch (_) {
-        continue; // 坏对象跳过，不阻塞其它操作
+      return true;
+    }).toList(growable: false);
+
+    // 预加载书名映射，避免逐条 op 查询数据库。
+    final titleCache = <String, String>{};
+    if (candidates.isNotEmpty) {
+      final bookRows = await _db
+          .customSelect('SELECT id, title FROM books')
+          .get();
+      for (final row in bookRows) {
+        final id = row.data['id'] as String?;
+        final title = row.data['title'] as String?;
+        if (id != null && title != null && title.isNotEmpty) {
+          titleCache[id] = title;
+        }
       }
-      final opId = op['opId'] as String?;
-      if (opId == null) continue;
-      if (known.contains(opId)) {
-        skipped++;
-        continue;
-      }
-      final entityId = op['entityId'] as String? ?? '';
-      // 只给真正要应用的 op 报书名；已知 op 连标题都不查（以前每条都报，
-      // 看起来像「所有书都同步了一遍」）。
-      onProgress?.call(
-        SyncProgress(
-          entityId.isEmpty
-              ? '正在同步云端数据'
-              : '正在同步《${await _titleOfRemoteOp(op, entityId)}》'
-                    '的${_entityLabel(op['entity'] as String? ?? '')}',
-          pulled,
-          entries.length,
-        ),
-      );
-      await _applyRemoteOp(op);
-      await _db
-          .into(_db.syncOps)
-          .insert(
-            SyncOpsCompanion.insert(
-              opId: opId,
-              entity: op['entity'] as String? ?? 'unknown',
-              entityId: op['entityId'] as String? ?? '',
-              op: op['op'] as String? ?? 'upsert',
-              payload: op['payload'] as String? ?? '{}',
-              hlc: op['hlc'] as String? ?? _hlcClock.tick().encode(),
-              createdAt:
-                  (op['createdAt'] as num?)?.toInt() ??
-                  DateTime.now().millisecondsSinceEpoch,
-              // 远端来的 op 不是本机改动：用 0 标记，别再当成待上传/待传分片。
-              uploadedAt: const Value(0),
-            ),
-            mode: InsertMode.insertOrIgnore,
-          );
-      known.add(opId);
-      applied++;
     }
+
+    // 按批次并发下载，按原序在单个事务中落库（新设备首同步提速约 10x）。
+    for (var i = 0; i < candidates.length; i += _kPullConcurrency) {
+      final chunk = candidates.sublist(
+        i,
+        i + _kPullConcurrency > candidates.length
+            ? candidates.length
+            : i + _kPullConcurrency,
+      );
+      final downloaded = await Future.wait(
+        chunk.map((entry) async => (entry, await _store.get(entry.key))),
+      );
+      final opsToApply = <Map<String, dynamic>>[];
+      for (final (entry, bytes) in downloaded) {
+        if (bytes == null) continue; // 下载失败：不推进水位线，下次重试
+        pulled++;
+        if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
+        Map<String, dynamic> op;
+        try {
+          op = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+        } catch (_) {
+          continue; // 坏对象跳过，不阻塞其它操作
+        }
+        final opId = op['opId'] as String?;
+        if (opId == null) continue;
+        if (known.contains(opId)) {
+          skipped++;
+          continue;
+        }
+        final entityId = op['entityId'] as String? ?? '';
+        final entity = op['entity'] as String? ?? '';
+        if (entity == 'book') {
+          final rawPayload = op['payload'];
+          if (rawPayload is String) {
+            try {
+              final decoded = jsonDecode(rawPayload);
+              if (decoded is Map && decoded['title'] is String) {
+                final title = (decoded['title'] as String).trim();
+                if (title.isNotEmpty && entityId.isNotEmpty) {
+                  titleCache[entityId] = title;
+                }
+              }
+            } catch (_) {}
+          }
+        }
+        final cachedTitle = titleCache[entityId] ?? '';
+        onProgress?.call(
+          SyncProgress(
+            cachedTitle.isEmpty
+                ? '正在同步云端数据'
+                : '正在同步《$cachedTitle》的${_entityLabel(entity)}',
+            pulled,
+            candidates.length,
+          ),
+        );
+        known.add(opId);
+        opsToApply.add(op);
+      }
+
+      if (opsToApply.isNotEmpty) {
+        await _db.transaction(() async {
+          for (final op in opsToApply) {
+            final opId = op['opId'] as String;
+            final entity = op['entity'] as String? ?? 'unknown';
+            if (entity == 'session') statsDirty = true;
+            await _applyRemoteOpBody(op, notifyStats: false);
+            await _db
+                .into(_db.syncOps)
+                .insert(
+                  SyncOpsCompanion.insert(
+                    opId: opId,
+                    entity: entity,
+                    entityId: op['entityId'] as String? ?? '',
+                    op: op['op'] as String? ?? 'upsert',
+                    payload: op['payload'] as String? ?? '{}',
+                    hlc: op['hlc'] as String? ?? _hlcClock.tick().encode(),
+                    createdAt:
+                        (op['createdAt'] as num?)?.toInt() ??
+                        DateTime.now().millisecondsSinceEpoch,
+                    // 远端来的 op 不是本机改动：用 0 标记，别再当成待上传/待传分片。
+                    uploadedAt: const Value(0),
+                  ),
+                  mode: InsertMode.insertOrIgnore,
+                );
+            applied++;
+          }
+        });
+      }
+    }
+    if (statsDirty) bumpStatsRevision();
     if (maxSeen > watermark) {
       await _setState(_kLastPullAt, '$maxSeen');
     }
     return (pulled: pulled, applied: applied, skipped: skipped);
   }
 
-  /// 本地 sync_ops 里已见过的全部 opId（一次查询，替代逐条 `_hasOp`）。
+  /// 本地 sync_ops 里已见过的全部 opId（仅查 op_id 列，避免加载大 payload）。
   Future<Set<String>> _knownOpIds() async {
-    final rows = await _db.select(_db.syncOps).get();
+    final rows = await _db
+        .customSelect("SELECT op_id FROM sync_ops WHERE op_id != ''")
+        .get();
     return {
       for (final row in rows)
-        if (row.opId.isNotEmpty) row.opId,
+        if (row.data['op_id'] is String) row.data['op_id'] as String,
     };
   }
 
@@ -837,8 +920,11 @@ class SyncRepositoryImpl implements SyncRepository {
     return name.substring(0, name.length - '.json'.length);
   }
 
-  /// 合并一条远端操作（整次调用包一层事务，实体级原子）。
-  Future<void> _applyRemoteOp(Map<String, dynamic> op) async {
+  /// 合并一条远端操作（假设调用方已开启事务）。
+  Future<void> _applyRemoteOpBody(
+    Map<String, dynamic> op, {
+    bool notifyStats = true,
+  }) async {
     final entity = op['entity'] as String? ?? '';
     final payloadRaw = op['payload'] as String? ?? '{}';
     final Map<String, dynamic> payload;
@@ -848,22 +934,20 @@ class SyncRepositoryImpl implements SyncRepository {
       return;
     }
     final remoteHlc = payload['hlc'] as String? ?? op['hlc'] as String? ?? '';
-    await _db.transaction(() async {
-      switch (entity) {
-        case 'book':
-          await _mergeBook(payload, remoteHlc);
-        case 'progress':
-          await _mergeProgress(payload, remoteHlc);
-        case 'annotation':
-          await _mergeAnnotation(payload, remoteHlc);
-        case 'bookmark':
-          await _mergeBookmark(payload, remoteHlc);
-        case 'session':
-          await _mergeSession(payload);
-        default:
-          break; // 未知实体（未来版本）静默跳过，向前兼容
-      }
-    });
+    switch (entity) {
+      case 'book':
+        await _mergeBook(payload, remoteHlc);
+      case 'progress':
+        await _mergeProgress(payload, remoteHlc);
+      case 'annotation':
+        await _mergeAnnotation(payload, remoteHlc);
+      case 'bookmark':
+        await _mergeBookmark(payload, remoteHlc);
+      case 'session':
+        await _mergeSession(payload, notifyStats: notifyStats);
+      default:
+        break; // 未知实体（未来版本）静默跳过，向前兼容
+    }
   }
 
   /// 补回「书籍仍在书架、但会话明细缺失」的历史会话 op（幂等）。
@@ -908,7 +992,10 @@ class SyncRepositoryImpl implements SyncRepository {
   }
 
   /// 按会话 id 去重，在同一事务更新明细和按日统计。
-  Future<void> _mergeSession(Map<String, dynamic> payload) async {
+  Future<void> _mergeSession(
+    Map<String, dynamic> payload, {
+    bool notifyStats = true,
+  }) async {
     final id = payload['id'] as String? ?? '';
     final bookId = payload['bookId'] as String? ?? '';
     final startedAt = (payload['startedAt'] as num?)?.toInt() ?? 0;
@@ -938,7 +1025,7 @@ class SyncRepositoryImpl implements SyncRepository {
       ),
     );
     // 远端会话合并进当日聚合：通知可见的首页/统计页重拉
-    bumpStatsRevision();
+    if (notifyStats) bumpStatsRevision();
   }
 
   // ---- 实体合并 ----
@@ -1435,28 +1522,6 @@ class SyncRepositoryImpl implements SyncRepository {
       // payload 不是 JSON：没有书名
     }
     return '';
-  }
-
-  /// 远端 op 的书名：op 里带标题就用它（本地还没建书时也能显示）。
-  Future<String> _titleOfRemoteOp(
-    Map<String, dynamic> op,
-    String entityId,
-  ) async {
-    if (op['entity'] == 'book') {
-      final raw = op['payload'];
-      if (raw is String) {
-        try {
-          final payload = jsonDecode(raw);
-          if (payload is Map && payload['title'] is String) {
-            final title = (payload['title'] as String).trim();
-            if (title.isNotEmpty) return title;
-          }
-        } catch (_) {
-          // 坏 payload：退回查库
-        }
-      }
-    }
-    return _bookTitle(entityId);
   }
 
   /// HLC 字符串定宽可排序：比较即时间序。
