@@ -204,6 +204,71 @@ void main() {
       ),
       isFalse,
     );
+
+    // 切换回默认样式后也应立即生效（无需退出重进）
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [chapter],
+          settings: const ReadingSettings(bodyFontStyle: BodyFontStyle.none),
+          theme: ReadingTheme.paper,
+          padding: const EdgeInsets.all(16),
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final updatedSpans = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((w) => w.text)
+        .whereType<TextSpan>()
+        .expand((s) => s.children ?? const <InlineSpan>[])
+        .whereType<TextSpan>()
+        .toList();
+    expect(
+      updatedSpans.any(
+        (s) => s.style?.decorationStyle == TextDecorationStyle.dashed,
+      ),
+      isFalse,
+    );
+
+    // 再次从默认切换到虚线样式时应立即显示
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [chapter],
+          settings: const ReadingSettings(
+            bodyFontStyle: BodyFontStyle.dashedUnderline,
+          ),
+          theme: ReadingTheme.paper,
+          padding: const EdgeInsets.all(16),
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final restoredSpans = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((w) => w.text)
+        .whereType<TextSpan>()
+        .expand((s) => s.children ?? const <InlineSpan>[])
+        .whereType<TextSpan>()
+        .toList();
+    expect(
+      restoredSpans.any(
+        (s) =>
+            (s.text ?? '').contains('正文内容') &&
+            s.style?.decoration == TextDecoration.underline &&
+            s.style?.decorationStyle == TextDecorationStyle.dashed,
+      ),
+      isTrue,
+    );
   });
 
   testWidgets('恢复章节内偏移时显示对应页面', (tester) async {

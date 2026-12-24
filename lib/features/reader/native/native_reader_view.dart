@@ -2956,7 +2956,8 @@ class NativeReaderViewState extends State<NativeReaderView>
     final dashedLines = <(int, int, Color)>[];
     final wavyLines = <(int, int, Color)>[];
     final bodyStyleLines = <(int, int, Color)>[];
-    final bodyStyleKind = layout.spec.bodyFontStyle;
+    // 直接读当前 settings（不依赖分页缓存里的 spec），切换字体样式时无需重排即可即时刷新。
+    final bodyStyleKind = widget.settings.bodyFontStyle;
     final bodyDecorationStyle = switch (bodyStyleKind) {
       BodyFontStyle.dashedUnderline => TextDecorationStyle.dashed,
       BodyFontStyle.solidUnderline => TextDecorationStyle.solid,

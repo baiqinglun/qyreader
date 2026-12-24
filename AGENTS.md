@@ -24,7 +24,7 @@
 
 ## 2. 当前状态
 
-- 2026-12-24（v3.17.1+272）：版本号修正为 `3.17.1+272`，重新构建 Release APK 归档至 `qyreader/`；脚本已拆分为 `运行Windows程序.cmd` 与 `运行虚拟机.cmd` 并同步至 `D:\Github\QYReader`。
+- 2026-12-24（v3.17.1+272）：修复切换正文字体下划线样式后需退出重进才生效的问题（`_runSpans` 改为直接读取 `widget.settings.bodyFontStyle`，无需重排即可即时刷新），补全切换回归测试并合并至 `main`。
 
 - 2026-12-24：在根目录新增三个双击可用的 `.cmd` 脚本（`运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`），均支持自动检测中文路径并通过临时虚拟盘符运行，输出归档到 `qyreader/`；未改业务代码、未递增版本。
 
@@ -2008,3 +2008,5 @@ qyreader/        APK 归档目录
 - 2026-12-24：根目录新增 `运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`（UTF-8 无 BOM + CRLF，自动处理中文路径虚拟盘符）；仅脚本与文档更新，未改业务代码。
 
 - 2026-12-24（v3.17.1+272）：按用户要求将版本修正为 `3.17.1+272`，`运行程序.cmd` 拆分为 `运行Windows程序.cmd` 与 `运行虚拟机.cmd` 并补全 `call flutter`，Release APK 已归档至 `qyreader/QYReader-v3.17.1-20261224-font-style-categories.apk`（35.95 MB）。
+
+- 2026-12-24（v3.17.1+272）：修复字体下划线样式切换不即时刷新问题（`_runSpans` 直接读 `widget.settings.bodyFontStyle`）；analyze 0 issues、37 项阅读面测试通过，已同步合并至 `D:\Github\QYReader`。
