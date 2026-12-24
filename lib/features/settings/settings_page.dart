@@ -12,8 +12,10 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/router.dart'
     show
@@ -294,6 +296,12 @@ class SettingsPage extends ConsumerWidget {
                   onTap: () => unawaited(checkForAppUpdate(context)),
                 ),
                 ListTile(
+                  leading: const Icon(Icons.forum_outlined),
+                  title: const Text('交流'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => _showCommunityDialog(context),
+                ),
+                ListTile(
                   leading: const Icon(Icons.info_outline),
                   title: const Text('关于 QYReader'),
                   trailing: const Icon(Icons.chevron_right),
@@ -312,6 +320,81 @@ class SettingsPage extends ConsumerWidget {
       ),
     );
   }
+}
+
+const String _kGithubRepoUrl = 'https://github.com/baiqinglun/qyreader';
+const String _kXiaohongshuId = '1808494375';
+
+void _showCommunityDialog(BuildContext context) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void copy(String label, String value) {
+    unawaited(Clipboard.setData(ClipboardData(text: value)));
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text('已复制$label：$value')));
+  }
+
+  Future<void> openGithub() async {
+    final uri = Uri.parse(_kGithubRepoUrl);
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched) {
+      copy('GitHub 地址', _kGithubRepoUrl);
+    }
+  }
+
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('交流'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.code_outlined),
+            title: const Text('GitHub 项目主页'),
+            subtitle: const Text(_kGithubRepoUrl),
+            trailing: IconButton(
+              tooltip: '复制链接',
+              icon: const Icon(Icons.copy_outlined, size: 18),
+              onPressed: () => copy('GitHub 地址', _kGithubRepoUrl),
+            ),
+            onTap: () => unawaited(openGithub()),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.person_outline),
+            title: const Text('小红书账号'),
+            subtitle: const Text(_kXiaohongshuId),
+            trailing: IconButton(
+              tooltip: '复制账号',
+              icon: const Icon(Icons.copy_outlined, size: 18),
+              onPressed: () => copy('小红书账号', _kXiaohongshuId),
+            ),
+            onTap: () => copy('小红书账号', _kXiaohongshuId),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.groups_outlined),
+            title: const Text('小红书交流群'),
+            subtitle: const Text('在小红书搜索账号 $_kXiaohongshuId 进入主页加群'),
+            trailing: IconButton(
+              tooltip: '复制账号',
+              icon: const Icon(Icons.copy_outlined, size: 18),
+              onPressed: () => copy('小红书账号', _kXiaohongshuId),
+            ),
+            onTap: () => copy('小红书账号', _kXiaohongshuId),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
+    ),
+  );
 }
 
 Future<void> _showAbout(BuildContext context) async {

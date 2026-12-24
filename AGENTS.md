@@ -24,7 +24,7 @@
 
 ## 2. 当前状态
 
-- 2026-12-24（v3.17.1+272）：定位并修复电脑与手机同步后阅读时间不一致（Windows 本机库《卑鄙的圣人》`b29d1318` 曾触发删除墓碑清掉会话后书籍恢复，导致 9 条手机端 `ses-*` op 合计 **111.1 分钟 / 1.85 小时** 留在 `sync_ops` 但缺失于 `reading_sessions`，`_pull()` 因 `known` 去重永久跳过）；在 `SyncRepositoryImpl._syncNowInner` 新增 `_repairMissingBookSessions()` 自动补回仍在书架书籍的缺失会话并重算日汇总，已合并至 `main`。
+- 2026-12-24（v3.17.1+272）：设置页「关于」分组新增「交流」入口（GitHub 项目主页点击外链/复制、小红书账号 `1808494375` 点击复制、小红书交流群加群引导与复制），已合并至 `main`。
 
 - 2026-12-24：在根目录新增三个双击可用的 `.cmd` 脚本（`运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`），均支持自动检测中文路径并通过临时虚拟盘符运行，输出归档到 `qyreader/`；未改业务代码、未递增版本。
 
@@ -2012,3 +2012,5 @@ qyreader/        APK 归档目录
 - 2026-12-24（v3.17.1+272）：修复字体下划线样式切换不即时刷新问题（`_runSpans` 直接读 `widget.settings.bodyFontStyle`）；analyze 0 issues、37 项阅读面测试通过，已同步合并至 `D:\Github\QYReader`。
 
 - 2026-12-24（v3.17.1+272）：定位电脑与手机阅读时长相差 1.85 小时的根因（《卑鄙的圣人》`b29d1318` 9 条手机会话 op 在 `sync_ops` 但缺失于 `reading_sessions`），在 `SyncRepositoryImpl` 新增 `_repairMissingBookSessions()` 同步自愈并合并至 `D:\Github\QYReader`；analyze 0 issues、20 项同步测试通过。
+
+- 2026-12-24（v3.17.1+272）：设置页「关于」新增「交流」弹窗（GitHub 项目主页、小红书账号 `1808494375`、小红书交流群）；analyze 0 issues，已同步合并至 `D:\Github\QYReader`。
