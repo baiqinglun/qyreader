@@ -427,6 +427,9 @@ class SyncRepositoryImpl implements SyncRepository {
       // 云端 -> 本地：先拉操作日志，再按书同步分片
       final pull = await _pull(onProgress: onProgress);
       final pulledShards = await _pullShards(onProgress: onProgress);
+      // 书籍若曾被删后恢复（或分片带回），sync_ops 里已存在但 reading_sessions
+      // 缺失的会话不会被 _pull() 重放：这里按「仍在书架上的书」自动补回并更新日汇总。
+      await _repairMissingBookSessions();
       // 分片/远端带来的 file_path 是别的设备的路径：归一化成本机计划路径
       // （书籍按需下载，首次打开时才拉书源文件）。
       await _normalizeCloudBookPaths();
@@ -861,6 +864,47 @@ class SyncRepositoryImpl implements SyncRepository {
           break; // 未知实体（未来版本）静默跳过，向前兼容
       }
     });
+  }
+
+  /// 补回「书籍仍在书架、但会话明细缺失」的历史会话 op（幂等）。
+  ///
+  /// 常见场景：某本书曾收到删除墓碑触发 `deleteBookSessions`，后来书籍恢复/
+  /// 重新同步回来，但 `sync_ops` 里仍留有 `ses-<id>` 记录导致 `_pull()` 永久跳过。
+  /// 只修复当前 `books` 表中未删除书籍的会话，不会把已删除书籍的会话复活。
+  Future<void> _repairMissingBookSessions() async {
+    final liveBooks = await (_db.select(
+      _db.books,
+    )..where((b) => b.deletedAt.isNull())).get();
+    if (liveBooks.isEmpty) return;
+    final liveBookIds = {for (final b in liveBooks) b.id};
+
+    final existingSessions = await _db.select(_db.readingSessions).get();
+    final existingIds = {for (final s in existingSessions) s.id};
+
+    final sessionOps = await (_db.select(
+      _db.syncOps,
+    )..where((o) => o.entity.equals('session'))).get();
+
+    var repaired = 0;
+    for (final op in sessionOps) {
+      if (!liveBookIds.contains(op.entityId)) continue;
+      final idFromOp = op.opId.startsWith('ses-')
+          ? op.opId.substring('ses-'.length)
+          : '';
+      if (idFromOp.isNotEmpty && existingIds.contains(idFromOp)) continue;
+      Map<String, dynamic> payload;
+      try {
+        payload = jsonDecode(op.payload) as Map<String, dynamic>;
+      } catch (_) {
+        continue;
+      }
+      final sid = payload['id'] as String? ?? '';
+      if (sid.isEmpty || existingIds.contains(sid)) continue;
+      await _db.transaction(() => _mergeSession(payload));
+      existingIds.add(sid);
+      repaired++;
+    }
+    if (repaired > 0) bumpStatsRevision();
   }
 
   /// 按会话 id 去重，在同一事务更新明细和按日统计。
