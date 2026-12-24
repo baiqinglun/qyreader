@@ -68,6 +68,9 @@ class SyncRepositoryImpl implements SyncRepository {
   /// 并发拉取云端对象的批量大小（新设备全量拉取时显著减少往返等待）。
   static const int _kPullConcurrency = 12;
 
+  /// 并发推送本地 op 的批量大小。
+  static const int _kPushConcurrency = 8;
+
   /// 上次拉取到的对象修改时间（服务端时间；增量拉取的水位线）。
   static const String _kLastPullAt = 'sync.lastPullAt';
 
@@ -79,6 +82,7 @@ class SyncRepositoryImpl implements SyncRepository {
   static const int _pullLookbackMs = 10 * 60 * 1000;
 
   String get _opsPrefix => 'spaces/$_spaceId/ops/';
+  String get _opsSnapshotKey => 'spaces/$_spaceId/ops-snapshot.json.gz';
   String get _booksPrefix => 'spaces/$_spaceId/books/';
   String get _coversPrefix => 'spaces/$_spaceId/covers/';
 
@@ -176,6 +180,7 @@ class SyncRepositoryImpl implements SyncRepository {
   /// 缓存）就跳过。书源按 sha256 内容寻址去重，封面按书 id 存放（导入即定，
   /// 不会变）。一次同步最多列举两个前缀，不做逐本 HEAD。
   Future<({int files, int bytes, String? error})> _backupLocalBlobs({
+    Set<String>? existingCovers,
     void Function(SyncProgress progress)? onProgress,
   }) async {
     var files = 0;
@@ -183,7 +188,8 @@ class SyncRepositoryImpl implements SyncRepository {
     String? error;
     try {
       final existingBooks = (await _store.list(_booksPrefix)).toSet();
-      final existingCovers = (await _store.list(_coversPrefix)).toSet();
+      final covers =
+          existingCovers ?? (await _store.list(_coversPrefix)).toSet();
       final rows = await _db
           .customSelect(
             'SELECT id, file_path, file_sha256, cover_path FROM books '
@@ -223,7 +229,7 @@ class SyncRepositoryImpl implements SyncRepository {
         }
         // 封面（每本固定 `<id>.jpg`）
         final coverKey = _coverBlobKey(id);
-        if (!existingCovers.contains(coverKey)) {
+        if (!covers.contains(coverKey)) {
           onProgress?.call(
             SyncProgress('正在上传《${await _bookTitle(id)}》的封面', done, rows.length),
           );
@@ -233,6 +239,7 @@ class SyncRepositoryImpl implements SyncRepository {
             );
             if (data != null) {
               await _store.put(coverKey, data);
+              covers.add(coverKey);
               files++;
               bytes += data.length;
             }
@@ -448,17 +455,38 @@ class SyncRepositoryImpl implements SyncRepository {
       // 升级前的历史会话没有 op：首次同步补齐一次（幂等，见 _backfillSessionOps）
       await _backfillSessionOps();
       final push = await _push(onProgress: onProgress);
-      // 云端 -> 本地：先拉操作日志，再按书同步分片
-      final pull = await _pull(onProgress: onProgress);
-      final pulledShards = await _pullShards(onProgress: onProgress);
+      // 新设备首次同步（无拉取水位线）：先拉分片 + 单个压缩快照（ops-snapshot.json.gz），
+      // 跳过上千个历史 ops/*.json 小文件，再增量拉取快照之后的新 op。
+      final isFirstPull = (int.tryParse(await _stateOf(_kLastPullAt) ?? '') ?? 0) == 0;
+      int pulledShards;
+      ({int pulled, int applied, int skipped}) pull;
+      var snapshotSessions = 0;
+      if (isFirstPull) {
+        pulledShards = await _pullShards(onProgress: onProgress);
+        snapshotSessions = await _pullOpsSnapshot(onProgress: onProgress);
+        pull = await _pull(onProgress: onProgress);
+      } else {
+        pull = await _pull(onProgress: onProgress);
+        pulledShards = await _pullShards(onProgress: onProgress);
+      }
       // 书籍若曾被删后恢复（或分片带回），sync_ops 里已存在但 reading_sessions
       // 缺失的会话不会被 _pull() 重放：这里按「仍在书架上的书」自动补回并更新日汇总。
       await _repairMissingBookSessions();
       // 分片/远端带来的 file_path 是别的设备的路径：归一化成本机计划路径
       // （书籍按需下载，首次打开时才拉书源文件）。
       await _normalizeCloudBookPaths();
-      // 云端有封面、本地文件缺失（旧版本拉取 / 清过缓存）：补回本地
-      await _restoreLocalCovers(onProgress: onProgress);
+      // 封面列表查询一次，供「补拉缺失封面」与「补传本地封面」共用，避免重复列举与无效 404。
+      Set<String>? cloudCovers;
+      try {
+        cloudCovers = (await _store.list(_coversPrefix)).toSet();
+      } catch (_) {
+        cloudCovers = null;
+      }
+      // 云端有封面、本地文件缺失（旧版本拉取 / 清过缓存）：仅拉云端存在的封面并 12 路并发。
+      await _restoreLocalCovers(
+        existingCovers: cloudCovers,
+        onProgress: onProgress,
+      );
       onProgress?.call(SyncProgress('正在核对云端数据', total, total));
       // 本地 -> 云端：只传本次 push 的书，**只认本机发出的 op**。
       // 不能按 uploaded_at 时间窗取：拉回来的远端 op 也会被标记 uploaded_at，
@@ -466,30 +494,48 @@ class SyncRepositoryImpl implements SyncRepository {
       final backup = await _uploadShards(push.books, onProgress: onProgress);
       // 本地有、云端没有的书源与封面：补齐上传（含之前同步失败/换桶的情况）
       onProgress?.call(SyncProgress('正在补齐本地文件', total, total));
-      final files = await _backupLocalBlobs(onProgress: onProgress);
-      // 自定义字体也走同步：文件按 sha256 上传，清单拉回来补进本机字体库
-      onProgress?.call(SyncProgress('正在同步字体', total, total));
-      final fonts = await _syncFonts(onProgress: onProgress);
-      onProgress?.call(SyncProgress('正在同步背景', total, total));
-      final backgrounds = await _syncBackgrounds(onProgress: onProgress);
-      onProgress?.call(SyncProgress('正在同步音频', total, total));
-      final audios = await _syncAudios(onProgress: onProgress);
-      // 主题清单最后同步：背景图先到位，主题里的文件名才能还原成本机路径。
-      onProgress?.call(SyncProgress('正在同步主题', total, total));
-      final themes = await _syncThemes();
-      onProgress?.call(SyncProgress('正在同步阅读目标', total, total));
-      await GoalSync(
-        store: _store,
-        spaceId: _spaceId,
-        deviceId: _deviceId,
-        prefs: await SharedPreferences.getInstance(),
-      ).run();
+      final files = await _backupLocalBlobs(
+        existingCovers: cloudCovers,
+        onProgress: onProgress,
+      );
+      // 维护历史 op/会话聚合快照：有新改动或云端尚无快照时更新（压缩后通常几十 KB）。
+      await _maybeUploadOpsSnapshot(
+        dirty: push.pushed > 0 || pull.applied > 0 || pulledShards > 0,
+      );
+      // 资源与阅读目标互不依赖（仅主题依赖背景）：并行同步，缩短等待时间。
+      onProgress?.call(SyncProgress('正在同步资源与设置', total, total));
+      final prefs = await SharedPreferences.getInstance();
+      late FontSyncResult fonts;
+      late BackgroundSyncResult backgrounds;
+      late AudioSyncResult audios;
+      late ThemeSyncResult themes;
+      await Future.wait<void>([
+        () async {
+          fonts = await _syncFonts(onProgress: onProgress);
+        }(),
+        () async {
+          backgrounds = await _syncBackgrounds(onProgress: onProgress);
+          // 主题清单在背景之后同步：背景图先到位，主题里的文件名才能还原成本机路径。
+          themes = await _syncThemes();
+        }(),
+        () async {
+          audios = await _syncAudios(onProgress: onProgress);
+        }(),
+        () async {
+          await GoalSync(
+            store: _store,
+            spaceId: _spaceId,
+            deviceId: _deviceId,
+            prefs: prefs,
+          ).run();
+        }(),
+      ]);
       await _setState(_kLastSyncAt, '${DateTime.now().millisecondsSinceEpoch}');
       await _setState(_kLastError, '');
       return SyncResult(
         pushed: push.pushed,
-        pulled: pull.pulled,
-        applied: pull.applied + pulledShards,
+        pulled: pull.pulled + (snapshotSessions > 0 ? 1 : 0),
+        applied: pull.applied + pulledShards + snapshotSessions,
         skipped: pull.skipped,
         dbBytes: backup.bytes,
         dbError: backup.error,
@@ -561,50 +607,86 @@ class SyncRepositoryImpl implements SyncRepository {
     void Function(SyncProgress progress)? onProgress,
   }) async {
     final ops = await _pendingOps();
+    if (ops.isEmpty) return (pushed: 0, books: <String>{});
     final touched = <String>{};
     var pushed = 0;
-    for (final op in ops) {
-      final title = await _bookTitleOfOp(op);
-      final what = _entityLabel(op.entity);
-      onProgress?.call(
-        SyncProgress(
-          title.isEmpty ? '正在上传本机改动' : '正在上传《$title》的$what',
-          pushed,
-          ops.length,
-        ),
-      );
-      // 书籍操作先把书源文件传到桶（内容寻址；已存在则跳过）
-      if (op.entity == 'book') {
-        await _uploadBookBlob(op.entityId);
+
+    // 预加载书名，避免逐条 op 查询数据库。
+    final titleCache = <String, String>{};
+    final bookRows = await _db
+        .customSelect('SELECT id, title FROM books')
+        .get();
+    for (final row in bookRows) {
+      final id = row.data['id'] as String?;
+      final title = row.data['title'] as String?;
+      if (id != null && title != null && title.isNotEmpty) {
+        titleCache[id] = title;
       }
-      final wrapper = jsonEncode(<String, dynamic>{
-        'opId': op.opId,
-        'entity': op.entity,
-        'entityId': op.entityId,
-        'op': op.op,
-        'payload': op.payload,
-        'hlc': op.hlc,
-        'deviceId': _deviceId,
-        'createdAt': op.createdAt,
+    }
+
+    for (var i = 0; i < ops.length; i += _kPushConcurrency) {
+      final chunk = ops.sublist(
+        i,
+        i + _kPushConcurrency > ops.length ? ops.length : i + _kPushConcurrency,
+      );
+      // 批次内有 book op 时先确保书源上传完成（去重）。
+      final bookBlobIds = {
+        for (final op in chunk)
+          if (op.entity == 'book' && op.op != 'delete') op.entityId,
+      };
+      if (bookBlobIds.isNotEmpty) {
+        await Future.wait(bookBlobIds.map(_uploadBookBlob));
+      }
+
+      // 并发上传本批 op JSON。
+      await Future.wait(
+        chunk.map((op) async {
+          final wrapper = jsonEncode(<String, dynamic>{
+            'opId': op.opId,
+            'entity': op.entity,
+            'entityId': op.entityId,
+            'op': op.op,
+            'payload': op.payload,
+            'hlc': op.hlc,
+            'deviceId': _deviceId,
+            'createdAt': op.createdAt,
+          });
+          await _store.put('$_opsPrefix${op.opId}.json', utf8.encode(wrapper));
+        }),
+      );
+
+      // 单事务批量标记已上传。
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      await _db.transaction(() async {
+        for (final op in chunk) {
+          await (_db.update(_db.syncOps)..where((r) => r.seq.equals(op.seq)))
+              .write(SyncOpsCompanion(uploadedAt: Value(nowMs)));
+        }
       });
-      await _store.put('$_opsPrefix${op.opId}.json', utf8.encode(wrapper));
-      await (_db.update(_db.syncOps)..where((r) => r.seq.equals(op.seq))).write(
-        SyncOpsCompanion(
-          uploadedAt: Value(DateTime.now().millisecondsSinceEpoch),
-        ),
-      );
-      // 墓碑推上去后再清云端书源/封面/分片；失败下次同步重试。
-      if (op.entity == 'book' && op.op == 'delete') {
-        String? sha;
-        try {
-          final payload = jsonDecode(op.payload);
-          if (payload is Map) sha = payload['fileSha256'] as String?;
-        } catch (_) {}
-        await deleteCloudBook(op.entityId, fileSha256: sha);
+
+      for (final op in chunk) {
+        // 墓碑推上去后再清云端书源/封面/分片；失败下次同步重试。
+        if (op.entity == 'book' && op.op == 'delete') {
+          String? sha;
+          try {
+            final payload = jsonDecode(op.payload);
+            if (payload is Map) sha = payload['fileSha256'] as String?;
+          } catch (_) {}
+          await deleteCloudBook(op.entityId, fileSha256: sha);
+        }
+        final bookId = _bookIdOfOp(op);
+        if (bookId != null) touched.add(bookId);
+        pushed++;
+        final title = titleCache[bookId ?? op.entityId] ?? '';
+        final what = _entityLabel(op.entity);
+        onProgress?.call(
+          SyncProgress(
+            title.isEmpty ? '正在上传本机改动' : '正在上传《$title》的$what',
+            pushed,
+            ops.length,
+          ),
+        );
       }
-      final bookId = _bookIdOfOp(op);
-      if (bookId != null) touched.add(bookId);
-      pushed++;
     }
     return (pushed: pushed, books: touched);
   }
@@ -649,33 +731,213 @@ class SyncRepositoryImpl implements SyncRepository {
   }
 
   /// 本地有书、封面文件却不在时，从云端补回（旧版本拉取 / 清过缓存）。
+  ///
+  /// 若已提前拿到 [existingCovers]（云端 `covers/` 列表），先过滤掉云端不存在的封面，
+  /// 避免对无封面书籍发无效 404 请求，剩余缺口按 12 路并发下载。
   Future<void> _restoreLocalCovers({
+    Set<String>? existingCovers,
     void Function(SyncProgress progress)? onProgress,
   }) async {
     try {
       final rows = await _db
           .customSelect(
-            'SELECT id, cover_path FROM books WHERE deleted_at IS NULL',
+            'SELECT id, title, cover_path FROM books WHERE deleted_at IS NULL',
           )
           .get();
-      var done = 0;
+      final missing = <(String id, String title)>[];
       for (final row in rows) {
         final id = row.data['id'] as String? ?? '';
         if (id.isEmpty) continue;
-        done++;
         final current = row.data['cover_path'] as String?;
         if (current != null &&
             current.isNotEmpty &&
             await File(current).exists()) {
           continue;
         }
-        onProgress?.call(
-          SyncProgress('正在同步《${await _bookTitle(id)}》的封面', done, rows.length),
+        if (existingCovers != null &&
+            !existingCovers.contains(_coverBlobKey(id))) {
+          continue;
+        }
+        final title = row.data['title'] as String? ?? '';
+        missing.add((id, title));
+      }
+      var done = 0;
+      for (var i = 0; i < missing.length; i += _kPullConcurrency) {
+        final chunk = missing.sublist(
+          i,
+          i + _kPullConcurrency > missing.length
+              ? missing.length
+              : i + _kPullConcurrency,
         );
-        await _ensureCoverForBook(id);
+        await Future.wait(
+          chunk.map((item) async {
+            await _ensureCoverForBook(item.$1);
+            done++;
+            onProgress?.call(
+              SyncProgress(
+                item.$2.isEmpty ? '正在同步封面' : '正在同步《${item.$2}》的封面',
+                done,
+                missing.length,
+              ),
+            );
+          }),
+        );
       }
     } catch (_) {
       // 封面补拉失败不阻塞同步
+    }
+  }
+
+  /// 新设备首次同步时下载聚合快照（`ops-snapshot.json.gz`）：
+  /// 1 次下载即可导入全部历史阅读会话并标记历史 `knownOpIds`，
+  /// 让后续 `_pull()` 跳过上千个已合并的小 `ops/*.json` 文件。
+  Future<int> _pullOpsSnapshot({
+    void Function(SyncProgress progress)? onProgress,
+  }) async {
+    try {
+      final rawBytes = await _store.get(_opsSnapshotKey);
+      if (rawBytes == null || rawBytes.isEmpty) return 0;
+      onProgress?.call(const SyncProgress('正在应用历史阅读快照', 0, 1));
+      final decoded = jsonDecode(utf8.decode(gzip.decode(rawBytes)));
+      if (decoded is! Map) return 0;
+
+      final sessionsRaw = decoded['sessions'];
+      final knownOpIdsRaw = decoded['knownOpIds'];
+      final maxOpModifiedAt = (decoded['maxOpModifiedAt'] as num?)?.toInt() ?? 0;
+
+      final existingSessionRows = await _db
+          .customSelect('SELECT id FROM reading_sessions')
+          .get();
+      final existingSessionIds = {
+        for (final r in existingSessionRows)
+          if (r.data['id'] is String) r.data['id'] as String,
+      };
+
+      var insertedSessions = 0;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+
+      await _db.transaction(() async {
+        if (sessionsRaw is List) {
+          for (final item in sessionsRaw) {
+            if (item is! Map) continue;
+            final id = item['id'] as String? ?? '';
+            final bookId = item['bookId'] as String? ?? '';
+            final startedAt = (item['startedAt'] as num?)?.toInt() ?? 0;
+            final endedAt = (item['endedAt'] as num?)?.toInt() ?? 0;
+            final durationMs = (item['durationMs'] as num?)?.toInt() ?? 0;
+            final charsRead = (item['charsRead'] as num?)?.toInt() ?? 0;
+            final deviceId = item['deviceId'] as String? ?? '';
+            if (id.isEmpty ||
+                durationMs <= 0 ||
+                startedAt <= 0 ||
+                endedAt <= startedAt ||
+                existingSessionIds.contains(id)) {
+              continue;
+            }
+            await _db
+                .into(_db.readingSessions)
+                .insert(
+                  ReadingSessionRow(
+                    id: id,
+                    bookId: bookId,
+                    startedAt: startedAt,
+                    endedAt: endedAt,
+                    durationMs: durationMs,
+                    charsRead: charsRead < 0 ? 0 : charsRead,
+                    deviceId: deviceId,
+                  ),
+                  mode: InsertMode.insertOrIgnore,
+                );
+            existingSessionIds.add(id);
+            insertedSessions++;
+          }
+        }
+
+        if (knownOpIdsRaw is List && knownOpIdsRaw.isNotEmpty) {
+          final existingOps = await _knownOpIds();
+          await _db.batch((b) {
+            for (final rawId in knownOpIdsRaw) {
+              if (rawId is! String ||
+                  rawId.isEmpty ||
+                  existingOps.contains(rawId)) {
+                continue;
+              }
+              b.insert(
+                _db.syncOps,
+                SyncOpsCompanion.insert(
+                  opId: rawId,
+                  entity: 'snapshot',
+                  entityId: '',
+                  op: 'upsert',
+                  payload: '{}',
+                  hlc: '',
+                  createdAt: nowMs,
+                  uploadedAt: const Value(0),
+                ),
+                mode: InsertMode.insertOrIgnore,
+              );
+              existingOps.add(rawId);
+            }
+          });
+        }
+      });
+
+      if (insertedSessions > 0) {
+        await _db.rebuildSessionStatistics();
+        bumpStatsRevision();
+      }
+      if (maxOpModifiedAt > 0) {
+        await _setState(_kLastPullAt, '$maxOpModifiedAt');
+      }
+      return insertedSessions;
+    } catch (_) {
+      // 快照损坏或不存在时静默回退到常规 _pull()，不影响同步正确性。
+      return 0;
+    }
+  }
+
+  /// 将本机已同步的 `reading_sessions` 与 `knownOpIds` 压缩打包上传为聚合快照，
+  /// 供新设备首次同步快速拉取；旧设备仍可继续读取 `ops/*.json`，完全向后兼容。
+  Future<void> _maybeUploadOpsSnapshot({required bool dirty}) async {
+    try {
+      if (!dirty && await _store.exists(_opsSnapshotKey)) return;
+      final sessions = await _db.select(_db.readingSessions).get();
+      final opRows = await _db
+          .customSelect(
+            "SELECT op_id FROM sync_ops WHERE op_id != '' AND uploaded_at IS NOT NULL",
+          )
+          .get();
+      if (sessions.isEmpty && opRows.isEmpty) return;
+
+      final knownOpIds = <String>[
+        for (final r in opRows)
+          if (r.data['op_id'] is String) r.data['op_id'] as String,
+      ];
+      final watermark = int.tryParse(await _stateOf(_kLastPullAt) ?? '') ?? 0;
+      final payload = <String, dynamic>{
+        'v': 1,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        'maxOpModifiedAt': watermark,
+        'knownOpIds': knownOpIds,
+        'sessions': [
+          for (final s in sessions)
+            <String, dynamic>{
+              'id': s.id,
+              'bookId': s.bookId,
+              'startedAt': s.startedAt,
+              'endedAt': s.endedAt,
+              'durationMs': s.durationMs,
+              'charsRead': s.charsRead,
+              'deviceId': s.deviceId,
+            },
+        ],
+      };
+      final gz = Uint8List.fromList(
+        gzip.encode(utf8.encode(jsonEncode(payload))),
+      );
+      await _store.put(_opsSnapshotKey, gz);
+    } catch (_) {
+      // 快照上传失败不阻塞主同步流程
     }
   }
 
@@ -1509,19 +1771,6 @@ class SyncRepositoryImpl implements SyncRepository {
     }
     _titleCache[id] = title;
     return title;
-  }
-
-  /// 一条同步 op 涉及的书名（书籍操作直接用 entityId，其它取 payload.bookId）。
-  Future<String> _bookTitleOfOp(SyncOpRow op) async {
-    if (op.entity == 'book') return _bookTitle(op.entityId);
-    try {
-      final payload = jsonDecode(op.payload);
-      final id = payload is Map ? payload['bookId'] as String? : null;
-      if (id != null && id.isNotEmpty) return _bookTitle(id);
-    } catch (_) {
-      // payload 不是 JSON：没有书名
-    }
-    return '';
   }
 
   /// HLC 字符串定宽可排序：比较即时间序。
