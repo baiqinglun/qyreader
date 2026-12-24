@@ -108,6 +108,28 @@ void main() {
     );
   });
 
+  testWidgets('正文字体样式可选底部虚线并保存', (tester) async {
+    final container = await _pumpPanel(tester);
+
+    await tester.tap(find.text('正文'));
+    await tester.pumpAndSettle();
+
+    await _pick(
+      tester,
+      find.byType(DropdownButton<BodyFontStyle>),
+      BodyFontStyle.dashedUnderline.label,
+    );
+    expect(
+      container.read(readingSettingsControllerProvider).bodyFontStyle,
+      BodyFontStyle.dashedUnderline,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(
+      jsonDecode(prefs.getString('reader.settings')!)['bodyFontStyle'],
+      BodyFontStyle.dashedUnderline.name,
+    );
+  });
+
   testWidgets('页面页签：背景图可切完整显示，不再强制裁切', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'reader.settings': jsonEncode(

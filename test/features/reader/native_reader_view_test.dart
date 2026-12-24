@@ -152,6 +152,60 @@ void main() {
     }
   });
 
+  testWidgets('正文字体样式为底部虚线时仅装饰正文非缩进文字', (tester) async {
+    final chapter = NativeChapter.fromBlocks(
+      idx: 0,
+      title: '标题',
+      href: 'c',
+      blocks: const [
+        ParsedBlock(text: '第一章 虚线测试', level: 1),
+        ParsedBlock(text: '这是一段正文内容用于验证底部虚线样式。'),
+      ],
+      fallbackText: '',
+    );
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [chapter],
+          settings: const ReadingSettings(
+            bodyFontStyle: BodyFontStyle.dashedUnderline,
+          ),
+          theme: ReadingTheme.paper,
+          padding: const EdgeInsets.all(16),
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final spans = tester
+        .widgetList<RichText>(find.byType(RichText))
+        .map((w) => w.text)
+        .whereType<TextSpan>()
+        .expand((s) => s.children ?? const <InlineSpan>[])
+        .whereType<TextSpan>()
+        .toList();
+    expect(
+      spans.any(
+        (s) =>
+            (s.text ?? '').contains('正文内容') &&
+            s.style?.decoration == TextDecoration.underline &&
+            s.style?.decorationStyle == TextDecorationStyle.dashed,
+      ),
+      isTrue,
+    );
+    expect(
+      spans.any(
+        (s) =>
+            (s.text ?? '').contains('第一章') &&
+            s.style?.decorationStyle == TextDecorationStyle.dashed,
+      ),
+      isFalse,
+    );
+  });
+
   testWidgets('恢复章节内偏移时显示对应页面', (tester) async {
     final positions = <NativePosition>[];
     await tester.pumpWidget(

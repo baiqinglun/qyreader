@@ -28,6 +28,7 @@ class ReaderFont {
     required this.id,
     required this.name,
     required this.fileName,
+    this.category = '',
   });
 
   /// 唯一 id（同时决定 family 名）。
@@ -39,14 +40,29 @@ class ReaderFont {
   /// 字体目录内的文件名。
   final String fileName;
 
+  /// 分类名（空字符串 = 未分类）。
+  final String category;
+
   /// Flutter 字体集合里的 family 名。
   String get family => 'qyfont_$id';
+
+  /// 复制并修改部分字段。
+  ReaderFont copyWith({
+    String? name,
+    String? category,
+  }) => ReaderFont(
+    id: id,
+    name: name ?? this.name,
+    fileName: fileName,
+    category: category ?? this.category,
+  );
 
   /// 序列化为 manifest 条目。
   Map<String, dynamic> toMap() => <String, dynamic>{
     'id': id,
     'name': name,
     'file': fileName,
+    if (category.isNotEmpty) 'category': category,
   };
 
   /// 从 manifest 条目还原；坏条目返回 null（不拖垮整个列表）。
@@ -55,6 +71,7 @@ class ReaderFont {
     final id = raw['id'];
     final name = raw['name'];
     final file = raw['file'];
+    final rawCategory = raw['category'];
     if (id is! String || id.isEmpty || id.length > 64) return null;
     if (name is! String || name.isEmpty || name.length > 200) return null;
     if (file is! String || file.isEmpty || file.length > 128) return null;
@@ -62,8 +79,70 @@ class ReaderFont {
     if (file.contains('/') || file.contains('\\') || file.contains('..')) {
       return null;
     }
-    return ReaderFont(id: id, name: name, fileName: file);
+    final category = normalizeFontCategory(rawCategory);
+    return ReaderFont(
+      id: id,
+      name: name,
+      fileName: file,
+      category: category,
+    );
   }
+}
+
+/// 预设字体分类（供弹窗快速选择，不强制创建空 Tab）。
+const List<String> kPresetFontCategories = <String>[
+  '宋体',
+  '黑体',
+  '楷体',
+  '手写',
+  '英文',
+];
+
+/// 规整分类名（去首尾空白，超长截断；非法值按空字符串处理）。
+String normalizeFontCategory(Object? raw) {
+  if (raw is! String) return '';
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return '';
+  return trimmed.length > 40 ? trimmed.substring(0, 40) : trimmed;
+}
+
+/// 从 manifest 解析自定义分类列表（去重、保序）。
+List<String> parseReaderFontCategories(String raw) {
+  Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } catch (_) {
+    return const <String>[];
+  }
+  if (decoded is! Map) return const <String>[];
+  final list = decoded['categories'];
+  if (list is! List) return const <String>[];
+  final seen = <String>{};
+  final out = <String>[];
+  for (final item in list) {
+    final c = normalizeFontCategory(item);
+    if (c.isEmpty || !seen.add(c)) continue;
+    out.add(c);
+  }
+  return out;
+}
+
+/// 合并已保存分类与字体条目上出现的分类（保序去重）。
+List<String> readerFontCategories(
+  List<ReaderFont> fonts, [
+  List<String> extra = const <String>[],
+]) {
+  final seen = <String>{};
+  final out = <String>[];
+  for (final c in extra) {
+    final norm = normalizeFontCategory(c);
+    if (norm.isNotEmpty && seen.add(norm)) out.add(norm);
+  }
+  for (final f in fonts) {
+    final norm = normalizeFontCategory(f.category);
+    if (norm.isNotEmpty && seen.add(norm)) out.add(norm);
+  }
+  return out;
 }
 
 /// 字体导入失败（消息可直接展示给用户）。
@@ -155,6 +234,12 @@ class ReaderFontsController extends _$ReaderFontsController {
   /// 注册中的 family（并发调用共用同一个 Future，避免重复 load）。
   final Map<String, Future<void>> _loading = <String, Future<void>>{};
 
+  /// 用户保存的字体分类（保留空分类，方便先建分类再导入/归类）。
+  List<String> _customCategories = const <String>[];
+
+  /// 当前全部字体分类（自定义分类 ∪ 字体已使用的分类）。
+  List<String> get categories => readerFontCategories(state, _customCategories);
+
   @override
   List<ReaderFont> build() {
     _restore();
@@ -171,6 +256,8 @@ class ReaderFontsController extends _$ReaderFontsController {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_kKey);
+      _customCategories =
+          raw == null ? const <String>[] : parseReaderFontCategories(raw);
       state = raw == null ? const <ReaderFont>[] : parseReaderFontManifest(raw);
     } catch (_) {
       // 读取失败保持当前列表
@@ -184,6 +271,7 @@ class ReaderFontsController extends _$ReaderFontsController {
       if (raw == null) return;
       // 读 prefs 期间用户已导入过字体（极少见）就别覆盖新状态
       if (state.isNotEmpty) return;
+      _customCategories = parseReaderFontCategories(raw);
       state = parseReaderFontManifest(raw);
     } catch (_) {
       // 损坏的 manifest 按「无导入字体」处理
@@ -195,7 +283,7 @@ class ReaderFontsController extends _$ReaderFontsController {
   /// 从文件导入字体并注册（文件选择由调用方负责）。
   ///
   /// 失败抛 [FontImportException]，消息可直接展示。
-  Future<ReaderFont> importFromFile(String path) async {
+  Future<ReaderFont> importFromFile(String path, {String category = ''}) async {
     final ext = supportedFontExtension(path);
     if (ext == null) {
       throw const FontImportException('仅支持 TTF / OTF / TTC 字体文件');
@@ -227,7 +315,16 @@ class ReaderFontsController extends _$ReaderFontsController {
     if (name.isEmpty) name = '导入字体';
     if (name.length > 60) name = name.substring(0, 60);
 
-    final font = ReaderFont(id: id, name: name, fileName: fileName);
+    final normCategory = normalizeFontCategory(category);
+    if (normCategory.isNotEmpty && !_customCategories.contains(normCategory)) {
+      _customCategories = <String>[..._customCategories, normCategory];
+    }
+    final font = ReaderFont(
+      id: id,
+      name: name,
+      fileName: fileName,
+      category: normCategory,
+    );
     state = <ReaderFont>[...state, font];
     await _persist();
     // 先注册再返回：调用方紧接着会把它设为当前字体，必须已经能排字。
@@ -243,6 +340,72 @@ class ReaderFontsController extends _$ReaderFontsController {
       throw const FontImportException('这个字体无法被系统加载（文件可能已损坏）');
     }
     return font;
+  }
+
+  /// 设置某字体的分类（空字符串 = 移回未分类）。
+  Future<void> setFontCategory(String id, String category) async {
+    final norm = normalizeFontCategory(category);
+    var changed = false;
+    final next = <ReaderFont>[
+      for (final f in state)
+        if (f.id == id && f.category != norm)
+          (() {
+            changed = true;
+            return f.copyWith(category: norm);
+          })()
+        else
+          f,
+    ];
+    var catChanged = false;
+    if (norm.isNotEmpty && !_customCategories.contains(norm)) {
+      _customCategories = <String>[..._customCategories, norm];
+      catChanged = true;
+    }
+    if (!changed && !catChanged) return;
+    if (changed) state = next;
+    await _persist();
+  }
+
+  /// 新增一个分类（已存在则忽略）。
+  Future<void> addCategory(String name) async {
+    final norm = normalizeFontCategory(name);
+    if (norm.isEmpty || categories.contains(norm)) return;
+    _customCategories = <String>[..._customCategories, norm];
+    // 触发监听刷新
+    state = List<ReaderFont>.of(state);
+    await _persist();
+  }
+
+  /// 重命名分类，并同步更新该分类下所有字体。
+  Future<void> renameCategory(String oldName, String newName) async {
+    final oldNorm = normalizeFontCategory(oldName);
+    final newNorm = normalizeFontCategory(newName);
+    if (oldNorm.isEmpty || newNorm.isEmpty || oldNorm == newNorm) return;
+    final updatedCats = <String>[];
+    final seen = <String>{};
+    for (final c in categories) {
+      final mapped = c == oldNorm ? newNorm : c;
+      if (seen.add(mapped)) updatedCats.add(mapped);
+    }
+    _customCategories = updatedCats;
+    state = <ReaderFont>[
+      for (final f in state)
+        if (f.category == oldNorm) f.copyWith(category: newNorm) else f,
+    ];
+    await _persist();
+  }
+
+  /// 删除分类（不删字体文件，只把该分类下的字体移回未分类）。
+  Future<void> deleteCategory(String name) async {
+    final norm = normalizeFontCategory(name);
+    if (norm.isEmpty) return;
+    _customCategories =
+        _customCategories.where((c) => c != norm).toList(growable: false);
+    state = <ReaderFont>[
+      for (final f in state)
+        if (f.category == norm) f.copyWith(category: '') else f,
+    ];
+    await _persist();
   }
 
   /// 删除字体（文件 + manifest）。已加载进引擎的字体无法卸载，
@@ -305,6 +468,7 @@ class ReaderFontsController extends _$ReaderFontsController {
         jsonEncode(<String, dynamic>{
           'v': 1,
           'fonts': state.map((f) => f.toMap()).toList(),
+          if (_customCategories.isNotEmpty) 'categories': _customCategories,
         }),
       );
     } catch (_) {

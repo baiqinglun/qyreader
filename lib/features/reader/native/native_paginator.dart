@@ -36,6 +36,7 @@ class ReaderTypeSpec {
     required this.headingStyleKind,
     required this.headingAccent,
     this.preciseTypesetting = false,
+    this.bodyFontStyle = BodyFontStyle.none,
   });
 
   /// 从阅读设置生成。
@@ -86,6 +87,7 @@ class ReaderTypeSpec {
       headingStyleKind: s.headingStyle,
       headingAccent: theme.accent,
       preciseTypesetting: s.preciseTypesetting,
+      bodyFontStyle: s.bodyFontStyle,
     );
   }
 
@@ -121,6 +123,9 @@ class ReaderTypeSpec {
 
   /// 精排：优先采用原书段落的字号 / 行高 / 对齐 / 缩进 / 段距。
   final bool preciseTypesetting;
+
+  /// 正文字体装饰样式（只影响绘制，不影响断行/分页）。
+  final BodyFontStyle bodyFontStyle;
 
   static final Map<TextStyle, (double, double)> _indentAdvanceCache = {};
 
@@ -229,6 +234,7 @@ class ReaderTypeSpec {
     headingStyleKind,
     headingAccent,
     preciseTypesetting,
+    bodyFontStyle,
   );
 
   /// 只包含「影响行数/行高」的签名，用作分页缓存键。

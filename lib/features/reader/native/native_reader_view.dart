@@ -2955,6 +2955,33 @@ class NativeReaderViewState extends State<NativeReaderView>
     final underlines = <(int, int, Color)>[];
     final dashedLines = <(int, int, Color)>[];
     final wavyLines = <(int, int, Color)>[];
+    final bodyStyleLines = <(int, int, Color)>[];
+    final bodyStyleKind = layout.spec.bodyFontStyle;
+    final bodyDecorationStyle = switch (bodyStyleKind) {
+      BodyFontStyle.dashedUnderline => TextDecorationStyle.dashed,
+      BodyFontStyle.solidUnderline => TextDecorationStyle.solid,
+      BodyFontStyle.wavyUnderline => TextDecorationStyle.wavy,
+      BodyFontStyle.none => null,
+    };
+    if (bodyDecorationStyle != null) {
+      final bodyLineColor = widget.theme.foreground.withValues(alpha: 0.45);
+      for (final p in layout.paragraphs) {
+        if (p.isHeading) continue;
+        if (p.displayEnd <= run.start || p.displayStart >= run.rangeEnd) {
+          continue;
+        }
+        var bodyStart = p.displayStart - run.start;
+        final bodyEnd = math.min(text.length, p.displayEnd - run.start);
+        bodyStart = math.max(0, bodyStart);
+        while (bodyStart < bodyEnd &&
+            _isIndentChar(text.codeUnitAt(bodyStart))) {
+          bodyStart++;
+        }
+        if (bodyStart < bodyEnd) {
+          bodyStyleLines.add((bodyStart, bodyEnd, bodyLineColor));
+        }
+      }
+    }
     void addRange(
       List<(int, int, Color)> target,
       int chapterStart,
@@ -3057,11 +3084,12 @@ class NativeReaderViewState extends State<NativeReaderView>
 
     // 统一成互不重叠的扁平片段（段样式 × 高亮底色 / 下划线）。
     final parts =
-        <(int, int, TextStyle, Color?, (Color, TextDecorationStyle)?)>[];
+        <(int, int, TextStyle, Color?, (Color, TextDecorationStyle, double)?)>[];
     if (highlights.isEmpty &&
         underlines.isEmpty &&
         dashedLines.isEmpty &&
-        wavyLines.isEmpty) {
+        wavyLines.isEmpty &&
+        bodyStyleLines.isEmpty) {
       parts.addAll([
         for (final (a, b, style) in segments) (a, b, style, null, null),
       ]);
@@ -3087,6 +3115,7 @@ class NativeReaderViewState extends State<NativeReaderView>
         addCuts(underlines);
         addCuts(dashedLines);
         addCuts(wavyLines);
+        addCuts(bodyStyleLines);
         final sorted = cuts.toList()..sort();
         for (var i = 0; i + 1 < sorted.length; i++) {
           final s = sorted[i];
@@ -3096,12 +3125,15 @@ class NativeReaderViewState extends State<NativeReaderView>
           final wave = colorAt(wavyLines, mid);
           final dash = colorAt(dashedLines, mid);
           final solid = colorAt(underlines, mid);
-          final (Color, TextDecorationStyle)? line = wave != null
-              ? (wave, TextDecorationStyle.wavy)
+          final bodyLine = colorAt(bodyStyleLines, mid);
+          final (Color, TextDecorationStyle, double)? line = wave != null
+              ? (wave, TextDecorationStyle.wavy, 1.6)
               : dash != null
-              ? (dash, TextDecorationStyle.dashed)
+              ? (dash, TextDecorationStyle.dashed, 1.6)
               : solid != null
-              ? (solid, TextDecorationStyle.solid)
+              ? (solid, TextDecorationStyle.solid, 1.6)
+              : (bodyLine != null && bodyDecorationStyle != null)
+              ? (bodyLine, bodyDecorationStyle, 1.0)
               : null;
           parts.add((s, e, style, colorAt(highlights, mid), line));
         }
@@ -3150,7 +3182,8 @@ class NativeReaderViewState extends State<NativeReaderView>
   /// 保证两边字距口径一致。
   List<InlineSpan> _spansWithJustify(
     String text,
-    List<(int, int, TextStyle, Color?, (Color, TextDecorationStyle)?)> parts,
+    List<(int, int, TextStyle, Color?, (Color, TextDecorationStyle, double)?)>
+        parts,
     List<_RunJustify> ranges,
     double baseSpacing,
   ) {
@@ -3164,7 +3197,7 @@ class NativeReaderViewState extends State<NativeReaderView>
             decoration: TextDecoration.underline,
             decorationColor: underline.$1,
             decorationStyle: underline.$2,
-            decorationThickness: 1.6,
+            decorationThickness: underline.$3,
           );
         }
         return next;

@@ -55,6 +55,7 @@ class SyncFontEntry {
     required this.fileName,
     required this.sha256,
     required this.ext,
+    this.category = '',
   });
 
   /// 本机字体 id（决定 family；不同设备可能不同）。
@@ -72,12 +73,16 @@ class SyncFontEntry {
   /// 扩展名（ttf / otf / ttc）。
   final String ext;
 
+  /// 字体分类（空字符串 = 未分类）。
+  final String category;
+
   /// 云端清单条目。
   Map<String, dynamic> toCloudMap() => <String, dynamic>{
     'id': id,
     'name': name,
     'sha256': sha256,
     'ext': ext,
+    if (category.isNotEmpty) 'category': category,
   };
 
   /// 本机 manifest 条目（与 `ReaderFont.toMap` 同格式）。
@@ -85,6 +90,7 @@ class SyncFontEntry {
     'id': id,
     'name': name,
     'file': fileName,
+    if (category.isNotEmpty) 'category': category,
   };
 }
 
@@ -137,6 +143,7 @@ class FontSync {
           fileName: entry.fileName,
           sha256: sha,
           ext: entry.ext,
+          category: entry.category,
         );
         localEntries.add(entryWithSha);
         cloudEntries[sha] = entryWithSha;
@@ -179,6 +186,7 @@ class FontSync {
           fileName: safeName,
           sha256: entry.sha256,
           ext: entry.ext,
+          category: entry.category,
         );
         merged.add(pulled);
         cloudEntries[entry.sha256] = pulled;
@@ -261,12 +269,14 @@ class FontSync {
         continue;
       }
       final ext = p.extension(file).replaceFirst('.', '').toLowerCase();
+      final cat = item['category'];
       out.add(SyncFontEntry(
         id: id,
         name: name,
         fileName: file,
         sha256: '',
         ext: ext.isEmpty ? 'ttf' : ext,
+        category: cat is String ? cat.trim() : '',
       ));
     }
     return out;
@@ -296,12 +306,14 @@ class FontSync {
       if (name is! String || name.isEmpty) continue;
       if (sha is! String || sha.length < 16) continue;
       final e = ext is String && ext.isNotEmpty ? ext : 'ttf';
+      final cat = item['category'];
       out.add(SyncFontEntry(
         id: id,
         name: name,
         fileName: '$id.$e',
         sha256: sha,
         ext: e,
+        category: cat is String ? cat.trim() : '',
       ));
     }
     return out;

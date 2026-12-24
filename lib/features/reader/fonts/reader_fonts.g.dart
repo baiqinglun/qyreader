@@ -7,7 +7,7 @@ part of 'reader_fonts.dart';
 // **************************************************************************
 
 String _$readerFontsControllerHash() =>
-    r'33959af2df9529792acbae1e6bd441fccf016c4c';
+    r'e15dba970147d4514cb60848544ebf98ab9a1207';
 
 /// 字体库控制器：manifest 读写 + 文件复制 + FontLoader 注册。
 ///

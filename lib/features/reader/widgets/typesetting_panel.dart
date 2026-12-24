@@ -203,6 +203,16 @@ class TypesettingPanel extends ConsumerWidget {
                           fg: fg,
                           onTap: () => showFontPickerSheet(context),
                         ),
+                        _SelectRow<BodyFontStyle>(
+                          label: '字体样式',
+                          fg: fg,
+                          bg: bg,
+                          options: {
+                            for (final s in BodyFontStyle.values) s: s.label,
+                          },
+                          selected: settings.bodyFontStyle,
+                          onSelect: (v) => controller.patch(bodyFontStyle: v),
+                        ),
                         _LiveSliderRow(
                           label: '字号',
                           fg: fg,

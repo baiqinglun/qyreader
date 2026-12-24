@@ -4,7 +4,7 @@
 > **每轮对话结束前必须更新本文件**：刷新 §2「当前状态」，并在 §8「对话变更记录」追加一行。
 > **每轮有代码改动的对话结束前必须重新编译 Release APK**（递增版本并归档到 `qyreader/`）。
 
-最后更新：2026-12-02
+最后更新：2026-12-24
 
 ## 1. 项目速览
 
@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.16.2+270`（versionName 3.16.2 / versionCode 270），定义在 `pubspec.yaml` |
+| 当前版本 | `3.17.1+272`（versionName 3.17.1 / versionCode 272），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,12 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2026-12-24（v3.17.1+272）：版本号修正为 `3.17.1+272`，重新构建 Release APK 归档至 `qyreader/`；脚本已拆分为 `运行Windows程序.cmd` 与 `运行虚拟机.cmd` 并同步至 `D:\Github\QYReader`。
+
+- 2026-12-24：在根目录新增三个双击可用的 `.cmd` 脚本（`运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`），均支持自动检测中文路径并通过临时虚拟盘符运行，输出归档到 `qyreader/`；未改业务代码、未递增版本。
+
+- 2026-12-24（v3.17.0+271）：阅读界面新增「字体样式」设置（默认 / 底部虚线 / 底部实线 / 底部波浪线），仅装饰正文非缩进文字、不影响分页缓存与标题/图片；字体库支持分类管理（增删改、预设标签与跨设备同步）；字体选择改为居中弹窗并配备顶部分类 Tab。`flutter analyze` 0 issues、59 项相关测试通过；Release APK 已归档至 `qyreader/QYReader-v3.17.0-20261224-font-style-categories.apk`（35.95 MB），Android 真机待验收。
 
 - 2026-12-02（v3.16.2+270）：Windows 支持检查更新与平台下载入口；每日及年度阅读目标通过各设备清单同步，未知历史会话不再因增量水位线跳过。Windows 本机会话与日汇总均约 147.20 小时；手机数据未读取，差异根因尚未确认，需两端升级同步验收。flutter analyze 通过、902 项测试通过；Android 通用及三架构 Release APK 与 Windows x64 已归档并核验 APK 签名。Windows 下载链接尚未配置或发布；构建提示 NDK 版本差异。
 
@@ -1996,3 +2002,9 @@ qyreader/        APK 归档目录
 - 2026-12-02（v3.16.1+269）：更新清单分类列表、旧版兼容清单与关于弹窗版本号；analyze 和 897 项测试通过，Android 四种 APK 及 Windows x64 已构建归档。
 
 - 2026-12-02（v3.16.2+270）：Windows 更新检查、阅读目标跨设备同步与遗漏历史会话补拉；analyze、902 项测试通过，Android 四种 APK 和 Windows x64 已归档，双设备实测待完成。
+
+- 2026-12-24（v3.17.0+271）：阅读界面新增正文字体样式（含底部虚线，跳过缩进与标题/图片）、字体分类管理及同步，字体选择改为居中弹窗并支持顶部分类 Tab；analyze 0 issues、59 项相关测试通过，Release APK 已归档（`qyreader/QYReader-v3.17.0-20261224-font-style-categories.apk`，35.95 MB）。
+
+- 2026-12-24：根目录新增 `运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`（UTF-8 无 BOM + CRLF，自动处理中文路径虚拟盘符）；仅脚本与文档更新，未改业务代码。
+
+- 2026-12-24（v3.17.1+272）：按用户要求将版本修正为 `3.17.1+272`，`运行程序.cmd` 拆分为 `运行Windows程序.cmd` 与 `运行虚拟机.cmd` 并补全 `call flutter`，Release APK 已归档至 `qyreader/QYReader-v3.17.1-20261224-font-style-categories.apk`（35.95 MB）。
