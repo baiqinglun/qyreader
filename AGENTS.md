@@ -24,7 +24,7 @@
 
 ## 2. 当前状态
 
-- 2026-12-24（v3.17.1+272）：进一步优化新设备与日常同步性能（`SyncRepositoryImpl`）：① 新增压缩聚合快照 `ops-snapshot.json.gz`，新设备首次同步先拉分片再 1 次下载快照导入全部历史阅读会话并标记 `knownOpIds`，直接跳过上千个历史 `ops/*.json`；② `_restoreLocalCovers()` 与 `_backupLocalBlobs()` 共享一次 `covers/` 列举结果，过滤无封面书籍（消除 404）并 12 路并发下载；③ `_push()` 改为 8 路并发上传 + 单事务批量回写；④ 字体/背景(+主题)/音频/阅读目标并行同步。analyze 0 issues、21 项同步测试（含快照跳过测试）全绿，已合并至 `main`。
+- 2026-12-24（v3.17.1+272）：同步架构重构为纯「一本书一个文件」分片合并模式（彻底移除 `ops/*.json` 与 `ops-snapshot.json.gz`）：① `BookShard.merge()` 在单事务内按实体无损合并（`books`/`annotations`/`bookmarks` 按 HLC LWW、`reading_progress` LWW + `furthest_percent` 取 max、`reading_sessions` 按 ID 并集去重并同步更新 `daily_stats`）；② 书籍删除改由单文件 `spaces/<spaceId>/tombstones.json` 传播；③ 本地有改动的书先拉云端分片合并再 8 路并发回传，新设备 12 路并发拉分片/封面且不再产生上千个小文件。analyze 0 issues、48 项同步测试全绿，已合并至 `main`。
 
 - 2026-12-24：在根目录新增三个双击可用的 `.cmd` 脚本（`运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`），均支持自动检测中文路径并通过临时虚拟盘符运行，输出归档到 `qyreader/`；未改业务代码、未递增版本。
 
@@ -2018,3 +2018,5 @@ qyreader/        APK 归档目录
 - 2026-12-24（v3.17.1+272）：优化新设备同步逻辑（`_pull()` / `_pullShards()` / 封面下载改为 12 路并发、批量单事务落库、轻量查 `op_id` 与书名缓存）；analyze 0 issues、20 项同步测试通过，已合并至 `D:\Github\QYReader`。
 
 - 2026-12-24（v3.17.1+272）：新增 `ops-snapshot.json.gz` 聚合快照跳过新设备历史 `ops/*.json` 拉取，优化封面列表复用去 404 + 12 路并发，`_push()` 8 路并发及字体/背景/音频/目标并行同步；analyze 0 issues、21 项同步测试通过，已合并至 `D:\Github\QYReader`。
+
+- 2026-12-24（v3.17.1+272）：彻底去掉 `ops/` 小文件目录，切换为纯「一本书一个分片（`shards/<bookId>.json`）+ 单文件墓碑（`tombstones.json`）」合并同步，实现 `BookShard.merge()` 无损合并（含会话并集与进度最远值保留）；analyze 0 issues、48 项同步测试全绿，已合并至 `D:\Github\QYReader`。

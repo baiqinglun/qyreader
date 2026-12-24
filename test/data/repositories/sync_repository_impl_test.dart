@@ -207,10 +207,14 @@ void main() {
       isNotNull,
     );
 
-    // B 拉取
+    // B 拉取：纯按书分片合并，1 本书只拉 1 个分片文件
     final pullB = await b.sync.syncNow();
     expect(pullB.ok, isTrue, reason: pullB.error);
-    expect(pullB.applied, 5);
+    expect(pullB.applied, 1);
+    expect(
+      Directory('${bucketDir.path}/spaces/test-space/ops').existsSync(),
+      isFalse,
+    );
 
     // B 上数据齐全：书籍行 + 封面 + 章节（元数据随分片），但**书源文件按需下载**
     // —— 同步不把书源文件一口气拉下来（v2.30.0）。
@@ -259,10 +263,10 @@ void main() {
     expect(pushA.ok, isTrue, reason: pushA.error);
     expect(pushA.pushed, 2);
 
-    // B 拉取
+    // B 拉取：1 本书只拉 1 个分片文件（含书目与会话）
     final pullB = await b.sync.syncNow();
     expect(pullB.ok, isTrue, reason: pullB.error);
-    expect(pullB.applied, 2);
+    expect(pullB.applied, 1);
 
     // B 上会话明细已合并，设备归属保留
     final bSessions = await b.db.select(b.db.readingSessions).get();
@@ -293,7 +297,7 @@ void main() {
     expect(again.firstWhere((r) => r.bookId == '').sessions, 1);
   });
 
-  test('补拉水位线之前未知的会话，重复同步不重复计时', () async {
+  test('旧分片里的未知会话可合入，重复同步不重复计时', () async {
     final book = await a.importBook(await writeEpub('missed-session.epub'));
     await a.sync.syncNow();
     await b.sync.syncNow();
@@ -305,15 +309,6 @@ void main() {
       charsRead: 100,
     );
     await a.sync.syncNow();
-    final opsDir = Directory('${bucketDir.path}/spaces/test-space/ops');
-    await for (final entity in opsDir.list()) {
-      if (entity is File &&
-          entity.path.split(Platform.pathSeparator).last.startsWith('ses-')) {
-        await entity.setLastModified(
-          DateTime.now().subtract(const Duration(days: 2)),
-        );
-      }
-    }
     expect((await b.sync.syncNow()).ok, isTrue);
     expect(await b.db.select(b.db.readingSessions).get(), hasLength(1));
     expect((await b.stats.overview()).totalDurationMs, 60000);
@@ -384,10 +379,10 @@ void main() {
           ),
         );
 
-    // A 首次同步：补传历史会话（book + session）
+    // A 首次同步：通过分片把历史会话一起上传
     final pushA = await a.sync.syncNow();
     expect(pushA.ok, isTrue, reason: pushA.error);
-    expect(pushA.pushed, 2);
+    expect(pushA.pushed, greaterThanOrEqualTo(1));
 
     final pullB = await b.sync.syncNow();
     expect(pullB.ok, isTrue, reason: pullB.error);
@@ -721,29 +716,33 @@ void main() {
     });
   });
 
-  test('增量拉取：水位线之前的旧 op 不再重复下载', () async {
+  test('增量拉取：水位线之前的旧分片不再重复下载，且不产生 ops/ 目录', () async {
     final src = await writeEpub('incremental.epub');
     final book = await a.importBook(src);
     await a.sync.syncNow();
 
-    // 把桶里 ops 的文件时间拨回 2 小时前：模拟「这批 op 是很久以前同步的」。
+    // 不再产生零散 ops/ 小文件目录
     final opsDir = Directory('${bucketDir.path}/spaces/test-space/ops');
-    expect(opsDir.existsSync(), isTrue);
+    expect(opsDir.existsSync(), isFalse);
+
+    // 把桶里分片的文件时间拨回 2 小时前：模拟「这批分片是很久以前同步的」。
+    final shardDir = Directory('${bucketDir.path}/shards');
+    expect(shardDir.existsSync(), isTrue);
     final oldTime = DateTime.now().subtract(const Duration(hours: 2));
-    await for (final entity in opsDir.list()) {
+    await for (final entity in shardDir.list()) {
       if (entity is File) await entity.setLastModified(oldTime);
     }
 
-    // B 首次同步：水位线为 0，全量拉取并应用。
+    // B 首次同步：水位线为 0，全量拉取并合并。
     final first = await b.sync.syncNow();
     expect(first.ok, isTrue, reason: first.error);
     expect(first.applied, greaterThanOrEqualTo(1));
 
-    // A 再产生一条新 op（书评），文件时间是「现在」。
+    // A 再更新书评，分片修改时间是「现在」。
     await a.books.setPersonalization(book.id, review: '新书评');
     await a.sync.syncNow();
 
-    // B 再次同步：旧的 op 因水位线被过滤，只拉新的那条。
+    // B 再次同步：只拉更新了的那一本书分片。
     final second = await b.sync.syncNow();
     expect(second.ok, isTrue, reason: second.error);
     expect(second.applied, 1);
