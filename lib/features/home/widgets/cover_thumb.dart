@@ -6,6 +6,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/book_cover_fallback.dart';
+
 /// 固定尺寸的封面缩略图。
 class CoverThumb extends StatelessWidget {
   /// 构造。
@@ -15,11 +17,13 @@ class CoverThumb extends StatelessWidget {
     required this.height,
     required this.radius,
     this.shadow = false,
+    this.title,
     super.key,
   });
 
   /// 封面文件路径（可为空）。
   final String? path;
+  final String? title;
 
   /// 宽。
   final double width;
@@ -37,15 +41,17 @@ class CoverThumb extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final borderRadius = BorderRadius.circular(radius);
-    final placeholder = Container(
-      color: scheme.surfaceContainerHighest,
-      alignment: Alignment.center,
-      child: Icon(
-        Icons.menu_book_outlined,
-        size: math.min(width, height) * 0.4,
-        color: scheme.outline,
-      ),
-    );
+    final placeholder = title != null
+        ? BookCoverFallback(title!)
+        : Container(
+            color: scheme.surfaceContainerHighest,
+            alignment: Alignment.center,
+            child: Icon(
+              Icons.menu_book_outlined,
+              size: math.min(width, height) * 0.4,
+              color: scheme.outline,
+            ),
+          );
     final Widget image;
     if (path == null || path!.isEmpty) {
       image = placeholder;

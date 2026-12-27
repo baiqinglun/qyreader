@@ -11,6 +11,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../core/widgets/app_search_field.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/entities/reading_stats.dart';
 import '../../domain/repositories/stats_repository.dart';
@@ -50,8 +51,6 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final items =
         ref.watch(shelfItemsProvider).valueOrNull ?? const <ShelfItem>[];
     final totalsAsync = ref.watch(myReadingTotalsProvider);
@@ -114,23 +113,11 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: TextField(
-              key: const ValueKey('my-reading-search'),
+            child: AppSearchField(
+              fieldKey: const ValueKey('my-reading-search'),
               controller: _search,
+              hint: '搜索 ${base.length} 本书',
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: '搜索 ${base.length} 本书',
-                prefixIcon: const Icon(Icons.search),
-                filled: true,
-                fillColor: theme.brightness == Brightness.dark
-                    ? scheme.surfaceContainerHigh
-                    : const Color(0xFFE9EBF1),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 4),
-              ),
             ),
           ),
           Expanded(

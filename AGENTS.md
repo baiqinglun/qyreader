@@ -4,7 +4,7 @@
 > **每轮对话结束前必须更新本文件**：刷新 §2「当前状态」，并在 §8「对话变更记录」追加一行。
 > **每轮有代码改动的对话结束前必须重新编译 Release APK**（递增版本并归档到 `qyreader/`）。
 
-最后更新：2026-12-24
+最后更新：2026-12-27
 
 ## 1. 项目速览
 
@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.17.1+272`（versionName 3.17.1 / versionCode 272），定义在 `pubspec.yaml` |
+| 当前版本 | `3.18.1+274`（versionName 3.18.1 / versionCode 274），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,10 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2026-12-27（v3.18.1+274）：修复阅读时点击目录不定位、不高亮当前章的问题：① `NativeChapter` 记录原目录序号 `tocIndex`，新增 `nativeChapterForToc` 按原目录序号与路径优先匹配（跳过空章节或同一 XHTML 对应多个标题时仍能精准对齐，旧版目录不匹配时回退路径）；② `ReaderPage` 打开目录时传入原生阅读器当前可视章的 `tocIndex` 与 `href`（回退至当前/初始 locator）；③ `TocDrawer` 改用固定行高（适配系统字号缩放）并按当前章直接计算居中 `initialScrollOffset` 首帧定位，突出显示当前行（主题色底纹、左侧指示条、加粗高亮及 `Semantics.selected`），打开后支持自由滚动且关闭重开时重新定位到当前章。`flutter analyze` 0 issues、全量 919 项测试通过（含新增 5 项 `toc_drawer_test.dart`）。Android Release APK 已归档至 `qyreader/QYReader-v3.18.1-20261227-toc-locate.apk`（36.06 MB），`versionName=3.18.1`、`versionCode=274` 与正式签名（`CN=QYReader`）已核验且与 3.18.0 一致；构建提示 NDK 版本差异，未连接 Android 真机，已合并至 `main`。
+
+- 2026-12-27（v3.18.0+273）：优化UI 分支已快进到主分支 cb3f965，保留 3.17.1 的分片同步、字体分类和正文排版修复。统一主题控件、搜索与选中态，宽屏切换侧栏，手机底栏避开手势区。首页增加阅读概览、续读进度和隐藏卡片恢复入口。书架支持作者与标签搜索、快捷导入和缺图书名封面。设置支持搜索及恢复跟随系统。调整统计卡片、阅读工具栏与全书搜索，修复旧搜索结果覆盖、高亮片段越界及大字号书脊溢出。flutter analyze 无问题，914 项测试通过。四个主页面使用示例数据检查 390 dp 亮色与 320 dp 暗色 1.5 倍字号，预览见 `qyreader/QYReader-v3.18.0-preview.html`。Android Release APK 版本与签名已核验，证书与 3.17.1 一致。构建提示 NDK 版本差异，未连接 Android 真机，已合并至 `main`。
 
 - 2026-12-27（v3.17.1+272）：修复两项阅读排版问题：① 正文字体底部装饰线（虚线/实线/波浪线）改为 `_BodyFontLine` 自定义绘制在文字紧框下方 `4px` 处（`kBodyUnderlineGap = 4.0`），不再紧贴中文字形底部，且自动跳过段首缩进、标题与图片；② 修复首行缩进不足 2 字的问题（实测 `ai楷` 原仅缩进 `33px ≈ 1.48 字`）：`ReaderTypeSpec._calibratedIndentSpacing` 改为直接测量与真实渲染一致的三段 span（`\uFEFF` + `n` 个 NBSP + 汉字）并通过两点线性标定字距（兼顾正向字距），新字体加载完成后自动清空缩进缓存，`ai楷` 实测精确恢复至 `44px = 2.00 字`。analyze 0 issues、66 项阅读器测试全绿，已合并至 `main`。
 
@@ -2022,3 +2026,7 @@ qyreader/        APK 归档目录
 - 2026-12-24（v3.17.1+272）：彻底去掉 `ops/` 小文件目录，切换为纯「一本书一个分片（`shards/<bookId>.json`）+ 单文件墓碑（`tombstones.json`）」合并同步，实现 `BookShard.merge()` 无损合并（含会话并集与进度最远值保留）；analyze 0 issues、48 项同步测试全绿，已合并至 `D:\Github\QYReader`。
 
 - 2026-12-27（v3.17.1+272）：正文字体下划线改为 `_BodyFontLine` 自绘并向下留白 `4px`，首行缩进改为三段 span 实测两点标定（修复 `ai楷` 仅缩 1.48 字问题，精确对齐 2 字），字体加载后清缓存；analyze 0 issues、66 项测试全绿，已合并至 `D:\Github\QYReader`。
+
+- 2026-12-27（v3.18.0+273）：合入 3.17.1，统一常用页面视觉与交互，优化书架、阅读器、统计和设置搜索，增加宽屏导航及窄屏适配。静态检查与 914 项测试通过，归档并验证正式签名 `qyreader/QYReader-v3.18.0-20261227-ui-navigation.apk`，界面预览 `qyreader/QYReader-v3.18.0-preview.html`。
+
+- 2026-12-27（v3.18.1+274）：阅读目录支持打开时首帧定位到当前页所在章节并高亮当前标题（共享 XHTML / 跳过空章按 `tocIndex` 精准对齐，支持大字号适配、自由滚动与重开重新定位）；`flutter analyze` 0 issues、全量 919 项测试通过，归档并核验正式签名 `qyreader/QYReader-v3.18.1-20261227-toc-locate.apk`（36.06 MB），已合并至 `D:\Github\QYReader`（`main`）。

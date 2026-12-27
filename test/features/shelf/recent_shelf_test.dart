@@ -53,6 +53,26 @@ void main() {
     expect(find.byType(PressableScale), findsWidgets);
   });
 
+  testWidgets('大字号下长书名不会越过书架，读屏保留完整书名', (tester) async {
+    const title = '一间只属于自己的房间';
+    await tester.pumpWidget(
+      _host(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.6)),
+          child: RecentShelf(
+            items: [_item('a', title)],
+            onOpen: (_) {},
+            onManage: (_) {},
+            onHide: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.bySemanticsLabel(title), findsOneWidget);
+  });
+
   testWidgets('点书脊打开对应书籍，长按进入管理', (tester) async {
     Book? opened;
     Book? managed;

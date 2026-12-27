@@ -14,6 +14,7 @@ import 'widgets/category_actions.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/transitions/book_open_transition.dart';
+import '../../core/widgets/app_search_field.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../domain/entities/book.dart';
@@ -42,14 +43,16 @@ import 'widgets/sync_sheet.dart';
 
 /// 首页：书架。
 class ShelfPage extends ConsumerStatefulWidget {
-  const ShelfPage({super.key});
+  const ShelfPage({this.active = true, super.key});
+
+  final bool active;
 
   @override
   ConsumerState<ShelfPage> createState() => _ShelfPageState();
 }
 
 class _ShelfPageState extends ConsumerState<ShelfPage> {
-  /// 书名搜索词（空 = 不搜索）。
+  /// 书架搜索词（空 = 不搜索）。
   String _query = '';
 
   /// 星级 / 标签筛选（与搜索叠加）。
@@ -324,6 +327,31 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
     }
 
     final scheme = Theme.of(context).colorScheme;
+    Widget tab(String? value, String title) {
+      final active = selectedTab == value;
+      return Semantics(
+        key: _tabKeys.putIfAbsent(value ?? '\u0000root', GlobalKey.new),
+        selected: active,
+        child: TextButton(
+          onPressed: () => _selectShelfTab(value),
+          style: TextButton.styleFrom(
+            backgroundColor: active ? scheme.primary : Colors.transparent,
+            foregroundColor: active
+                ? scheme.onPrimary
+                : scheme.onSurfaceVariant,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          child: Text(
+            title,
+            style: TextStyle(
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ),
+      );
+    }
 
     ref.listen<String>(shelfCategoryFilterProvider, _onCategoryFilterChanged);
     ref.listen<ImportState>(importControllerProvider, (prev, next) {
@@ -389,6 +417,16 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
         actions: _selectionMode
             ? const [SizedBox(width: 8)]
             : [
+                if (filter.isEmpty && allItems.isNotEmpty)
+                  IconButton(
+                    tooltip: '导入书籍',
+                    icon: const Icon(Icons.add_rounded),
+                    onPressed: importing
+                        ? null
+                        : () => ref
+                              .read(importControllerProvider.notifier)
+                              .importFromPicker(),
+                  ),
                 IconButton(
                   key: const ValueKey('shelf-sync-button'),
                   tooltip: _syncing ? '正在同步' : '同步',
@@ -417,7 +455,7 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                 ),
                 PopupMenuButton<String>(
                   tooltip: '更多',
-                  icon: const Icon(Icons.more_vert),
+                  icon: const Icon(Icons.more_horiz),
                   onSelected: (value) {
                     if (value == 'import') {
                       ref
@@ -488,7 +526,9 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
         bottom: _selectionMode
             ? null
             : PreferredSize(
-                preferredSize: Size.fromHeight(importing ? 57 : 54),
+                preferredSize: Size.fromHeight(
+                  AppSearchField.heightOf(context) + (importing ? 13 : 10),
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -498,66 +538,21 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                       child: Row(
                         children: [
                           Expanded(
-                            child: SizedBox(
-                              height: 44,
-                              child: TextField(
-                                controller: _searchController,
-                                onTapOutside: (_) =>
-                                    FocusScope.of(context).unfocus(),
-                                onChanged: (value) =>
-                                    setState(() => _query = value.trim()),
-                                textInputAction: TextInputAction.search,
-                                style: const TextStyle(fontSize: 14),
-                                decoration: InputDecoration(
-                                  hintText: '搜索书名',
-                                  hintStyle: TextStyle(
-                                    fontSize: 14,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant
-                                        .withValues(alpha: 0.7),
-                                  ),
-                                  isDense: true,
-                                  filled: true,
-                                  fillColor: Theme.of(context)
-                                      .colorScheme
-                                      .surfaceContainerHighest
-                                      .withValues(alpha: 0.55),
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    vertical: 10,
-                                  ),
-                                  prefixIcon: const Icon(
-                                    Icons.search,
-                                    size: 20,
-                                  ),
-                                  prefixIconConstraints: const BoxConstraints(
-                                    minWidth: 40,
-                                  ),
-                                  suffixIcon: _query.isEmpty
-                                      ? null
-                                      : IconButton(
-                                          tooltip: '清空搜索',
-                                          icon: const Icon(
-                                            Icons.close,
-                                            size: 18,
-                                          ),
-                                          onPressed: () {
-                                            _searchController.clear();
-                                            setState(() => _query = '');
-                                          },
-                                        ),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(14),
-                                    borderSide: BorderSide.none,
-                                  ),
-                                ),
-                              ),
+                            child: AppSearchField(
+                              controller: _searchController,
+                              hint: '书名、作者、标签',
+                              onChanged: (value) {
+                                if (_shelfScroll.hasClients) {
+                                  _shelfScroll.jumpTo(0);
+                                }
+                                setState(() => _query = value.trim());
+                              },
                             ),
                           ),
                           const SizedBox(width: 6),
                           SizedBox(
-                            width: 44,
-                            height: 44,
+                            width: 48,
+                            height: 48,
                             child: Badge(
                               isLabelVisible: _filter.active,
                               smallSize: 8,
@@ -568,8 +563,7 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                                 style: IconButton.styleFrom(
                                   backgroundColor: _filter.active
                                       ? scheme.primaryContainer
-                                      : scheme.surfaceContainerHighest
-                                            .withValues(alpha: 0.55),
+                                      : Theme.of(context).cardColor,
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(14),
                                   ),
@@ -596,40 +590,27 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
           if (!_selectionMode && filter.isEmpty)
             Row(
               children: [
-                TextButton(
-                  onPressed: () => _selectShelfTab(null),
-                  child: Text(
-                    '书架',
-                    style: TextStyle(
-                      fontWeight: selectedTab == null
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                    ),
-                  ),
-                ),
+                const SizedBox(width: 16),
+                tab(null, '书架'),
+                const SizedBox(width: 4),
                 Expanded(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
                         for (final value in tabs)
-                          TextButton(
-                            key: _tabKeys.putIfAbsent(value, GlobalKey.new),
-                            onPressed: () => _selectShelfTab(value),
-                            child: Text(
-                              value == '\u0000custom' ? '自定义' : value,
-                              style: TextStyle(
-                                fontWeight: selectedTab == value
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                            ),
-                          ),
+                          tab(value, value == '\u0000custom' ? '自定义' : value),
                       ],
                     ),
                   ),
                 ),
-                if (_customView)
+                if (_customView && MediaQuery.sizeOf(context).width < 360)
+                  IconButton(
+                    tooltip: '设置筛选',
+                    onPressed: () => _configureCustomView(allItems),
+                    icon: const Icon(Icons.tune),
+                  )
+                else if (_customView)
                   TextButton.icon(
                     onPressed: () => _configureCustomView(allItems),
                     icon: const Icon(Icons.tune),
@@ -703,12 +684,15 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
               error: (error, stack) => EmptyState(
                 icon: Icons.error_outline,
                 title: '书架加载失败',
-                message: '$error',
+                message: '暂时无法读取书架，请重试。',
+                actionLabel: '重试',
+                onAction: () => ref.invalidate(shelfItemsProvider),
               ),
               data: (list) => list.isEmpty && _extraPaths.isEmpty
                   ? EmptyState(
                       icon: Icons.auto_stories_outlined,
                       title: '书架空空如也',
+                      actionIcon: Icons.add_rounded,
                       message: '导入 EPUB / AZW3 / MOBI / TXT / Markdown，开始阅读之旅',
                       actionLabel: '选择文件（可多选）',
                       onAction: importing
@@ -717,38 +701,46 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                                 .read(importControllerProvider.notifier)
                                 .importFromPicker(),
                     )
-                  : _BookShelf(
-                      items: _customView
-                          ? list
-                                .where(
-                                  (item) =>
-                                      (_customCategory.isEmpty ||
-                                          categoryUnderPath(
-                                            item.book.category?.trim() ?? '',
-                                            _customCategory,
-                                          )) &&
-                                      _customFilter.matches(item.book),
-                                )
-                                .toList()
-                          : selectedTab == null
-                          ? list
-                          : list.where(matchesTab).toList(),
-                      customView: _customView || selectedTab != null,
-                      extraPaths: _extraPaths,
-                      onManageCategory: (category) async {
-                        await manageCategory(context, ref, category: category);
-                        await _loadCategories();
-                      },
-                      controller: _shelfScroll,
-                      filter: filter,
-                      query: _query,
-                      shelfFilter: _filter,
-                      onClearFilter: () =>
-                          setState(() => _filter = const ShelfFilter()),
-                      selectionMode: _selectionMode,
-                      selectedBookIds: _selectedBookIds,
-                      onToggleSelect: _toggleSelect,
-                      onExitSelection: _exitSelection,
+                  : LayoutBuilder(
+                      builder: (context, constraints) => _BookShelf(
+                        availableWidth: constraints.maxWidth,
+                        active: widget.active,
+                        items: _customView
+                            ? list
+                                  .where(
+                                    (item) =>
+                                        (_customCategory.isEmpty ||
+                                            categoryUnderPath(
+                                              item.book.category?.trim() ?? '',
+                                              _customCategory,
+                                            )) &&
+                                        _customFilter.matches(item.book),
+                                  )
+                                  .toList()
+                            : selectedTab == null
+                            ? list
+                            : list.where(matchesTab).toList(),
+                        customView: _customView || selectedTab != null,
+                        extraPaths: _extraPaths,
+                        onManageCategory: (category) async {
+                          await manageCategory(
+                            context,
+                            ref,
+                            category: category,
+                          );
+                          await _loadCategories();
+                        },
+                        controller: _shelfScroll,
+                        filter: filter,
+                        query: _query,
+                        shelfFilter: _filter,
+                        onClearFilter: () =>
+                            setState(() => _filter = const ShelfFilter()),
+                        selectionMode: _selectionMode,
+                        selectedBookIds: _selectedBookIds,
+                        onToggleSelect: _toggleSelect,
+                        onExitSelection: _exitSelection,
+                      ),
                     ),
             ),
           ),
@@ -966,6 +958,8 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
 /// 一本都没读过时整段不出现。
 class _BookShelf extends ConsumerWidget {
   const _BookShelf({
+    required this.availableWidth,
+    required this.active,
     required this.items,
     required this.customView,
     required this.extraPaths,
@@ -982,6 +976,8 @@ class _BookShelf extends ConsumerWidget {
   });
 
   final List<ShelfItem> items;
+  final double availableWidth;
+  final bool active;
   final bool customView;
   final List<String> extraPaths;
   final ValueChanged<String> onManageCategory;
@@ -992,7 +988,7 @@ class _BookShelf extends ConsumerWidget {
   /// 正在看的分类（'' = 书架首屏：分类格 + 没有分类的书）。
   final String filter;
 
-  /// 书名搜索词（空 = 不搜索；搜索时只摆命中的书，不摆分类）。
+  /// 书架搜索词（空 = 不搜索；搜索时只摆命中的书，不摆分类）。
   final String query;
 
   /// 星级 / 标签筛选（与搜索叠加）。
@@ -1058,7 +1054,11 @@ class _BookShelf extends ConsumerWidget {
     final matches = <ShelfItem>[
       for (final item in scoped)
         if ((!searching ||
-                item.book.title.toLowerCase().contains(lowerQuery)) &&
+                item.book.title.toLowerCase().contains(lowerQuery) ||
+                (item.book.author ?? '').toLowerCase().contains(lowerQuery) ||
+                item.book.tags.any(
+                  (tag) => tag.toLowerCase().contains(lowerQuery),
+                )) &&
             shelfFilter.matches(item.book))
           item,
     ];
@@ -1071,25 +1071,19 @@ class _BookShelf extends ConsumerWidget {
     // 「最近在读」只在书架首屏、且没在搜索 / 筛选时出现。
     // 展示几本按屏幕宽度算：能摆几本摆几本，放不满时整排居中。
     final recent = !flatMode && filter.isEmpty
-        ? recentShelfVisibleItems(
-            recentlyReadItems(items),
-            MediaQuery.sizeOf(context).width,
-          )
+        ? recentShelfVisibleItems(recentlyReadItems(items), availableWidth)
         : const <ShelfItem>[];
     final recentVisible = ref.watch(recentShelfVisibleProvider);
     final hasRecent = recent.isNotEmpty;
     // 一格多宽按屏宽算：默认手机上 3 个一行、平板自动加列；书架设置里
     // 也可以固定成 3/4/5 格。
-    final columns = shelfColumns(
-      MediaQuery.sizeOf(context).width - 32,
-      columns: prefs.columns,
-    );
+    final columns = shelfColumns(availableWidth - 32, columns: prefs.columns);
 
     return PopScope(
       // 多选时系统返回键先退出多选；分类里再退回首屏。
-      canPop: !selectionMode && filter.isEmpty,
+      canPop: !active || (!selectionMode && filter.isEmpty),
       onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
+        if (didPop || !active) return;
         if (selectionMode) {
           onExitSelection();
         } else {
@@ -1101,7 +1095,31 @@ class _BookShelf extends ConsumerWidget {
       child: CustomScrollView(
         key: const PageStorageKey('shelf-scroll'),
         controller: controller,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
+          if ((searching || filtering) && matches.isNotEmpty && !selectionMode)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '找到 ${matches.length} 本书',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                    ),
+                    if (filtering)
+                      TextButton.icon(
+                        key: const ValueKey('shelf-filter-clear'),
+                        onPressed: onClearFilter,
+                        icon: const Icon(Icons.close, size: 16),
+                        label: const Text('清除筛选'),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           if (hasRecent)
             SliverToBoxAdapter(
               // 独立图层：竖向滚动时最近在读整条只需要平移，不必每帧重画

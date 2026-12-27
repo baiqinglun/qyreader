@@ -158,6 +158,11 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('没有匹配的作者'), findsOneWidget);
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    final field = find.byKey(const ValueKey('authors-search'));
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.text('刘慈欣'), findsOneWidget);
   });
 
   testWidgets('点作者卡进作者书籍页，列出名下全部书籍；点书进书籍详情', (tester) async {

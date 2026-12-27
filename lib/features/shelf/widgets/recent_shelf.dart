@@ -254,7 +254,8 @@ class _BookSpine extends StatelessWidget {
     const fontSize = 10.5;
     const lineHeight = 1.14;
     // 竖排每字占「字号 × 行高」，按书脊高度算最多能放几个字（留出饰线与内边距）
-    final maxChars = ((height - 26) / (fontSize * lineHeight)).floor();
+    final scaledSize = MediaQuery.textScalerOf(context).scale(fontSize);
+    final maxChars = ((height - 26) / (scaledSize * lineHeight).ceil()).floor();
 
     final Widget titleWidget = _hasCjk(title)
         ? _VerticalTitle(
@@ -315,7 +316,15 @@ class _BookSpine extends StatelessWidget {
             children: [
               _spineRule(),
               const SizedBox(height: 5),
-              Expanded(child: Center(child: titleWidget)),
+              Expanded(
+                child: Center(
+                  child: Semantics(
+                    label: title,
+                    excludeSemantics: true,
+                    child: FittedBox(fit: BoxFit.scaleDown, child: titleWidget),
+                  ),
+                ),
+              ),
               const SizedBox(height: 5),
               _spineRule(),
             ],

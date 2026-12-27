@@ -126,6 +126,25 @@ Future<void> _pumpHome(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('卡片全部隐藏时提供直接恢复入口', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'home.cards.hidden': [
+        'overview',
+        'continue',
+        'recommendations',
+        'today',
+        'year',
+      ],
+    });
+    await _pumpHome(tester, [], []);
+    await tester.tap(find.text('管理首页卡片'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('累计阅读'));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-overview-card')), findsOneWidget);
+  });
+
   testWidgets('切回首页保留上次推荐，手动刷新才重新获取', (tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1;

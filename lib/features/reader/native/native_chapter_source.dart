@@ -54,6 +54,7 @@ class NativeParagraph {
 class NativeChapter {
   NativeChapter._({
     required this.idx,
+    required this.tocIndex,
     required this.title,
     required this.href,
     required String text,
@@ -72,6 +73,7 @@ class NativeChapter {
   /// 从解析结果构造（紧凑数组）。
   factory NativeChapter.fromCompact({
     required int idx,
+    int? tocIndex,
     required String title,
     required String href,
     required String text,
@@ -88,6 +90,7 @@ class NativeChapter {
     if (paragraphStarts.isEmpty && text.trim().isNotEmpty) {
       return NativeChapter._(
         idx: idx,
+        tocIndex: tocIndex ?? idx,
         title: title,
         href: href,
         text: text.trim(),
@@ -103,6 +106,7 @@ class NativeChapter {
     }
     return NativeChapter._(
       idx: idx,
+      tocIndex: tocIndex ?? idx,
       title: title,
       href: href,
       text: text,
@@ -174,6 +178,9 @@ class NativeChapter {
 
   /// 章序号（0 基，与解析出的 spine 顺序一致）。
   final int idx;
+
+  /// 原书目录序号。原生阅读跳过空章节后，正文序号 idx 可能与它不同。
+  final int tocIndex;
 
   /// 章标题。
   final String title;
@@ -379,6 +386,7 @@ final nativeChaptersProvider =
       for (final c in parsed.chapters) {
         final chapter = NativeChapter.fromCompact(
           idx: out.length,
+          tocIndex: c.idx,
           title: c.title.isEmpty ? '第 ${out.length + 1} 章' : c.title,
           href: c.href,
           text: c.layoutText.isEmpty ? c.bodyText : c.layoutText,
@@ -396,6 +404,21 @@ final nativeChaptersProvider =
       }
       return out;
     });
+
+/// 目录可包含空章节，且同一个 XHTML 可能对应多个标题。
+/// 优先按原目录序号和路径匹配，旧版目录与解析结果不一致时回退到路径。
+NativeChapter? nativeChapterForToc(
+  List<NativeChapter> chapters,
+  BookChapter entry,
+) {
+  NativeChapter? firstMatch;
+  for (final chapter in chapters) {
+    if (chapter.href != entry.href) continue;
+    if (chapter.tocIndex == entry.idx) return chapter;
+    firstMatch ??= chapter;
+  }
+  return firstMatch;
+}
 
 /// 是否是前置页（扉页/版权/书名页/目录等）。
 bool isFrontMatterTitle(String title) {

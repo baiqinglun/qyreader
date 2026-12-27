@@ -253,6 +253,25 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('书架按作者和标签匹配，忽略大小写并能恢复完整书架', (tester) async {
+    final a = _item('a', tags: ['旅行']);
+    await pumpShelf(tester, [
+      ShelfItem(book: a.book.copyWith(author: 'Alice')),
+      _item('b'),
+    ]);
+    expect(find.byTooltip('导入书籍'), findsOneWidget);
+    for (final term in ['alice', '旅行']) {
+      await tester.enterText(find.byType(TextField), term);
+      await tester.pumpAndSettle();
+      expect(find.text('找到 1 本书'), findsOneWidget);
+      expect(find.byKey(const ValueKey('book-a')), findsOneWidget);
+      expect(find.byKey(const ValueKey('book-b')), findsNothing);
+    }
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BookCard), findsNWidgets(2));
+  });
+
   testWidgets('导入入口在右上角展开菜单里，书架不再有悬浮按钮', (tester) async {
     await pumpShelf(tester, [_item('a'), _item('b')]);
 

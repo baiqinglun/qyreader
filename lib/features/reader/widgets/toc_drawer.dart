@@ -1,5 +1,7 @@
-/// 目录抽屉：目录 / 书签 / 标注三 Tab，条目 stagger，当前章高亮。
+/// 目录抽屉：目录 / 书签 / 标注三 Tab，打开时定位并高亮当前章。
 library;
+
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -11,6 +13,8 @@ import '../../../domain/entities/book.dart';
 import '../../../domain/entities/bookmark.dart';
 import 'annotation_tab.dart';
 
+const _listPadding = 8.0;
+
 /// 目录抽屉。
 class TocDrawer extends StatelessWidget {
   const TocDrawer({
@@ -18,6 +22,7 @@ class TocDrawer extends StatelessWidget {
     required this.theme,
     required this.chapters,
     required this.currentHref,
+    required this.currentChapterIndex,
     required this.bookmarks,
     required this.annotations,
     required this.onDismiss,
@@ -45,8 +50,9 @@ class TocDrawer extends StatelessWidget {
   /// 章节列表。
   final List<BookChapter> chapters;
 
-  /// 当前可视页 href（高亮当前章）。
+  /// 当前标题按原目录序号定位，路径用于校验及兼容旧进度。
   final String? currentHref;
+  final int? currentChapterIndex;
 
   /// 书签列表。
   final List<Bookmark> bookmarks;
@@ -58,7 +64,7 @@ class TocDrawer extends StatelessWidget {
   final VoidCallback onDismiss;
 
   /// 点击章节跳转。
-  final void Function(String href) onChapter;
+  final ValueChanged<BookChapter> onChapter;
 
   /// 跳转到书签 locator（会改变阅读进度）。
   final void Function(String locatorJson) onGotoLocator;
@@ -114,6 +120,7 @@ class TocDrawer extends StatelessWidget {
                     theme: theme,
                     chapters: chapters,
                     currentHref: currentHref,
+                    currentChapterIndex: currentChapterIndex,
                     bookmarks: bookmarks,
                     annotations: annotations,
                     onDismiss: onDismiss,
@@ -143,6 +150,7 @@ class _Panel extends StatelessWidget {
     required this.theme,
     required this.chapters,
     required this.currentHref,
+    required this.currentChapterIndex,
     required this.bookmarks,
     required this.annotations,
     required this.onDismiss,
@@ -163,10 +171,11 @@ class _Panel extends StatelessWidget {
   final ReadingTheme theme;
   final List<BookChapter> chapters;
   final String? currentHref;
+  final int? currentChapterIndex;
   final List<Bookmark> bookmarks;
   final List<Annotation> annotations;
   final VoidCallback onDismiss;
-  final void Function(String href) onChapter;
+  final ValueChanged<BookChapter> onChapter;
   final void Function(String locatorJson) onGotoLocator;
   final void Function(String locatorJson) onGotoAnnotation;
   final void Function(String id) onDeleteBookmark;
@@ -206,6 +215,7 @@ class _Panel extends StatelessWidget {
                   ),
                   const Spacer(),
                   IconButton(
+                    tooltip: '关闭目录',
                     onPressed: onDismiss,
                     icon: Icon(Icons.close, color: theme.chromeForeground),
                   ),
@@ -244,30 +254,49 @@ class _Panel extends StatelessWidget {
   }
 
   Widget _buildToc() {
-    return chapters.isEmpty
-        ? Center(
-            child: Text(
-              '本书没有目录信息',
-              style: TextStyle(color: theme.chromeForeground),
-            ),
-          )
-        : ListView.builder(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            itemCount: chapters.length,
-            itemBuilder: (context, index) {
-              final chapter = chapters[index];
-              final isCurrent = chapter.href == currentHref;
-              return _AnimatedRow(
-                index: index,
-                child: _ChapterRow(
-                  chapter: chapter,
-                  isCurrent: isCurrent,
-                  theme: theme,
-                  onTap: () => onChapter(chapter.href),
-                ),
-              );
-            },
-          );
+    if (chapters.isEmpty) {
+      return Center(
+        child: Text(
+          '本书没有目录信息',
+          style: TextStyle(color: theme.chromeForeground),
+        ),
+      );
+    }
+    final href = currentHref;
+    final hasHref = href != null && href.isNotEmpty;
+    var current = chapters.indexWhere(
+      (c) => c.idx == currentChapterIndex && (!hasHref || c.href == href),
+    );
+    if (current < 0 && hasHref) {
+      current = chapters.indexWhere((c) => c.href == href);
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 单行标题按系统字号计算行高。直接从目标偏移构建，长目录也无需逐项测量。
+        final extent = math.max(
+          48.0,
+          (MediaQuery.textScalerOf(context).scale(15) * 1.4 + 24)
+              .ceilToDouble(),
+        );
+        final height = constraints.maxHeight;
+        final total = chapters.length * extent + 2 * _listPadding;
+        final offset = current < 0
+            ? 0.0
+            : (_listPadding + (current + .5) * extent - height / 2)
+                  .clamp(0.0, math.max(0.0, total - height))
+                  .toDouble();
+        return _ChapterList(
+          key: ValueKey((current, extent, height, chapters.length)),
+          initialOffset: offset,
+          extent: extent,
+          chapters: chapters,
+          current: current,
+          theme: theme,
+          onChapter: onChapter,
+        );
+      },
+    );
   }
 
   Widget _buildBookmarks() {
@@ -343,91 +372,108 @@ class _Panel extends StatelessWidget {
   }
 }
 
-class _AnimatedRow extends StatelessWidget {
-  const _AnimatedRow({required this.index, required this.child});
-
-  final int index;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final motion = context.motion;
-    final delayMs = (index * 12).clamp(0, 300);
-    final total = motion.standard + Duration(milliseconds: delayMs);
-    final begin = delayMs / total.inMilliseconds;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: total,
-      curve: Interval(begin, 1, curve: motion.enter),
-      builder: (context, value, child) => Opacity(
-        opacity: value,
-        child: Transform.translate(
-          offset: Offset(-16 * (1 - value), 0),
-          child: child,
-        ),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _ChapterRow extends StatelessWidget {
-  const _ChapterRow({
-    required this.chapter,
-    required this.isCurrent,
+class _ChapterList extends StatefulWidget {
+  const _ChapterList({
+    required this.initialOffset,
+    required this.extent,
+    required this.chapters,
+    required this.current,
     required this.theme,
-    required this.onTap,
+    required this.onChapter,
+    super.key,
   });
 
-  final BookChapter chapter;
-  final bool isCurrent;
+  final double initialOffset;
+  final double extent;
+  final List<BookChapter> chapters;
+  final int current;
   final ReadingTheme theme;
-  final VoidCallback onTap;
+  final ValueChanged<BookChapter> onChapter;
+
+  @override
+  State<_ChapterList> createState() => _ChapterListState();
+}
+
+class _ChapterListState extends State<_ChapterList> {
+  // 同一次打开允许自由浏览，重新打开时不恢复上次手动滚动的位置。
+  late final _scroll = ScrollController(
+    initialScrollOffset: widget.initialOffset,
+    keepScrollOffset: false,
+  );
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final fg = theme.chromeForeground;
-    return InkWell(
-      onTap: onTap,
-      child: Container(
-        padding: EdgeInsets.only(
-          left: 16.0 + chapter.level * 16,
-          right: 16,
-          top: 12,
-          bottom: 12,
-        ),
-        child: Row(
-          children: [
-            // 当前章左侧竖条 0→3px
-            TweenAnimationBuilder<double>(
-              tween: Tween(end: isCurrent ? 3 : 0),
-              duration: context.motion.quick,
-              curve: Curves.easeOutCubic,
-              builder: (context, value, _) => Container(
-                width: value,
-                height: 16,
-                margin: const EdgeInsets.only(right: 8),
-                decoration: BoxDecoration(
-                  color: theme.accent,
-                  borderRadius: BorderRadius.circular(2),
+    final theme = widget.theme;
+    return ListView.builder(
+      key: const ValueKey('toc-chapters'),
+      controller: _scroll,
+      padding: const EdgeInsets.symmetric(vertical: _listPadding),
+      itemExtent: widget.extent,
+      itemCount: widget.chapters.length,
+      itemBuilder: (context, index) {
+        final chapter = widget.chapters[index];
+        final selected = index == widget.current;
+        return Semantics(
+          key: ValueKey('toc-chapter-${chapter.idx}'),
+          selected: selected,
+          button: true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: Material(
+              color: selected
+                  ? theme.accent.withValues(alpha: .13)
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => widget.onChapter(chapter),
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: 8 + 16.0 * chapter.level.clamp(0, 6),
+                    right: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 3,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          color: selected ? theme.accent : Colors.transparent,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          chapter.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            height: 1.4,
+                            color: selected
+                                ? theme.accent
+                                : theme.chromeForeground,
+                            fontWeight: selected
+                                ? FontWeight.w700
+                                : FontWeight.w400,
+                            fontSize: 15,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-            Expanded(
-              child: Text(
-                chapter.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: isCurrent ? theme.accent : fg,
-                  fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
-                  fontSize: 15,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

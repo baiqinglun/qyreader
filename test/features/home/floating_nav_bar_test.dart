@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/features/home/home_tabs.dart';
+import 'package:qy_reader/features/home/home_shell.dart';
 import 'package:qy_reader/features/home/widgets/floating_nav_bar.dart';
 
 Widget _host(Widget child) => MaterialApp(
@@ -13,6 +14,36 @@ Widget _host(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('窗口变化时切换侧栏并保留输入，窄屏避开手势区', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.padding = FakeViewPadding(bottom: 32);
+    addTearDown(tester.view.reset);
+    final picked = <int>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AdaptiveHomeNavigation(
+          index: 0,
+          onSelect: picked.add,
+          child: const TextField(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(find.byKey(const ValueKey('nav-bar'))).dy,
+      lessThanOrEqualTo(688),
+    );
+    await tester.enterText(find.byType(TextField), '保留输入');
+    tester.view.physicalSize = const Size(1024, 720);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    expect(find.text('保留输入'), findsOneWidget);
+    await tester.tap(find.text('统计'));
+    await tester.pumpAndSettle();
+    expect(picked, [2]);
+  });
+
   testWidgets('选中胶囊从第 1 格滑到第 2 格', (tester) async {
     var index = 0;
     await tester.pumpWidget(

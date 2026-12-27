@@ -122,11 +122,17 @@ class _HomeShellState extends ConsumerState<HomeShell> with RouteAware {
     super.dispose();
   }
 
+  void _select(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (index != _index) setState(() => _index = index);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      // 各页面自带 AppBar，这里只放内容 + 底部导航
-      body: Stack(
+    return AdaptiveHomeNavigation(
+      index: _index,
+      onSelect: _select,
+      child: Stack(
         children: [
           IndexedStack(
             index: _index,
@@ -134,9 +140,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with RouteAware {
               HomePage(
                 key: ValueKey('home-$_shownTick'),
                 active: _index == HomeTab.home.index,
-                onSelectTab: (tab) => setState(() => _index = tab.index),
+                onSelectTab: (tab) => _select(tab.index),
               ),
-              const ShelfPage(),
+              ShelfPage(active: _index == HomeTab.shelf.index),
               StatsPage(
                 key: ValueKey('stats-$_shownTick'),
                 active: _index == HomeTab.stats.index,
@@ -147,17 +153,55 @@ class _HomeShellState extends ConsumerState<HomeShell> with RouteAware {
           const Positioned(right: 16, bottom: 12, child: GlobalTtsBar()),
         ],
       ),
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
+    );
+  }
+}
+
+/// 两种布局共用同一个内容节点，窗口跨过分界时保留阅读列表和输入状态。
+class AdaptiveHomeNavigation extends StatelessWidget {
+  const AdaptiveHomeNavigation({
+    required this.index,
+    required this.onSelect,
+    required this.child,
+    super.key,
+  });
+
+  final int index;
+  final ValueChanged<int> onSelect;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 900 && size.height >= 520;
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: Row(
         children: [
-          RepaintBoundary(
-            child: FloatingNavBar(
-              index: _index,
-              onSelect: (i) => setState(() => _index = i),
+          if (wide)
+            NavigationRail(
+              backgroundColor: Theme.of(context).cardColor,
+              indicatorColor: scheme.primaryContainer,
+              labelType: NavigationRailLabelType.all,
+              selectedIndex: index,
+              onDestinationSelected: onSelect,
+              destinations: [
+                for (final item in kHomeTabs)
+                  NavigationRailDestination(
+                    icon: Icon(item.icon),
+                    selectedIcon: Icon(item.selected),
+                    label: Text(item.label),
+                  ),
+              ],
             ),
-          ),
+          Expanded(key: const ValueKey('home-content'), child: child),
         ],
       ),
+      bottomNavigationBar: wide
+          ? null
+          : RepaintBoundary(
+              child: FloatingNavBar(index: index, onSelect: onSelect),
+            ),
     );
   }
 }

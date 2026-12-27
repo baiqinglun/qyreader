@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router.dart';
+import '../../core/widgets/app_search_field.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/entities/reading_stats.dart';
 import '../my_reading/my_reading_page.dart';
@@ -36,8 +37,6 @@ class _NotesOverviewPageState extends ConsumerState<NotesOverviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final items =
         ref.watch(shelfItemsProvider).valueOrNull ?? const <ShelfItem>[];
     final annotations =
@@ -99,23 +98,11 @@ class _NotesOverviewPageState extends ConsumerState<NotesOverviewPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: TextField(
-              key: const ValueKey('notes-search'),
+            child: AppSearchField(
+              fieldKey: const ValueKey('notes-search'),
               controller: _search,
+              hint: '搜索 $totalNotes 条笔记',
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: '搜索 $totalNotes 条笔记',
-                prefixIcon: const Icon(Icons.search),
-                filled: true,
-                fillColor: theme.brightness == Brightness.dark
-                    ? scheme.surfaceContainerHigh
-                    : const Color(0xFFE9EBF1),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 4),
-              ),
             ),
           ),
           Expanded(

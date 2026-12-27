@@ -1,4 +1,4 @@
-/// 应用亮/暗主题。Material 3，以「青阅」品牌青绿色为种子色。
+/// 应用亮/暗主题。Material 3，跟随用户选择的主题色。
 library;
 
 import 'package:flutter/material.dart';
@@ -9,10 +9,10 @@ import 'motion.dart';
 class AppTheme {
   AppTheme._();
 
-  /// 默认主色：参考稿的亮蓝。
+  /// 默认主色：亮蓝。
   static const Color defaultSeed = Color(0xFF1E7BFF);
 
-  /// 亮色页面底色：带一点紫的浅灰，白卡片浮在上面（参考稿）。
+  /// 亮色页面底色：带一点紫的浅灰，白卡片浮在上面。
   static const Color lightBackground = Color(0xFFF3F4F9);
 
   /// 亮色主题。
@@ -25,8 +25,48 @@ class AppTheme {
 
   static ThemeData _base(Brightness brightness, Color seed) {
     final dark = brightness == Brightness.dark;
-    final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+    );
+    final panel = dark ? scheme.surfaceContainerLow : Colors.white;
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+    );
+    final popupShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+    );
     return ThemeData(
+      cardColor: panel,
+      dividerTheme: DividerThemeData(
+        color: scheme.outlineVariant.withValues(alpha: 0.55),
+        thickness: 1,
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(shape: buttonShape),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(shape: buttonShape),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: panel,
+        shape: popupShape,
+        surfaceTintColor: Colors.transparent,
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        shape: buttonShape,
+        color: panel,
+        elevation: 4,
+        shadowColor: scheme.shadow.withValues(alpha: 0.24),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: panel,
+        modalBackgroundColor: panel,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        dragHandleColor: scheme.outlineVariant,
+      ),
       useMaterial3: true,
       colorScheme: scheme,
       scaffoldBackgroundColor: dark ? scheme.surface : lightBackground,
@@ -48,18 +88,19 @@ class AppTheme {
       // PlatformViewLayer 不进合成树，WebView 视图不创建、页面只剩背景色（实测
       // Android 17 模拟器整页空白）。这里用纯 Fade/Slide 转场（无快照），
       // 缓动统一走「慢快慢」贝塞尔 [kSmoothCurve]。
-      pageTransitionsTheme: const PageTransitionsTheme(builders: {
-        TargetPlatform.android: SmoothPageTransitionsBuilder(),
-        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.windows: SmoothPageTransitionsBuilder(),
-      }),
-      // 参考稿：大圆角白卡片、无描边、极轻阴影。
-      cardTheme: CardThemeData(
-        elevation: 0,
-        color: dark ? scheme.surfaceContainerLow : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: SmoothPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: SmoothPageTransitionsBuilder(),
+        },
       ),
-      snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+      cardTheme: CardThemeData(elevation: 0, color: panel, shape: popupShape),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: buttonShape,
+        elevation: 2,
+      ),
     );
   }
 }

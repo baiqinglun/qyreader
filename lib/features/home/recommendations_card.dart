@@ -32,9 +32,7 @@ class RecommendationsCard extends ConsumerWidget {
       key: const ValueKey('home-recommendations-card'),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: theme.brightness == Brightness.dark
-            ? theme.colorScheme.surfaceContainerLow
-            : Colors.white,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -103,7 +101,7 @@ class RecommendationsCard extends ConsumerWidget {
                 );
               }
               return SizedBox(
-                height: 200,
+                height: 140 + MediaQuery.textScalerOf(context).scale(14) * 4.5,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
                   itemCount: books.length,

@@ -1778,27 +1778,19 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     state.jumpToChapter(idx, offset: offset);
   }
 
-  void _onChapterTap(String href) {
+  void _onChapterTap(BookChapter entry) {
     setState(() {
       _tocOpen = false;
       _chromeVisible = false;
     });
     if (_useNative(ref.read(readingSettingsControllerProvider))) {
-      final book = _controllerState.book;
-      final chapters = book == null
-          ? null
-          : ref.read(nativeChaptersProvider(NativeChaptersKey.of(book))).value;
-      if (chapters != null) {
-        for (var i = 0; i < chapters.length; i++) {
-          if (chapters[i].href == href) {
-            _nativeKey.currentState?.jumpToChapter(i);
-            return;
-          }
-        }
-      }
+      final view = _nativeKey.currentState;
+      if (view == null) return;
+      final target = nativeChapterForToc(view.widget.chapters, entry);
+      if (target != null) view.jumpToChapter(target.idx);
       return;
     }
-    _visible.bridge?.gotoHref(href);
+    _visible.bridge?.gotoHref(entry.href);
     _resetHiddenSync();
   }
 
@@ -2684,7 +2676,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   /// 隐藏时贴回右下角；与主页控件共用同一右下角锚点。
   void _syncFloatingTtsInset(bool ttsActive) {
     final inset = ttsActive && _chromeVisible && _controllerState.book != null
-        ? 88.0
+        ? 52 + _BottomBar.actionsHeight(context)
         : 0.0;
     if (TtsBarOverlay.overlayBottomInset.value == inset) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2748,6 +2740,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(readerControllerProvider(widget.bookId));
+    // 目录使用当前可视章，不能用旧 WebView 的位置或上次落盘的阅读进度。
+    final view = _tocOpen ? _nativeKey.currentState : null;
+    final tocChapter =
+        view != null && view.currentChapter < view.widget.chapters.length
+        ? view.widget.chapters[view.currentChapter]
+        : null;
+    final location = state.currentLocator ?? state.initialLocator;
     final globalSettings = ref.watch(readingSettingsControllerProvider);
     // 精排是每本书自己的属性（`Book.preciseTypesetting`）：排版用「当前这
     // 本书」的生效值。全局设置里这个字段恒为默认值、也不进主题快照，所以
@@ -3158,7 +3157,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                     open: _tocOpen,
                     theme: theme,
                     chapters: state.chapters,
-                    currentHref: _visible.locator?.href,
+                    currentChapterIndex:
+                        tocChapter?.tocIndex ?? location?.chapterIndex,
+                    currentHref: tocChapter?.href ?? location?.href,
                     bookmarks: _bookmarks,
                     annotations: _annotations,
                     bookTitle: state.book?.title ?? '',
@@ -4072,6 +4073,9 @@ class _TopBar extends StatelessWidget {
 
 /// 底部栏：进度条 + 目录 / 进度 / 排版 / 朗读（主题入口在排版面板首个页签）。
 class _BottomBar extends StatelessWidget {
+  static double actionsHeight(BuildContext context) =>
+      56 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0, double.infinity) * 1.3;
+
   const _BottomBar({
     required this.state,
     required this.theme,
@@ -4128,6 +4132,8 @@ class _BottomBar extends StatelessWidget {
                     Expanded(
                       child: Slider(
                         value: progressValue.clamp(0.0, 1.0),
+                        semanticFormatterCallback: (value) =>
+                            '阅读进度 ${(value * 100).toStringAsFixed(1)}%',
                         // 原生模式没有 epub.js 的 locationsReady 事件，
                         // 之前这里恒为 null → 进度条一直是禁用状态（点了没反应）。
                         onChanged: onSeek,
@@ -4146,7 +4152,7 @@ class _BottomBar extends StatelessWidget {
                 ),
               ),
               SizedBox(
-                height: 52,
+                height: actionsHeight(context),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
@@ -4204,19 +4210,23 @@ class _BarItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active ? theme.accent : theme.chromeForeground;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: SizedBox(
-        width: 60,
-        height: 48,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 11, color: color)),
-          ],
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: active,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 22, color: color),
+              const SizedBox(height: 3),
+              Text(label, maxLines: 1, style: TextStyle(
+                height: 1.25, fontSize: 12, fontWeight: FontWeight.w600, color: color,
+              )),
+            ],
+          ),
         ),
       ),
     );

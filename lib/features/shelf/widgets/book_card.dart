@@ -6,7 +6,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../../../app/transitions/book_open_transition.dart';
-import '../../../../core/widgets/pressable_scale.dart';
+import '../../../core/widgets/book_cover_fallback.dart';
+import '../../../core/widgets/pressable_scale.dart';
 import '../../../../domain/entities/book.dart';
 import '../../../../domain/services/book_reviews.dart';
 import 'tag_capsule.dart';
@@ -167,34 +168,25 @@ class BookProgressBadge extends StatelessWidget {
 }
 
 class _Cover extends StatelessWidget {
-  const _Cover({this.path});
+  const _Cover({required this.title, this.path});
+
+  final String title;
 
   final String? path;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    if (path == null) {
-      return _placeholder(theme);
+    if (path == null || path!.isEmpty) {
+      return BookCoverFallback(title);
     }
     return Image.file(
       File(path!),
       fit: BoxFit.cover,
       // 内存红线：解码到卡片所需尺寸即可，不按原图分辨率解码。
       cacheWidth: 360,
-      errorBuilder: (_, __, ___) => _placeholder(theme),
+      errorBuilder: (_, __, ___) => BookCoverFallback(title),
     );
   }
-
-  Widget _placeholder(ThemeData theme) => Container(
-        color: theme.colorScheme.surfaceContainerHighest,
-        alignment: Alignment.center,
-        child: Icon(
-          Icons.menu_book_outlined,
-          size: 40,
-          color: theme.colorScheme.outline,
-        ),
-      );
 }
 
 /// 列表模式的一行：封面缩略图 + 标题/作者/进度，按开关追加评分/标签/简介/书评。
@@ -309,7 +301,7 @@ class BookListTile extends StatelessWidget {
                         kind: BookLaunchKind.card,
                         bookId: book.id,
                         solid: theme.colorScheme.surfaceContainerHighest,
-                        child: _Cover(path: book.coverPath),
+                        child: _Cover(path: book.coverPath, title: book.title),
                       ),
                     ),
                   ),
@@ -512,7 +504,7 @@ class BookCoverTile extends StatelessWidget {
               kind: BookLaunchKind.card,
               bookId: item.book.id,
               solid: theme.colorScheme.surfaceContainerHighest,
-              child: _Cover(path: item.book.coverPath),
+              child: _Cover(path: item.book.coverPath, title: item.book.title),
             ),
           ),
           if (!selecting && showProgress && item.percent > 0)
@@ -521,6 +513,7 @@ class BookCoverTile extends StatelessWidget {
               top: 6,
               child: BookProgressBadge(
                 key: ValueKey('book-progress-${item.book.id}'),
+                compact: MediaQuery.sizeOf(context).width < 360,
                 percent: item.percent,
               ),
             ),

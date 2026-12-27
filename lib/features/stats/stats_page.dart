@@ -6,12 +6,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../app/providers.dart';
-import '../../../app/router.dart';
-import '../../../app/theme/layout.dart';
-import '../../../app/theme/motion.dart';
-import '../../../core/stats_revision.dart';
-import '../../../domain/entities/reading_stats.dart';
+import '../../app/providers.dart';
+import '../../app/router.dart';
+import '../../app/theme/layout.dart';
+import '../../app/theme/motion.dart';
+import '../../core/stats_revision.dart';
+import '../../core/widgets/choice_strip.dart';
+import '../../core/widgets/empty_state.dart';
+import '../../domain/entities/reading_stats.dart';
 import '../home/home_stats.dart' show formatReadingClock;
 import 'stats_prefs.dart';
 import 'widgets/stats_period_header.dart';
@@ -32,8 +34,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   PeriodReadingStats? _period;
   StatsPeriod _granularity = StatsPeriod.day;
   DateTime _anchor = DateTime.now();
-  String? _error;
+  bool _failed = false;
   bool _loading = false;
+  int _loadId = 0;
 
   @override
   void initState() {
@@ -63,22 +66,24 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   }
 
   Future<void> _load() async {
+    final id = ++_loadId;
     if (mounted) setState(() => _loading = true);
     try {
       final repo = await ref.read(statsRepositoryProvider.future);
       final overview = await repo.overview();
       final period = await repo.periodStats(_granularity, _anchor);
-      if (!mounted) return;
+      if (!mounted || id != _loadId) return;
       setState(() {
         _overview = overview;
         _period = period;
-        _error = null;
+        _failed = false;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || id != _loadId) return;
+      debugPrint('统计加载失败：$e');
       setState(() {
-        _error = '$e';
+        _failed = true;
         _loading = false;
       });
     }
@@ -269,9 +274,14 @@ class _StatsPageState extends ConsumerState<StatsPage> {
               )
             : null,
       ),
-      body: _error != null
-          ? Center(
-              child: Text('统计加载失败：$_error', style: TextStyle(color: fg)),
+      body: _failed
+          ? EmptyState(
+              icon: Icons.insights_outlined,
+              title: '统计加载失败',
+              message: '暂时无法读取统计数据，请重试。',
+              actionIcon: Icons.refresh,
+              actionLabel: '重试',
+              onAction: _loading ? null : _load,
             )
           : stats == null || period == null
           ? Center(child: CircularProgressIndicator(color: palette.accent))
@@ -282,9 +292,9 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                   key: const PageStorageKey('stats-scroll'),
                   padding: const EdgeInsets.all(16),
                   children: [
-                    _PeriodTabs(
+                    ChoiceStrip<StatsPeriod>(
+                      choices: {for (final p in StatsPeriod.values) p: p.label},
                       selected: _granularity,
-                      theme: palette,
                       onChanged: _switchGranularity,
                     ),
                     const SizedBox(height: 12),
@@ -311,8 +321,13 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     const SizedBox(height: 20),
                     _SectionTitle(text: '时长分布', theme: palette),
                     const SizedBox(height: 10),
-                    SizedBox(
+                    Container(
                       height: 190,
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                      decoration: BoxDecoration(
+                        color: palette.chromeSurface,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
                       child: period.hasData
                           ? _BucketChart(period: period, theme: palette)
                           : _EmptyChart(theme: palette),
@@ -352,81 +367,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   }
 }
 
-/// 日/周/月/年切换。
-class _PeriodTabs extends StatelessWidget {
-  const _PeriodTabs({
-    required this.selected,
-    required this.theme,
-    required this.onChanged,
-  });
-
-  final StatsPeriod selected;
-  final _StatsPalette theme;
-  final ValueChanged<StatsPeriod> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final fg = theme.chromeForeground;
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        // 和其他页面的「分段胶囊」同款：浅色轨道 + 实心药丸。
-        color: fg.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(22),
-      ),
-      child: Row(
-        children: [
-          for (final period in StatsPeriod.values)
-            Expanded(
-              child: Semantics(
-                selected: period == selected,
-                button: true,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => onChanged(period),
-                  child: AnimatedContainer(
-                    duration: context.motion.quick,
-                    curve: kSmoothCurve,
-                    padding: const EdgeInsets.symmetric(vertical: 9),
-                    decoration: BoxDecoration(
-                      color: period == selected
-                          ? theme.chromeSurface
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(18),
-                      boxShadow: period == selected
-                          ? [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.06),
-                                blurRadius: 6,
-                                offset: const Offset(0, 2),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      period.label,
-                      style: TextStyle(
-                        color: period == selected
-                            ? theme.accent
-                            : fg.withValues(alpha: 0.7),
-                        fontSize: 13,
-                        fontWeight: period == selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 周期汇总卡片。
 class _PeriodSummary extends StatelessWidget {
   const _PeriodSummary({required this.period, required this.theme});
 
@@ -453,18 +393,22 @@ class _PeriodSummary extends StatelessWidget {
       builder: (context, constraints) {
         // 宽屏按约 210dp 一格自动分列（最多 4 列）：两列在桌面上会被
         // 拉成两张巨大的空卡片，4 列后单卡尺寸才正常。
-        final columns = (constraints.maxWidth / 210)
-            .floor()
-            .clamp(2, 4)
-            .toInt();
-        return GridView.count(
+        final scaler = MediaQuery.textScalerOf(context);
+        final columns = constraints.maxWidth >= 840 && scaler.scale(14) <= 18
+            ? 4
+            : constraints.maxWidth >= scaler.scale(14) * 18
+            ? 2
+            : 1;
+        return GridView(
           key: const ValueKey('stats-summary-grid'),
-          crossAxisCount: columns,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 10,
-          crossAxisSpacing: 10,
-          childAspectRatio: 1.9,
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            mainAxisExtent: 36 + scaler.scale(13) * 3 + scaler.scale(20) * 1.5,
+          ),
           children: [
             for (final (label, value, hint) in items)
               Container(
@@ -483,8 +427,8 @@ class _PeriodSummary extends StatelessWidget {
                     Text(
                       label,
                       style: TextStyle(
-                        color: theme.chromeForeground.withValues(alpha: 0.6),
-                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontSize: 13,
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -493,8 +437,8 @@ class _PeriodSummary extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: theme.chromeForeground,
-                        fontSize: 18,
+                        color: theme.accent,
+                        fontSize: 20,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -504,8 +448,8 @@ class _PeriodSummary extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: theme.chromeForeground.withValues(alpha: 0.45),
-                        fontSize: 10,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontSize: 12,
                       ),
                     ),
                   ],
@@ -532,10 +476,11 @@ class _BucketChart extends StatelessWidget {
     final maxMinutes = buckets
         .map((b) => b.minutes)
         .fold<int>(0, (a, b) => a > b ? a : b);
+    final largeText = MediaQuery.textScalerOf(context).scale(11) > 14;
     final labelStep = switch (period.period) {
-      StatsPeriod.day => 3,
-      StatsPeriod.week => 1,
-      StatsPeriod.month => 5,
+      StatsPeriod.day => largeText ? 6 : 3,
+      StatsPeriod.week => largeText ? 2 : 1,
+      StatsPeriod.month => largeText ? 10 : 5,
       StatsPeriod.year => 2,
     };
     return BarChart(
@@ -563,7 +508,8 @@ class _BucketChart extends StatelessWidget {
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 22,
+              reservedSize:
+                  MediaQuery.textScalerOf(context).scale(11) * 1.6 + 6,
               interval: 1,
               getTitlesWidget: (value, meta) {
                 final i = value.toInt();
@@ -576,8 +522,8 @@ class _BucketChart extends StatelessWidget {
                 return Text(
                   buckets[i].label,
                   style: TextStyle(
-                    color: fg.withValues(alpha: 0.5),
-                    fontSize: 9,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 11,
                   ),
                 );
               },
@@ -586,6 +532,8 @@ class _BucketChart extends StatelessWidget {
         ),
         barTouchData: BarTouchData(
           touchTooltipData: BarTouchTooltipData(
+            getTooltipColor: (_) => const Color(0xFF282D38),
+            fitInsideHorizontally: true,
             getTooltipItem: (group, groupIndex, rod, rodIndex) {
               final bucket = buckets[group.x.toInt()];
               final label = period.period == StatsPeriod.day
@@ -593,7 +541,7 @@ class _BucketChart extends StatelessWidget {
                   : bucket.label;
               return BarTooltipItem(
                 '$label\n${bucket.minutes} 分钟',
-                TextStyle(color: fg, fontSize: 12),
+                const TextStyle(color: Colors.white, fontSize: 12),
               );
             },
           ),
@@ -822,9 +770,9 @@ class _SectionTitle extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        color: theme.chromeForeground.withValues(alpha: 0.7),
-        fontSize: 13,
-        fontWeight: FontWeight.w600,
+        color: theme.chromeForeground,
+        fontSize: 17,
+        fontWeight: FontWeight.w700,
       ),
     );
   }
@@ -1124,10 +1072,10 @@ class _StatsPalette {
   factory _StatsPalette.of(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final dark = theme.brightness == Brightness.dark;
+
     return _StatsPalette(
       background: theme.scaffoldBackgroundColor,
-      chromeSurface: dark ? scheme.surfaceContainerLow : Colors.white,
+      chromeSurface: theme.cardColor,
       chromeForeground: scheme.onSurface,
       foreground: scheme.onSurface,
       accent: scheme.primary,
