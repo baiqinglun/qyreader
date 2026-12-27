@@ -152,7 +152,7 @@ void main() {
     }
   });
 
-  testWidgets('正文字体样式为底部虚线时仅装饰正文非缩进文字', (tester) async {
+  testWidgets('正文字体样式为底部虚线时仅装饰正文非缩进文字且即时切换生效', (tester) async {
     final chapter = NativeChapter.fromBlocks(
       idx: 0,
       title: '标题',
@@ -163,6 +163,10 @@ void main() {
       ],
       fallbackText: '',
     );
+    Finder findBodyLine() => find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_BodyFontLine',
+        );
+
     await tester.pumpWidget(
       _host(
         NativeReaderView(
@@ -180,30 +184,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final spans = tester
-        .widgetList<RichText>(find.byType(RichText))
-        .map((w) => w.text)
-        .whereType<TextSpan>()
-        .expand((s) => s.children ?? const <InlineSpan>[])
-        .whereType<TextSpan>()
-        .toList();
-    expect(
-      spans.any(
-        (s) =>
-            (s.text ?? '').contains('正文内容') &&
-            s.style?.decoration == TextDecoration.underline &&
-            s.style?.decorationStyle == TextDecorationStyle.dashed,
-      ),
-      isTrue,
-    );
-    expect(
-      spans.any(
-        (s) =>
-            (s.text ?? '').contains('第一章') &&
-            s.style?.decorationStyle == TextDecorationStyle.dashed,
-      ),
-      isFalse,
-    );
+    // 仅有正文 run 挂载了 _BodyFontLine（标题 run 不挂载），且与字体底部留有间距
+    expect(findBodyLine(), findsOneWidget);
+    expect(kBodyUnderlineGap, greaterThanOrEqualTo(3.0));
+    expect(tester.takeException(), isNull);
 
     // 切换回默认样式后也应立即生效（无需退出重进）
     await tester.pumpWidget(
@@ -221,19 +205,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final updatedSpans = tester
-        .widgetList<RichText>(find.byType(RichText))
-        .map((w) => w.text)
-        .whereType<TextSpan>()
-        .expand((s) => s.children ?? const <InlineSpan>[])
-        .whereType<TextSpan>()
-        .toList();
-    expect(
-      updatedSpans.any(
-        (s) => s.style?.decorationStyle == TextDecorationStyle.dashed,
-      ),
-      isFalse,
-    );
+    expect(findBodyLine(), findsNothing);
 
     // 再次从默认切换到虚线样式时应立即显示
     await tester.pumpWidget(
@@ -253,22 +225,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    final restoredSpans = tester
-        .widgetList<RichText>(find.byType(RichText))
-        .map((w) => w.text)
-        .whereType<TextSpan>()
-        .expand((s) => s.children ?? const <InlineSpan>[])
-        .whereType<TextSpan>()
-        .toList();
-    expect(
-      restoredSpans.any(
-        (s) =>
-            (s.text ?? '').contains('正文内容') &&
-            s.style?.decoration == TextDecoration.underline &&
-            s.style?.decorationStyle == TextDecorationStyle.dashed,
-      ),
-      isTrue,
-    );
+    expect(findBodyLine(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('恢复章节内偏移时显示对应页面', (tester) async {

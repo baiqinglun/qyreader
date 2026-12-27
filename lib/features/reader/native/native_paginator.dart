@@ -127,39 +127,92 @@ class ReaderTypeSpec {
   /// 正文字体装饰样式（只影响绘制，不影响断行/分页）。
   final BodyFontStyle bodyFontStyle;
 
-  static final Map<TextStyle, (double, double)> _indentAdvanceCache = {};
+  static final Map<(TextStyle, int, double), double> _indentSpacingCache = {};
 
-  /// 测量当前字体中汉字和不换行空格的实际步进。
-  static (double, double) _indentAdvances(TextStyle style) {
-    return _indentAdvanceCache.putIfAbsent(style, () {
-      double widthOf(String text) {
-        final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
-          textDirection: TextDirection.ltr,
-          textScaler: TextScaler.noScaling,
-        )..layout();
-        final width = painter.width;
-        painter.dispose();
-        return width;
+  /// 新字体注册完成后清空缩进测量缓存，避免注册前的回退字体测量结果残留。
+  static void clearIndentCache() => _indentSpacingCache.clear();
+
+  /// 计算缩进 NBSP 所需字距，使「`\uFEFF` + `n` 个 `\u00A0`」的实际渲染起点
+  /// 精确等于 `n` 个正文字形（含正文字距）的宽度。
+  ///
+  /// 直接测量与真实渲染相同的三段 span（零宽锚 + `n` 个 NBSP + 样本汉字），
+  /// 通过 `L=0` 与 `L=10` 两点线性标定斜率，彻底避免部分中文字体（如 `ai楷`）
+  /// 对 NBSP 步进或字距缩放不一致导致的「设 2 字实缩 1.5 字」问题。
+  static double _calibratedIndentSpacing(
+    TextStyle style,
+    int chars,
+    double textScale,
+  ) {
+    final key = (style, chars, textScale);
+    return _indentSpacingCache.putIfAbsent(key, () {
+      final scaler = TextScaler.linear(textScale);
+      final prefixStyle = style.copyWith(letterSpacing: 0);
+
+      final measureStyle = style.copyWith(
+        letterSpacing: math.max(0.0, style.letterSpacing ?? 0.0),
+      );
+      double bodyCharAdvance() {
+        double widthOf(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: measureStyle),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+          )..layout();
+          final w = painter.width;
+          painter.dispose();
+          return w;
+        }
+
+        // 含当前字体真实汉字宽与正向字距的单字步进
+        return widthOf('国国') - widthOf('国');
       }
 
-      final chineseWidth = widthOf('国国') - widthOf('国');
-      final spaceWidth = widthOf('\u00A0\u00A0国') - widthOf('\u00A0国');
-      return (chineseWidth, spaceWidth);
+      double firstBodyLeft(double spacing) {
+        final painter = TextPainter(
+          text: TextSpan(
+            style: style,
+            children: [
+              TextSpan(text: '\uFEFF', style: prefixStyle),
+              TextSpan(
+                text: String.fromCharCode(0x00A0) * chars,
+                style: style.copyWith(letterSpacing: spacing),
+              ),
+              TextSpan(text: '国', style: style),
+            ],
+          ),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+        )..layout();
+        final boxes = painter.getBoxesForSelection(
+          TextSelection(baseOffset: 1 + chars, extentOffset: 2 + chars),
+        );
+        final left = boxes.isNotEmpty ? boxes.first.left : 0.0;
+        painter.dispose();
+        return left;
+      }
+
+      final target = bodyCharAdvance() * chars;
+      final x0 = firstBodyLeft(0);
+      final x10 = firstBodyLeft(10);
+      final slope = (x10 - x0) / 10.0;
+      if (slope <= 0.001) return 0.0;
+      return (target - x0) / slope;
     });
   }
 
   /// 首行缩进的每个空格使用当前字体实际的汉字宽度。
-  TextStyle indentStyleFor(double textScale) =>
-      indentStyleForStyle(bodyStyle, textScale);
+  TextStyle indentStyleFor(double textScale, {int chars = 2}) =>
+      indentStyleForStyle(bodyStyle, textScale, chars: chars);
 
   /// 精排段落使用该段落的字体和字号。
-  static TextStyle indentStyleForStyle(TextStyle style, double textScale) {
-    final bare = style.copyWith(letterSpacing: 0);
-    final (chineseWidth, spaceWidth) = _indentAdvances(bare);
-    return style.copyWith(
-      letterSpacing: (chineseWidth - spaceWidth) * textScale,
-    );
+  static TextStyle indentStyleForStyle(
+    TextStyle style,
+    double textScale, {
+    int chars = 2,
+  }) {
+    final safeChars = chars <= 0 ? 1 : chars;
+    final spacing = _calibratedIndentSpacing(style, safeChars, textScale);
+    return style.copyWith(letterSpacing: spacing);
   }
 
   /// 计算一段的最终文字样式（精排时套用原书字号 / 行高 / 粗细 / 斜体）。
@@ -383,9 +436,15 @@ class LayoutParagraph {
   /// 段首缩进锚字符的样式（字距必须为 0）。
   TextStyle get indentPrefixStyle => style.copyWith(letterSpacing: 0);
 
-  /// 段首缩进补宽样式（按本段字号精确补到一个汉字宽）。
-  TextStyle indentStyleFor(double textScale) =>
-      ReaderTypeSpec.indentStyleForStyle(style, textScale);
+  /// 段首缩进补宽样式（按本段字号与缩进字数精确补足）。
+  TextStyle indentStyleFor(double textScale) {
+    final indentChars = math.max(1, displayStart - indentStart - 1);
+    return ReaderTypeSpec.indentStyleForStyle(
+      style,
+      textScale,
+      chars: indentChars,
+    );
+  }
 }
 
 /// 一章的排版结果：显示文本 + 每段样式区间 + 坐标映射。

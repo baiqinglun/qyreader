@@ -20,6 +20,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../native/native_paginator.dart';
+
 part 'reader_fonts.g.dart';
 
 /// 一个已导入的字体。
@@ -458,6 +460,7 @@ class ReaderFontsController extends _$ReaderFontsController {
       ..addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
     await loader.load();
     _loaded.add(font.family);
+    ReaderTypeSpec.clearIndentCache();
   }
 
   Future<void> _persist() async {

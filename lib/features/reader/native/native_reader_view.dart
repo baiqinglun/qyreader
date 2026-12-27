@@ -2406,9 +2406,48 @@ class NativeReaderViewState extends State<NativeReaderView>
         }
       }
     }
-    return stripes.isEmpty
-        ? result
-        : _MarkerStripe(ranges: stripes, child: result);
+    if (stripes.isNotEmpty) {
+      result = _MarkerStripe(ranges: stripes, child: result);
+    }
+    final bodyFontStyle = widget.settings.bodyFontStyle;
+    if (bodyFontStyle != BodyFontStyle.none) {
+      final lineRanges = <(int, int)>[];
+      for (final paragraph in layout.paragraphs) {
+        if (paragraph.isHeading) continue;
+        if (paragraph.displayEnd <= run.start ||
+            paragraph.displayStart >= run.rangeEnd) {
+          continue;
+        }
+        var start = math.max(paragraph.displayStart, run.start);
+        final end = math.min(paragraph.displayEnd, run.rangeEnd);
+        while (start < end &&
+            _isIndentChar(layout.displayText.codeUnitAt(start))) {
+          start++;
+        }
+        // 按图片占位符分段，避免图片下方出现正文字体下划线
+        var segStart = start;
+        for (var i = start; i < end; i++) {
+          if (layout.imageAt(i) != null) {
+            if (i > segStart) {
+              lineRanges.add((segStart - run.start, i - run.start));
+            }
+            segStart = i + 1;
+          }
+        }
+        if (end > segStart) {
+          lineRanges.add((segStart - run.start, end - run.start));
+        }
+      }
+      if (lineRanges.isNotEmpty) {
+        result = _BodyFontLine(
+          ranges: lineRanges,
+          style: bodyFontStyle,
+          color: widget.theme.foreground.withValues(alpha: 0.45),
+          child: result,
+        );
+      }
+    }
+    return result;
   }
 
   RenderBox? get _selectionBox =>
@@ -2955,34 +2994,6 @@ class NativeReaderViewState extends State<NativeReaderView>
     final underlines = <(int, int, Color)>[];
     final dashedLines = <(int, int, Color)>[];
     final wavyLines = <(int, int, Color)>[];
-    final bodyStyleLines = <(int, int, Color)>[];
-    // 直接读当前 settings（不依赖分页缓存里的 spec），切换字体样式时无需重排即可即时刷新。
-    final bodyStyleKind = widget.settings.bodyFontStyle;
-    final bodyDecorationStyle = switch (bodyStyleKind) {
-      BodyFontStyle.dashedUnderline => TextDecorationStyle.dashed,
-      BodyFontStyle.solidUnderline => TextDecorationStyle.solid,
-      BodyFontStyle.wavyUnderline => TextDecorationStyle.wavy,
-      BodyFontStyle.none => null,
-    };
-    if (bodyDecorationStyle != null) {
-      final bodyLineColor = widget.theme.foreground.withValues(alpha: 0.45);
-      for (final p in layout.paragraphs) {
-        if (p.isHeading) continue;
-        if (p.displayEnd <= run.start || p.displayStart >= run.rangeEnd) {
-          continue;
-        }
-        var bodyStart = p.displayStart - run.start;
-        final bodyEnd = math.min(text.length, p.displayEnd - run.start);
-        bodyStart = math.max(0, bodyStart);
-        while (bodyStart < bodyEnd &&
-            _isIndentChar(text.codeUnitAt(bodyStart))) {
-          bodyStart++;
-        }
-        if (bodyStart < bodyEnd) {
-          bodyStyleLines.add((bodyStart, bodyEnd, bodyLineColor));
-        }
-      }
-    }
     void addRange(
       List<(int, int, Color)> target,
       int chapterStart,
@@ -3089,8 +3100,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     if (highlights.isEmpty &&
         underlines.isEmpty &&
         dashedLines.isEmpty &&
-        wavyLines.isEmpty &&
-        bodyStyleLines.isEmpty) {
+        wavyLines.isEmpty) {
       parts.addAll([
         for (final (a, b, style) in segments) (a, b, style, null, null),
       ]);
@@ -3116,7 +3126,6 @@ class NativeReaderViewState extends State<NativeReaderView>
         addCuts(underlines);
         addCuts(dashedLines);
         addCuts(wavyLines);
-        addCuts(bodyStyleLines);
         final sorted = cuts.toList()..sort();
         for (var i = 0; i + 1 < sorted.length; i++) {
           final s = sorted[i];
@@ -3126,15 +3135,12 @@ class NativeReaderViewState extends State<NativeReaderView>
           final wave = colorAt(wavyLines, mid);
           final dash = colorAt(dashedLines, mid);
           final solid = colorAt(underlines, mid);
-          final bodyLine = colorAt(bodyStyleLines, mid);
           final (Color, TextDecorationStyle, double)? line = wave != null
               ? (wave, TextDecorationStyle.wavy, 1.6)
               : dash != null
               ? (dash, TextDecorationStyle.dashed, 1.6)
               : solid != null
               ? (solid, TextDecorationStyle.solid, 1.6)
-              : (bodyLine != null && bodyDecorationStyle != null)
-              ? (bodyLine, bodyDecorationStyle, 1.0)
               : null;
           parts.add((s, e, style, colorAt(highlights, mid), line));
         }
@@ -4000,6 +4006,139 @@ RenderParagraph? findRenderParagraph(RenderObject? object) {
     current = current.child;
   }
   return null;
+}
+
+/// 正文字体底部装饰线（虚线 / 实线 / 波浪线）：
+/// 自绘在文字紧框底部向下偏移 [kBodyUnderlineGap] 像素处，避免系统自带
+/// `TextDecoration.underline` 紧贴中文字形底部。
+const double kBodyUnderlineGap = 4.0;
+
+class _BodyFontLine extends SingleChildRenderObjectWidget {
+  const _BodyFontLine({
+    required this.ranges,
+    required this.style,
+    required this.color,
+    required super.child,
+  });
+
+  final List<(int, int)> ranges;
+  final BodyFontStyle style;
+  final Color color;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderBodyFontLine(ranges, style, color);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderBodyFontLine renderObject,
+  ) {
+    renderObject
+      ..ranges = ranges
+      ..style = style
+      ..color = color;
+  }
+}
+
+class _RenderBodyFontLine extends RenderProxyBox {
+  _RenderBodyFontLine(this._ranges, this._style, this._color);
+
+  List<(int, int)> _ranges;
+  BodyFontStyle _style;
+  Color _color;
+
+  set ranges(List<(int, int)> value) {
+    _ranges = value;
+    markNeedsPaint();
+  }
+
+  set style(BodyFontStyle value) {
+    if (_style == value) return;
+    _style = value;
+    markNeedsPaint();
+  }
+
+  set color(Color value) {
+    if (_color == value) return;
+    _color = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    if (_style == BodyFontStyle.none || _ranges.isEmpty) return;
+    final paragraph = findRenderParagraph(child);
+    if (paragraph == null) return;
+
+    final canvas = context.canvas;
+    final paint = Paint()
+      ..color = _color
+      ..strokeWidth = 1.1
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    for (final (start, end) in _ranges) {
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: start, extentOffset: end),
+      );
+      if (boxes.isEmpty) continue;
+      // 合并同一行内相邻的文本框，使虚线/波浪线在一行内连续均匀。
+      final merged = <Rect>[];
+      for (final b in boxes) {
+        final r = b.toRect();
+        if (r.width <= 0.5) continue;
+        if (merged.isNotEmpty &&
+            (merged.last.bottom - r.bottom).abs() <= 2.0 &&
+            r.left >= merged.last.left - 1.0) {
+          final prev = merged.last;
+          merged[merged.length - 1] = Rect.fromLTRB(
+            math.min(prev.left, r.left),
+            math.min(prev.top, r.top),
+            math.max(prev.right, r.right),
+            math.max(prev.bottom, r.bottom),
+          );
+        } else {
+          merged.add(r);
+        }
+      }
+      for (final rect in merged) {
+        final left = offset.dx + rect.left;
+        final right = offset.dx + rect.right;
+        final y = offset.dy + rect.bottom + kBodyUnderlineGap;
+        switch (_style) {
+          case BodyFontStyle.solidUnderline:
+            canvas.drawLine(Offset(left, y), Offset(right, y), paint);
+          case BodyFontStyle.dashedUnderline:
+            const dash = 4.5;
+            const gap = 3.5;
+            var x = left;
+            while (x < right) {
+              final x2 = math.min(x + dash, right);
+              canvas.drawLine(Offset(x, y), Offset(x2, y), paint);
+              x += dash + gap;
+            }
+          case BodyFontStyle.wavyUnderline:
+            const halfWave = 3.5;
+            const amp = 1.4;
+            final path = Path()..moveTo(left, y);
+            var x = left;
+            var up = true;
+            while (x < right) {
+              final next = math.min(x + halfWave, right);
+              final mid = (x + next) * 0.5;
+              path.quadraticBezierTo(mid, up ? y - amp : y + amp, next, y);
+              x = next;
+              up = !up;
+            }
+            canvas.drawPath(path, paint);
+          case BodyFontStyle.none:
+            break;
+        }
+      }
+    }
+  }
 }
 
 /// 一个正文段（run）的图片绘制层：child（RichText）排完后，在本 run 的

@@ -24,7 +24,7 @@
 
 ## 2. 当前状态
 
-- 2026-12-24（v3.17.1+272）：同步架构重构为纯「一本书一个文件」分片合并模式（彻底移除 `ops/*.json` 与 `ops-snapshot.json.gz`）：① `BookShard.merge()` 在单事务内按实体无损合并（`books`/`annotations`/`bookmarks` 按 HLC LWW、`reading_progress` LWW + `furthest_percent` 取 max、`reading_sessions` 按 ID 并集去重并同步更新 `daily_stats`）；② 书籍删除改由单文件 `spaces/<spaceId>/tombstones.json` 传播；③ 本地有改动的书先拉云端分片合并再 8 路并发回传，新设备 12 路并发拉分片/封面且不再产生上千个小文件。analyze 0 issues、48 项同步测试全绿，已合并至 `main`。
+- 2026-12-27（v3.17.1+272）：修复两项阅读排版问题：① 正文字体底部装饰线（虚线/实线/波浪线）改为 `_BodyFontLine` 自定义绘制在文字紧框下方 `4px` 处（`kBodyUnderlineGap = 4.0`），不再紧贴中文字形底部，且自动跳过段首缩进、标题与图片；② 修复首行缩进不足 2 字的问题（实测 `ai楷` 原仅缩进 `33px ≈ 1.48 字`）：`ReaderTypeSpec._calibratedIndentSpacing` 改为直接测量与真实渲染一致的三段 span（`\uFEFF` + `n` 个 NBSP + 汉字）并通过两点线性标定字距（兼顾正向字距），新字体加载完成后自动清空缩进缓存，`ai楷` 实测精确恢复至 `44px = 2.00 字`。analyze 0 issues、66 项阅读器测试全绿，已合并至 `main`。
 
 - 2026-12-24：在根目录新增三个双击可用的 `.cmd` 脚本（`运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`），均支持自动检测中文路径并通过临时虚拟盘符运行，输出归档到 `qyreader/`；未改业务代码、未递增版本。
 
@@ -2020,3 +2020,5 @@ qyreader/        APK 归档目录
 - 2026-12-24（v3.17.1+272）：新增 `ops-snapshot.json.gz` 聚合快照跳过新设备历史 `ops/*.json` 拉取，优化封面列表复用去 404 + 12 路并发，`_push()` 8 路并发及字体/背景/音频/目标并行同步；analyze 0 issues、21 项同步测试通过，已合并至 `D:\Github\QYReader`。
 
 - 2026-12-24（v3.17.1+272）：彻底去掉 `ops/` 小文件目录，切换为纯「一本书一个分片（`shards/<bookId>.json`）+ 单文件墓碑（`tombstones.json`）」合并同步，实现 `BookShard.merge()` 无损合并（含会话并集与进度最远值保留）；analyze 0 issues、48 项同步测试全绿，已合并至 `D:\Github\QYReader`。
+
+- 2026-12-27（v3.17.1+272）：正文字体下划线改为 `_BodyFontLine` 自绘并向下留白 `4px`，首行缩进改为三段 span 实测两点标定（修复 `ai楷` 仅缩 1.48 字问题，精确对齐 2 字），字体加载后清缓存；analyze 0 issues、66 项测试全绿，已合并至 `D:\Github\QYReader`。
