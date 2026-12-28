@@ -9,6 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_sheet.dart';
+import '../../core/widgets/app_progress.dart';
 import 'widgets/category_actions.dart';
 
 import '../../app/providers.dart';
@@ -106,20 +109,18 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
       'rating': '评分',
       'status': '阅读状态',
     };
-    final choice = await showDialog<String>(
+    final choice = await showAppOptionDialog<String>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('选择页签分组'),
-        children: [
-          for (final entry in labels.entries)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, entry.key),
-              child: Text(
-                '${entry.value}${entry.key == _tabGroup ? ' ✓' : ''}',
-              ),
-            ),
-        ],
-      ),
+      title: '选择页签分组',
+      selectedValue: _tabGroup,
+      options: [
+        for (final entry in labels.entries)
+          AppMenuOption<String>(
+            value: entry.key,
+            label: entry.value,
+            selected: entry.key == _tabGroup,
+          ),
+      ],
     );
     if (choice == null || !mounted) return;
     setState(() {
@@ -166,15 +167,12 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: const Text('选择分类'),
-          content: DropdownButtonFormField<String>(
+          content: AppDropdownFormField<String>(
             value: category,
-            items: [
-              const DropdownMenuItem(value: '', child: Text('全部分类')),
-              for (final c in categories)
-                DropdownMenuItem(
-                  value: c,
-                  child: Text(c, overflow: TextOverflow.ellipsis),
-                ),
+            labelText: '分类',
+            options: [
+              const AppMenuOption(value: '', label: '全部分类'),
+              for (final c in categories) AppMenuOption(value: c, label: c),
             ],
             onChanged: (value) => update(() => category = value ?? ''),
           ),
@@ -302,17 +300,49 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
         : _effectiveCategory(rawFilter, categories);
     final allItems = items.valueOrNull ?? <ShelfItem>[];
     final tabs = <String>[
-      '\u0000custom',
+      '\u0000all',
       ...switch (_tabGroup) {
         'tag' => ref.watch(tagSummariesProvider).map((t) => t.name),
         'rating' => ['未评分', '1 星', '2 星', '3 星', '4 星', '5 星'],
         'status' => BookReadStatus.values.map((s) => s.label),
         _ => {...categories}.where((c) => c.isNotEmpty),
       },
+      '\u0000custom',
     ];
+    final counts = <String, int>{'\u0000all': allItems.length};
+    void count(String key) => counts[key] = (counts[key] ?? 0) + 1;
+    for (final item in allItems) {
+      final book = item.book;
+      switch (_tabGroup) {
+        case 'tag':
+          book.tags.toSet().forEach(count);
+        case 'rating':
+          count((book.rating ?? 0) == 0 ? '未评分' : '${book.rating} 星');
+        case 'status':
+          count(book.readStatus.label);
+        default:
+          for (
+            var path = book.category?.trim() ?? '';
+            path.isNotEmpty;
+            path = parentCategoryOf(path)
+          ) {
+            count(path);
+          }
+      }
+    }
+    String tabLabel(String? value) => switch (value) {
+      null => '书架',
+      '\u0000all' => '全部',
+      '\u0000custom' => '自定义',
+      _ => value,
+    };
     final selectedTab = tabs.contains(_selectedTab) ? _selectedTab : null;
     bool matchesTab(ShelfItem item) {
-      if (selectedTab == null || selectedTab == '\u0000custom') return true;
+      if (selectedTab == null ||
+          selectedTab == '\u0000custom' ||
+          selectedTab == '\u0000all') {
+        return true;
+      }
       final book = item.book;
       return switch (_tabGroup) {
         'tag' => book.tags.contains(selectedTab),
@@ -327,26 +357,33 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
     }
 
     final scheme = Theme.of(context).colorScheme;
-    Widget tab(String? value, String title) {
-      final active = selectedTab == value;
+    final ink = scheme.primary;
+    final wash = scheme.onSurface.withValues(alpha: 0.055);
+    Widget pill(String? value) {
+      final selected = selectedTab == value;
       return Semantics(
-        key: _tabKeys.putIfAbsent(value ?? '\u0000root', GlobalKey.new),
-        selected: active,
-        child: TextButton(
-          onPressed: () => _selectShelfTab(value),
-          style: TextButton.styleFrom(
-            backgroundColor: active ? scheme.primary : Colors.transparent,
-            foregroundColor: active
-                ? scheme.onPrimary
-                : scheme.onSurfaceVariant,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
+        selected: selected,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 7),
+          child: TextButton(
+            key: _tabKeys.putIfAbsent(value ?? '\u0000root', GlobalKey.new),
+            onPressed: () => _selectShelfTab(value),
+            style: TextButton.styleFrom(
+              backgroundColor: selected ? ink : wash,
+              foregroundColor: selected ? scheme.onPrimary : scheme.onSurface,
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+              shape: const StadiumBorder(),
             ),
-          ),
-          child: Text(
-            title,
-            style: TextStyle(
-              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(tabLabel(value)),
+                if (value != null && value != '\u0000custom') ...[
+                  const SizedBox(width: 5),
+                  Opacity(opacity: .78, child: Text('${counts[value] ?? 0}')),
+                ],
+              ],
             ),
           ),
         ),
@@ -388,6 +425,13 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
 
     return Scaffold(
       appBar: AppBar(
+        centerTitle: false,
+        toolbarHeight: 66,
+        titleTextStyle: TextStyle(
+          color: scheme.onSurface,
+          fontSize: 26,
+          fontWeight: FontWeight.w800,
+        ),
         // 多选：左上角关闭；分类：标题换成分类名，左上角返回书架首屏。
         leading: _selectionMode
             ? IconButton(
@@ -417,111 +461,118 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
         actions: _selectionMode
             ? const [SizedBox(width: 8)]
             : [
-                if (filter.isEmpty && allItems.isNotEmpty)
-                  IconButton(
-                    tooltip: '导入书籍',
-                    icon: const Icon(Icons.add_rounded),
-                    onPressed: importing
-                        ? null
-                        : () => ref
-                              .read(importControllerProvider.notifier)
-                              .importFromPicker(),
+                Container(
+                  margin: const EdgeInsets.only(right: 12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).cardColor,
+                    borderRadius: BorderRadius.circular(30),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x09000000),
+                        blurRadius: 15,
+                        offset: Offset(0, 5),
+                      ),
+                    ],
                   ),
-                IconButton(
-                  key: const ValueKey('shelf-sync-button'),
-                  tooltip: _syncing ? '正在同步' : '同步',
-                  onPressed: _syncing ? null : _quickSync,
-                  icon: _syncing
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.cloud_sync_outlined),
-                ),
-                IconButton(
-                  key: const ValueKey('shelf-theme-mode-button'),
-                  tooltip: Theme.of(context).brightness == Brightness.dark
-                      ? '切换为亮色'
-                      : '切换为暗色',
-                  onPressed: () => ref
-                      .read(appThemeModeControllerProvider.notifier)
-                      .toggle(Theme.of(context).brightness),
-                  icon: Icon(
-                    Theme.of(context).brightness == Brightness.dark
-                        ? Icons.light_mode_outlined
-                        : Icons.dark_mode_outlined,
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  tooltip: '更多',
-                  icon: const Icon(Icons.more_horiz),
-                  onSelected: (value) {
-                    if (value == 'import') {
-                      ref
-                          .read(importControllerProvider.notifier)
-                          .importFromPicker();
-                    } else if (value == 'importHistory') {
-                      unawaited(showImportResultDialog(context));
-                    } else if (value == 'shelfSettings') {
-                      unawaited(showShelfSettingsSheet(context));
-                    } else if (value == 'select') {
-                      _enterSelection();
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem<String>(
-                      value: 'select',
-                      child: Row(
-                        children: [
-                          const Icon(Icons.checklist, size: 18),
-                          const SizedBox(width: 10),
-                          const Text('多选'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      key: const ValueKey('shelf-import-history'),
-                      value: 'importHistory',
-                      child: Row(
-                        children: [
-                          const Icon(Icons.history, size: 18),
-                          const SizedBox(width: 10),
-                          const Text('导入记录'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'shelfSettings',
-                      child: Row(
-                        children: [
-                          const Icon(Icons.tune, size: 18),
-                          const SizedBox(width: 10),
-                          const Text('书架设置'),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'import',
-                      enabled: !importing,
-                      child: Row(
-                        children: [
-                          const Icon(Icons.file_upload_outlined, size: 18),
-                          const SizedBox(width: 10),
-                          const Text('导入书籍'),
-                          const Spacer(),
-                          if (importing)
-                            const SizedBox(
-                              width: 14,
-                              height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                  child: IconTheme(
+                    data: IconThemeData(color: ink, size: 21),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (filter.isEmpty && allItems.isNotEmpty)
+                          IconButton(
+                            tooltip: '导入书籍',
+                            onPressed: importing
+                                ? null
+                                : () => ref
+                                      .read(importControllerProvider.notifier)
+                                      .importFromPicker(),
+                            icon: const Icon(Icons.add_rounded),
+                          ),
+                        IconButton(
+                          key: const ValueKey('shelf-sync-button'),
+                          tooltip: _syncing ? '正在同步' : '同步',
+                          onPressed: _syncing ? null : _quickSync,
+                          icon: _syncing
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.cloud_sync_outlined),
+                        ),
+                        IconButton(
+                          key: const ValueKey('shelf-theme-mode-button'),
+                          tooltip:
+                              Theme.of(context).brightness == Brightness.dark
+                              ? '切换为亮色'
+                              : '切换为暗色',
+                          onPressed: () => ref
+                              .read(appThemeModeControllerProvider.notifier)
+                              .toggle(Theme.of(context).brightness),
+                          icon: Icon(
+                            Theme.of(context).brightness == Brightness.dark
+                                ? Icons.light_mode_outlined
+                                : Icons.dark_mode_outlined,
+                          ),
+                        ),
+                        AppPopupMenuButton<String>(
+                          tooltip: '更多',
+                          icon: const Icon(Icons.more_horiz),
+                          onSelected: (value) {
+                            if (value == 'import') {
+                              ref
+                                  .read(importControllerProvider.notifier)
+                                  .importFromPicker();
+                            } else if (value == 'importHistory') {
+                              unawaited(showImportResultDialog(context));
+                            } else if (value == 'shelfSettings') {
+                              unawaited(showShelfSettingsSheet(context));
+                            } else if (value == 'select') {
+                              _enterSelection();
+                            }
+                          },
+                          items: [
+                            const AppMenuOption<String>(
+                              value: 'select',
+                              label: '多选',
+                              icon: Icons.checklist,
                             ),
-                        ],
-                      ),
+                            const AppMenuOption<String>(
+                              key: ValueKey('shelf-import-history'),
+                              value: 'importHistory',
+                              label: '导入记录',
+                              icon: Icons.history,
+                            ),
+                            const AppMenuOption<String>(
+                              value: 'shelfSettings',
+                              label: '书架设置',
+                              icon: Icons.tune,
+                            ),
+                            AppMenuOption<String>(
+                              value: 'import',
+                              label: '导入书籍',
+                              icon: Icons.file_upload_outlined,
+                              enabled: !importing,
+                              dividerBefore: true,
+                              trailing: importing
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-                const SizedBox(width: 4),
               ],
         bottom: _selectionMode
             ? null
@@ -532,7 +583,7 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (importing) const LinearProgressIndicator(minHeight: 3),
+                    if (importing) const AppProgressBar(minHeight: 3),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
                       child: Row(
@@ -565,7 +616,7 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                                       ? scheme.primaryContainer
                                       : Theme.of(context).cardColor,
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(14),
+                                    borderRadius: BorderRadius.circular(24),
                                   ),
                                 ),
                                 icon: Icon(
@@ -591,16 +642,12 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
             Row(
               children: [
                 const SizedBox(width: 16),
-                tab(null, '书架'),
-                const SizedBox(width: 4),
+                pill(null),
                 Expanded(
                   child: SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
-                      children: [
-                        for (final value in tabs)
-                          tab(value, value == '\u0000custom' ? '自定义' : value),
-                      ],
+                      children: [for (final value in tabs) pill(value)],
                     ),
                   ),
                 ),
@@ -620,9 +667,8 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                   tooltip: '展开书架页签',
                   icon: const Icon(Icons.expand_more),
                   onPressed: () {
-                    showModalBottomSheet<void>(
+                    showAppSheet<void>(
                       context: context,
-                      showDragHandle: true,
                       builder: (sheetContext) => SafeArea(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
@@ -652,13 +698,7 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                                       Padding(
                                         padding: const EdgeInsets.all(4),
                                         child: ChoiceChip(
-                                          label: Text(
-                                            value == null
-                                                ? '书架'
-                                                : value == '\u0000custom'
-                                                ? '自定义'
-                                                : value,
-                                          ),
+                                          label: Text(tabLabel(value)),
                                           selected: selectedTab == value,
                                           onSelected: (_) {
                                             Navigator.pop(sheetContext);
@@ -1133,6 +1173,7 @@ class _BookShelf extends ConsumerWidget {
                           ref,
                           book.id,
                           kind: BookLaunchKind.spine,
+                          coverPath: book.coverPath,
                         ),
                         onManage: (book) => _manageBook(context, ref, book),
                         onHide: () => ref
@@ -1213,6 +1254,9 @@ class _BookShelf extends ConsumerWidget {
                   context,
                   ref,
                   item.book.id,
+                  kind: viewMode == ShelfViewMode.spine
+                      ? BookLaunchKind.shelfSpine
+                      : BookLaunchKind.card,
                   coverPath: item.book.coverPath,
                 ),
                 onManageBook: (item) => _manageBook(context, ref, item.book),
@@ -1327,7 +1371,7 @@ class _BookShelf extends ConsumerWidget {
           // 点击瞬间的位置兜底（正常退出时用书架的实时位置）
           rect: BookCoverRegistry.spotOf(kind, bookId)?.rect,
           coverPath: coverPath,
-          radius: kind == BookLaunchKind.spine ? 2.5 : 12,
+          radius: kind == BookLaunchKind.card ? 12 : 2.5,
         ),
       ),
     );

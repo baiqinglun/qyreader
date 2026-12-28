@@ -7,6 +7,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -175,7 +176,7 @@ class AdaptiveHomeNavigation extends StatelessWidget {
     final size = MediaQuery.sizeOf(context);
     final wide = size.width >= 900 && size.height >= 520;
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
+    final scaffold = Scaffold(
       body: Row(
         children: [
           if (wide)
@@ -202,6 +203,18 @@ class AdaptiveHomeNavigation extends StatelessWidget {
           : RepaintBoundary(
               child: FloatingNavBar(index: index, onSelect: onSelect),
             ),
+    );
+    // 仅覆盖主框架下沿，阅读、听书等独立路由自行控制系统栏。
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarDividerColor: Colors.transparent,
+        systemNavigationBarContrastEnforced: false,
+        systemNavigationBarIconBrightness: scheme.brightness == Brightness.dark
+            ? Brightness.light
+            : Brightness.dark,
+      ),
+      child: scaffold,
     );
   }
 }

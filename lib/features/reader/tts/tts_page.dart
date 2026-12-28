@@ -1,5 +1,5 @@
-/// 全屏听书页面（「文稿」式）：整章句子随朗读滚动，当前句高亮，点句跳转；
-/// 底部功能行（原文/语速/音色/音乐/设置）+ 进度滑杆 + 运输排。
+/// 全屏听书页面（封面与文稿）：整章句子随朗读滚动，当前句高亮，点句跳转；
+/// 底部提供句进度、播放控制和语音设置。
 ///
 /// 从阅读页的悬浮听书控件（FloatingTtsControls）或全局控制条进入；控制器是全局单例
 /// （`ttsPlaybackProvider`），页面被盖住时阅读页的计时守卫（isListening）
@@ -7,6 +7,11 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import '../../../core/widgets/app_sheet.dart';
+import '../../shelf/shelf_controller.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -87,7 +92,7 @@ class _TtsPageState extends ConsumerState<TtsPage> {
       if (itemContext != null) {
         Scrollable.ensureVisible(
           itemContext,
-          alignment: 0.32,
+          alignment: 0.5,
           duration: const Duration(milliseconds: 320),
           curve: kSmoothCurve,
         );
@@ -103,7 +108,7 @@ class _TtsPageState extends ConsumerState<TtsPage> {
         if (built == null) return;
         Scrollable.ensureVisible(
           built,
-          alignment: 0.32,
+          alignment: 0.5,
           duration: const Duration(milliseconds: 220),
           curve: kSmoothCurve,
         );
@@ -135,31 +140,25 @@ class _TtsPageState extends ConsumerState<TtsPage> {
 
   /// 底栏「语速」：0.1 步进滑杆（拖动即时生效并保存）。
   Future<void> _showSpeedSheet(ReadingTheme theme) {
-    return showModalBottomSheet<void>(
+    return showAppSheet<void>(
       context: context,
-      sheetAnimationStyle: kSmoothSheetAnimation,
       backgroundColor: theme.chromeSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (sheetContext) => Consumer(
         builder: (context, sheetRef, _) {
           final rate = sheetRef.watch(ttsSettingsControllerProvider).rate;
           final fg = theme.chromeForeground;
           return SafeArea(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
+                  SheetHeader(
                     '语速',
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
+                    icon: Icons.speed,
+                    foreground: fg,
+                    accent: theme.accent,
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -177,6 +176,7 @@ class _TtsPageState extends ConsumerState<TtsPage> {
                           divisions: 15,
                           label: '${rate.toStringAsFixed(1)}×',
                           activeColor: theme.accent,
+                          inactiveColor: theme.accent.withValues(alpha: .19),
                           onChanged: (v) => sheetRef
                               .read(ttsPlaybackProvider.notifier)
                               .updateRate(v),
@@ -229,39 +229,199 @@ class _TtsPageState extends ConsumerState<TtsPage> {
       _scheduleAutoScroll(next.index);
     });
 
-    return Scaffold(
-      backgroundColor: theme.background,
-      body: SafeArea(
-        child: Column(
-          children: [
-            _Header(
-              bookTitle: bookTitle,
-              theme: theme,
-              canBackToBook: tts.bookId != null,
-              onBackToBook: _backToBook,
+    final chapter = _tts.chapterTitle;
+    final path = tts.bookId == null
+        ? null
+        : ref.watch(
+            shelfItemsProvider.select(
+              (items) => items.valueOrNull
+                  ?.where((item) => item.book.id == tts.bookId)
+                  .firstOrNull
+                  ?.book
+                  .coverPath,
             ),
-            Expanded(
-              child: _ManuscriptView(
-                tts: tts,
-                theme: theme,
-                keys: _sentenceKeys,
-                controller: _scrollController,
+          );
+    return Scaffold(
+      backgroundColor: const Color(0xff172226),
+      body: Container(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xff416d6c),
+              Color(0xff19484a),
+              Color(0xff172326),
+              Color(0xff241b18),
+            ],
+            stops: [0, .4, .78, 1],
+          ),
+        ),
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final manuscript = _ManuscriptView(
+                    tts: tts,
+                    keys: _sentenceKeys,
+                    controller: _scrollController,
+                  );
+                  final art = _ListeningCover(path: path, title: bookTitle);
+                  final controls = _Deck(
+                    tts: tts,
+                    voiceName: settings.voiceName ?? '音色',
+                    bgmName: _bgmDisplayName(settings.bgmId),
+                    onBackToBook: _backToBook,
+                    onOpenSpeed: () => unawaited(_showSpeedSheet(theme)),
+                    onOpenVoice: () =>
+                        unawaited(showVoicePickerSheet(context, theme: theme)),
+                    onOpenSettings: () =>
+                        unawaited(showTtsSettingsSheet(context, theme)),
+                    onTogglePlay: _togglePlay,
+                  );
+                  final short = box.maxHeight < 440 && box.maxWidth >= 510;
+                  return Column(
+                    children: [
+                      _Header(
+                        bookTitle: bookTitle,
+                        chapter: chapter,
+                        canBackToBook: tts.bookId != null,
+                        onBackToBook: _backToBook,
+                      ),
+                      Expanded(
+                        child: short
+                            ? Row(
+                                children: [
+                                  if (box.maxWidth > 600 && tts.bookId != null)
+                                    Expanded(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: art,
+                                      ),
+                                    ),
+                                  Expanded(flex: 2, child: manuscript),
+                                  Expanded(
+                                    flex: 3,
+                                    child: SingleChildScrollView(
+                                      child: controls,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Column(
+                                children: [
+                                  Expanded(
+                                    child: LayoutBuilder(
+                                      builder: (context, space) => Column(
+                                        children: [
+                                          if (tts.bookId != null &&
+                                              space.maxHeight > 210)
+                                            SizedBox(
+                                              height: math.min(
+                                                space.maxHeight * .61,
+                                                box.maxWidth * .78,
+                                              ),
+                                              child: Padding(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      vertical: 9,
+                                                    ),
+                                                child: art,
+                                              ),
+                                            ),
+                                          Expanded(child: manuscript),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  controls,
+                                ],
+                              ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
-            _Deck(
-              tts: tts,
-              theme: theme,
-              voiceName: settings.voiceName ?? '音色',
-              bgmName: _bgmDisplayName(settings.bgmId),
-              onBackToBook: _backToBook,
-              onOpenSpeed: () => unawaited(_showSpeedSheet(theme)),
-              onOpenVoice: () =>
-                  unawaited(showVoicePickerSheet(context, theme: theme)),
-              onOpenSettings: () =>
-                  unawaited(showTtsSettingsSheet(context, theme)),
-              onTogglePlay: _togglePlay,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ListeningCover extends StatelessWidget {
+  const _ListeningCover({required this.path, required this.title});
+  final String? path;
+  final String title;
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xff146164), Color(0xff08282e)],
+        ),
+      ),
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        children: [
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 4,
+                style: const TextStyle(
+                  color: Color(0xffffedd0),
+                  fontFamily: 'serif',
+                  fontSize: 26,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
-          ],
+          ),
+          const Flexible(
+            child: FittedBox(
+              child: Icon(
+                Icons.auto_stories_outlined,
+                size: 42,
+                color: Color(0xffeac28b),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Center(
+      child: AspectRatio(
+        aspectRatio: .75,
+        child: Container(
+          key: const ValueKey('tts-cover'),
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black38,
+                blurRadius: 26,
+                offset: Offset(0, 12),
+              ),
+            ],
+          ),
+          child: path == null || path!.isEmpty
+              ? fallback
+              : Image.file(
+                  File(path!),
+                  fit: BoxFit.cover,
+                  cacheWidth: 900,
+                  errorBuilder: (_, __, ___) => fallback,
+                ),
         ),
       ),
     );
@@ -272,47 +432,63 @@ class _TtsPageState extends ConsumerState<TtsPage> {
 class _Header extends StatelessWidget {
   const _Header({
     required this.bookTitle,
-    required this.theme,
+    required this.chapter,
+
     required this.canBackToBook,
     required this.onBackToBook,
   });
 
   final String bookTitle;
-  final ReadingTheme theme;
+  final String? chapter;
+
   final bool canBackToBook;
   final VoidCallback onBackToBook;
 
   @override
   Widget build(BuildContext context) {
-    final fg = theme.chromeForeground;
+    const fg = Colors.white;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 4, 8, 4),
       child: Row(
         children: [
           IconButton(
+            style: IconButton.styleFrom(backgroundColor: Colors.white12),
             tooltip: '收起',
             onPressed: () => Navigator.of(context).maybePop(),
             icon: Icon(Icons.keyboard_arrow_down_rounded, color: fg, size: 28),
           ),
           Expanded(
-            child: Text(
-              bookTitle,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: fg,
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (chapter?.isNotEmpty ?? false)
+                  Text(
+                    bookTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                Text(
+                  (chapter?.isNotEmpty ?? false) ? chapter! : bookTitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           ),
           if (canBackToBook)
             IconButton(
               key: const ValueKey('tts-page-back-to-book'),
+              style: IconButton.styleFrom(backgroundColor: Colors.white12),
               tooltip: '回到书籍',
               onPressed: onBackToBook,
-              icon: Icon(Icons.menu_book_outlined, color: theme.accent),
+              icon: Icon(Icons.menu_book_outlined, color: fg),
             )
           else
             const SizedBox(width: 48),
@@ -322,23 +498,22 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// 文稿视图：整章句子随朗读滚动，当前句高亮（accent 下划线），点句跳转。
+/// 文稿视图：整章句子随朗读滚动，当前句高亮，点句跳转。
 class _ManuscriptView extends ConsumerWidget {
   const _ManuscriptView({
     required this.tts,
-    required this.theme,
     required this.keys,
     required this.controller,
   });
 
   final TtsPlaybackState tts;
-  final ReadingTheme theme;
+
   final List<GlobalKey> keys;
   final ScrollController controller;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final fg = theme.chromeForeground;
+    const fg = Colors.white;
     if (tts.sentences.isEmpty) {
       return Center(
         child: Column(
@@ -380,13 +555,10 @@ class _ManuscriptView extends ConsumerWidget {
             fontSize: 18,
             height: 1.7,
             fontWeight: FontWeight.w600,
-            decoration: TextDecoration.underline,
-            decorationColor: theme.accent,
-            decorationThickness: 2,
           );
         } else {
           style = TextStyle(
-            color: fg.withValues(alpha: isPast ? 0.32 : 0.78),
+            color: fg.withValues(alpha: isPast ? 0.45 : 0.58),
             fontSize: 18,
             height: 1.7,
           );
@@ -397,7 +569,11 @@ class _ManuscriptView extends ConsumerWidget {
           child: InkWell(
             borderRadius: BorderRadius.circular(6),
             onTap: () => ref.read(ttsPlaybackProvider.notifier).goToSentence(i),
-            child: Text(tts.sentences[i], style: style),
+            child: Text(
+              tts.sentences[i],
+              textAlign: TextAlign.center,
+              style: style,
+            ),
           ),
         );
       },
@@ -409,7 +585,6 @@ class _ManuscriptView extends ConsumerWidget {
 class _Deck extends ConsumerWidget {
   const _Deck({
     required this.tts,
-    required this.theme,
     required this.voiceName,
     required this.bgmName,
     required this.onBackToBook,
@@ -420,7 +595,7 @@ class _Deck extends ConsumerWidget {
   });
 
   final TtsPlaybackState tts;
-  final ReadingTheme theme;
+
   final String voiceName;
   final String bgmName;
   final VoidCallback onBackToBook;
@@ -431,7 +606,7 @@ class _Deck extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final fg = theme.chromeForeground;
+    const fg = Colors.white;
     final playing = tts.status == TtsPlaybackStatus.playing;
     final preparing = tts.status == TtsPlaybackStatus.preparing;
     final active = tts.active;
@@ -444,12 +619,139 @@ class _Deck extends ConsumerWidget {
 
     return Container(
       padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-      decoration: BoxDecoration(
-        color: theme.chromeSurface.withValues(alpha: 0.6),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
       child: Column(
         children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Text(
+                  playing
+                      ? '正在朗读'
+                      : preparing
+                      ? '准备中'
+                      : active
+                      ? '已暂停'
+                      : '未播放',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+                const Spacer(),
+                Text(
+                  '${total > 0 ? tts.index + 1 : 0} / $total',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: SizedBox(
+              height: 44,
+              child: CustomPaint(
+                painter: _Waveform(total == 1 ? 1 : sliderValue / sliderMax),
+                child: Slider(
+                  padding: EdgeInsets.zero,
+                  inactiveColor: Colors.transparent,
+                  thumbColor: Colors.white,
+                  key: const ValueKey('tts-page-slider'),
+                  value: sliderValue,
+                  min: 0,
+                  max: sliderMax,
+                  label: total > 0 ? '${tts.index + 1}/$total 句' : null,
+                  activeColor: Colors.transparent,
+                  onChanged: active && total > 0
+                      ? (v) => ref
+                            .read(ttsPlaybackProvider.notifier)
+                            .goToSentence(v.round())
+                      : null,
+                ),
+              ),
+            ),
+          ),
+          LayoutBuilder(
+            builder: (context, box) => FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: math.max(280, box.maxWidth),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    IconButton(
+                      key: const ValueKey('tts-page-stop'),
+                      tooltip: '停止',
+                      onPressed: active
+                          ? () => ref.read(ttsPlaybackProvider.notifier).stop()
+                          : null,
+                      icon: Icon(Icons.stop_rounded, color: fg, size: 32),
+                    ),
+
+                    IconButton(
+                      key: const ValueKey('tts-page-prev'),
+                      tooltip: '上一句',
+                      onPressed: active
+                          ? () => ref
+                                .read(ttsPlaybackProvider.notifier)
+                                .previousSentence()
+                          : null,
+                      icon: Icon(
+                        Icons.fast_rewind_rounded,
+                        color: fg,
+                        size: 26,
+                      ),
+                    ),
+                    GestureDetector(
+                      key: const ValueKey('tts-page-play'),
+                      onTap: onTogglePlay,
+                      child: Container(
+                        width: 68,
+                        height: 68,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          preparing
+                              ? Icons.hourglass_top_rounded
+                              : (playing
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded),
+                          color: Colors.black,
+                          size: 38,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('tts-page-next'),
+                      tooltip: '下一句',
+                      onPressed: active
+                          ? () => ref
+                                .read(ttsPlaybackProvider.notifier)
+                                .nextSentence()
+                          : null,
+                      icon: Icon(
+                        Icons.fast_forward_rounded,
+                        color: fg,
+                        size: 26,
+                      ),
+                    ),
+                    // 定时：没定时时是普通图标按钮；定了时图标下方常驻倒计时
+                    //（暂停中变灰：倒计时停走，继续朗读后接着走）。倒计时走独立的
+                    // ValueNotifier，不随听书状态每秒重建整页。
+                    ValueListenableBuilder<Duration?>(
+                      valueListenable: ref
+                          .read(ttsPlaybackProvider.notifier)
+                          .remaining,
+                      builder: (context, remaining, _) => _TimerButton(
+                        remaining: remaining,
+                        paused: tts.status == TtsPlaybackStatus.paused,
+                        onTap: onOpenSettings,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
           // 功能行：原文 / 语速 / 音色 / 音乐 / 设置
           Row(
             children: [
@@ -492,96 +794,6 @@ class _Deck extends ConsumerWidget {
               ),
             ],
           ),
-          // 进度滑杆：上一句 / 全章句进度 / 下一句
-          Row(
-            children: [
-              IconButton(
-                key: const ValueKey('tts-page-prev'),
-                tooltip: '上一句',
-                onPressed: active
-                    ? () => ref
-                          .read(ttsPlaybackProvider.notifier)
-                          .previousSentence()
-                    : null,
-                icon: Icon(Icons.rotate_left_rounded, color: fg, size: 26),
-              ),
-              Expanded(
-                child: Slider(
-                  key: const ValueKey('tts-page-slider'),
-                  value: sliderValue,
-                  min: 0,
-                  max: sliderMax,
-                  label: total > 0 ? '${tts.index + 1}/$total 句' : null,
-                  activeColor: theme.accent,
-                  onChanged: active && total > 0
-                      ? (v) => ref
-                            .read(ttsPlaybackProvider.notifier)
-                            .goToSentence(v.round())
-                      : null,
-                ),
-              ),
-              IconButton(
-                key: const ValueKey('tts-page-next'),
-                tooltip: '下一句',
-                onPressed: active
-                    ? () =>
-                          ref.read(ttsPlaybackProvider.notifier).nextSentence()
-                    : null,
-                icon: Icon(Icons.rotate_right_rounded, color: fg, size: 26),
-              ),
-            ],
-          ),
-          // 运输排：停止 / 播放暂停 / 定时（设置面板）
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                key: const ValueKey('tts-page-stop'),
-                tooltip: '停止',
-                onPressed: active
-                    ? () => ref.read(ttsPlaybackProvider.notifier).stop()
-                    : null,
-                icon: Icon(Icons.stop_rounded, color: fg, size: 32),
-              ),
-              const SizedBox(width: 24),
-              GestureDetector(
-                key: const ValueKey('tts-page-play'),
-                onTap: onTogglePlay,
-                child: Container(
-                  width: 68,
-                  height: 68,
-                  decoration: BoxDecoration(
-                    color: theme.accent,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    preparing
-                        ? Icons.hourglass_top_rounded
-                        : (playing
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded),
-                    color: Colors.white,
-                    size: 38,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 24),
-              // 定时：没定时时是普通图标按钮；定了时图标下方常驻倒计时
-              //（暂停中变灰：倒计时停走，继续朗读后接着走）。倒计时走独立的
-              // ValueNotifier，不随听书状态每秒重建整页。
-              ValueListenableBuilder<Duration?>(
-                valueListenable: ref
-                    .read(ttsPlaybackProvider.notifier)
-                    .remaining,
-                builder: (context, remaining, _) => _TimerButton(
-                  remaining: remaining,
-                  paused: tts.status == TtsPlaybackStatus.paused,
-                  theme: theme,
-                  onTap: onOpenSettings,
-                ),
-              ),
-            ],
-          ),
         ],
       ),
     );
@@ -593,7 +805,7 @@ class _TimerButton extends StatelessWidget {
   const _TimerButton({
     required this.remaining,
     required this.paused,
-    required this.theme,
+
     required this.onTap,
   });
 
@@ -603,18 +815,17 @@ class _TimerButton extends StatelessWidget {
   /// 是否暂停中（倒计时停走，显示成灰色）。
   final bool paused;
 
-  final ReadingTheme theme;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final fg = theme.chromeForeground;
+    const fg = Colors.white;
     final remaining = this.remaining;
     final countdown = remaining == null
         ? null
         : formatSleepRemaining(remaining);
     // 暂停中倒计时停走：用正文色，避免看起来还在走
-    final tint = remaining != null && !paused ? theme.accent : fg;
+    final tint = remaining != null && !paused ? const Color(0xffffd39a) : fg;
     final semantics = countdown == null
         ? '定时 / 设置'
         : '定时停止${paused ? '（暂停中）' : ''}，剩余 $countdown，点按修改';
@@ -706,4 +917,28 @@ class _DeckSlot extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 以句序表示进度，柱高只作装饰。
+class _Waveform extends CustomPainter {
+  const _Waveform(this.progress);
+  final double progress;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    for (double x = 1.5; x < size.width; x += 5.5) {
+      final extent = 3 + 7 * math.sin(x * .31).abs() * math.cos(x * .08).abs();
+      pen.color = x <= size.width * progress ? Colors.white : Colors.white24;
+      canvas.drawLine(
+        Offset(x, size.height / 2 - extent),
+        Offset(x, size.height / 2 + extent),
+        pen,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Waveform oldDelegate) => progress != oldDelegate.progress;
 }

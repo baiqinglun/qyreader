@@ -9,7 +9,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme/motion.dart';
+import '../../../core/widgets/app_menu.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/theme/reading_theme.dart';
 import '../reader_settings.dart';
 import 'audio_library.dart';
@@ -22,14 +23,10 @@ import 'volcengine_key_card.dart';
 
 /// 弹出朗读设置面板。
 Future<void> showTtsSettingsSheet(BuildContext context, ReadingTheme theme) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
     backgroundColor: theme.chromeSurface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
     builder: (_) => const TtsSettingsSheet(),
   );
 }
@@ -145,25 +142,17 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Icon(Icons.tune, color: theme.accent, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    '朗读设置',
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+              SheetHeader(
+                '朗读设置',
+                icon: Icons.tune,
+                foreground: fg,
+                accent: theme.accent,
               ),
               const SizedBox(height: 16),
               // 引擎
@@ -179,37 +168,26 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
                             '读取中…',
                             style: TextStyle(color: fg.withValues(alpha: 0.5)),
                           )
-                        : DropdownButton<String>(
+                        : AppDropdown<String>(
                             key: const ValueKey('tts-settings-engine'),
-                            isExpanded: true,
                             value: settings.engine ?? _systemEngine,
-                            dropdownColor: theme.chromeSurface,
-                            style: TextStyle(color: fg, fontSize: 14),
-                            items: [
-                              DropdownMenuItem<String>(
+                            readingTheme: theme,
+                            isDense: true,
+                            semanticLabel: '朗读引擎',
+                            options: [
+                              const AppMenuOption<String>(
                                 value: _systemEngine,
-                                child: Text(
-                                  '系统默认',
-                                  style: TextStyle(color: fg),
-                                ),
+                                label: '系统默认',
                               ),
                               for (final e in _engines)
-                                DropdownMenuItem<String>(
+                                AppMenuOption<String>(
                                   value: e.name,
-                                  child: Text(
-                                    e.label,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: fg),
-                                  ),
+                                  label: e.label,
                                 ),
                               if (selectedEngineMissing)
-                                DropdownMenuItem<String>(
-                                  value: settings.engine,
-                                  child: Text(
-                                    '${settings.engine}（未安装）',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: fg),
-                                  ),
+                                AppMenuOption<String>(
+                                  value: settings.engine!,
+                                  label: '${settings.engine}（未安装）',
                                 ),
                             ],
                             onChanged: (value) {
@@ -318,37 +296,28 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
                     child: Text('音乐', style: TextStyle(color: fg)),
                   ),
                   Expanded(
-                    child: DropdownButton<String>(
+                    child: AppDropdown<String>(
                       key: const ValueKey('tts-settings-bgm'),
-                      isExpanded: true,
                       value:
                           bgmValue ?? (settings.bgmId == null ? _noBgm : null),
-                      hint: Text(
-                        '无背景音乐',
-                        style: TextStyle(color: fg.withValues(alpha: 0.6)),
-                      ),
-                      dropdownColor: theme.chromeSurface,
-                      style: TextStyle(color: fg, fontSize: 14),
-                      items: [
-                        const DropdownMenuItem<String>(
+                      hint: '无背景音乐',
+                      readingTheme: theme,
+                      isDense: true,
+                      semanticLabel: '背景音乐',
+                      options: [
+                        const AppMenuOption<String>(
                           value: _noBgm,
-                          child: Text('无背景音乐'),
+                          label: '无背景音乐',
                         ),
                         for (final t in tracks)
-                          DropdownMenuItem<String>(
+                          AppMenuOption<String>(
                             value: t.id,
-                            child: Text(
-                              t.isBuiltin ? '${t.name} · 内置' : t.name,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            label: t.isBuiltin ? '${t.name} · 内置' : t.name,
                           ),
                         if (settings.bgmId != null && bgmValue == null)
-                          DropdownMenuItem<String>(
-                            value: settings.bgmId,
-                            child: Text(
-                              '${settings.bgmId}（已删除）',
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                          AppMenuOption<String>(
+                            value: settings.bgmId!,
+                            label: '${settings.bgmId}（已删除）',
                           ),
                       ],
                       onChanged: (value) {
@@ -379,6 +348,7 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
                         max: 1.0,
                         label: '${(settings.bgmVolume * 100).round()}%',
                         activeColor: theme.accent,
+                        inactiveColor: theme.accent.withValues(alpha: .19),
                         onChanged: (v) => _patch(bgmVolume: v),
                       ),
                     ),

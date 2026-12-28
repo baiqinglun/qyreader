@@ -1,9 +1,16 @@
 /// 竖排书架组件单测：布局不溢出 + 交互回调。
 library;
 
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qy_reader/app/transitions/book_open_transition.dart';
 import 'package:qy_reader/core/widgets/pressable_scale.dart';
+import 'package:qy_reader/features/shelf/shelf_controller.dart';
+import 'package:qy_reader/features/shelf/shelf_prefs.dart';
+import 'package:qy_reader/features/shelf/widgets/book_spine.dart';
+import 'package:qy_reader/features/shelf/widgets/shelf_flow.dart';
 import 'package:qy_reader/domain/entities/book.dart';
 import 'package:qy_reader/features/shelf/widgets/recent_shelf.dart';
 
@@ -29,6 +36,176 @@ Widget _host(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('两个入口共用封面解码，缺图和损坏图片保留书名与渐变', (tester) async {
+    const path = 'android/app/src/main/res/mipmap-mdpi/ic_launcher.png';
+    final book = _book('a', '封面').copyWith(coverPath: path);
+    final provider = ResizeImage(FileImage(File(path)), height: 360);
+    await tester.pumpWidget(_host(const SizedBox()));
+    await tester.runAsync(() async {
+      await precacheImage(provider, tester.element(find.byType(Scaffold)));
+    });
+    await tester.pumpWidget(
+      _host(
+        Row(
+          children: [
+            for (final recent in [true, false])
+              BookSpine(
+                book: book,
+                recent: recent,
+                onTap: () {},
+                onLongPress: () {},
+              ),
+            BookSpine(book: _book('b', '无图'), onTap: () {}, onLongPress: () {}),
+            BookSpine(
+              book: _book('c', '坏图').copyWith(coverPath: 'pubspec.yaml'),
+              onTap: () {},
+              onLongPress: () {},
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    for (final image in tester.widgetList<Image>(find.byType(Image)).take(2)) {
+      final resized = image.image as ResizeImage;
+      expect(resized.imageProvider, provider.imageProvider);
+      expect(resized.height, 360);
+      expect(image.fit, BoxFit.cover);
+    }
+    expect(
+      tester
+          .widgetList<RawImage>(find.byType(RawImage))
+          .where((image) => image.image != null),
+      hasLength(2),
+    );
+    expect(find.bySemanticsLabel('无图'), findsOneWidget);
+    expect(find.bySemanticsLabel('坏图'), findsOneWidget);
+    for (final id in ['b', 'c']) {
+      expect(
+        BookCoverRegistry.spotOf(BookLaunchKind.shelfSpine, id)?.gradient,
+        isNotNull,
+      );
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final width in [320.0, 390.0, 1024.0]) {
+    testWidgets('书脊整架 ${width}dp 亮暗主题、长标题、分组和选择', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width, 800);
+      addTearDown(tester.view.reset);
+      final title = '长书名👩‍👩‍👧‍👧' * 100;
+      final item = _item('a', title);
+      String? action;
+      for (final dark in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: dark ? ThemeData.dark() : ThemeData.light(),
+            home: MediaQuery(
+              data: MediaQueryData(
+                size: Size(width, 800),
+                textScaler: const TextScaler.linear(1.6),
+              ),
+              child: Scaffold(
+                body: CustomScrollView(
+                  slivers: [
+                    ShelfFlow(
+                      cells: [
+                        ShelfCategoryCell(title: '分组', books: [item]),
+                        ShelfBookCell(item),
+                        ShelfBookCell(_item('b', 'long english title ' * 100)),
+                        for (var i = 0; i < 25; i++)
+                          ShelfBookCell(_item('b$i', '书$i')),
+                      ],
+                      mode: ShelfViewMode.spine,
+                      columns: 3,
+                      onOpenBook: (i) => action = 'open-${i.book.id}',
+                      onManageBook: (i) => action = 'manage-${i.book.id}',
+                      onOpenCategory: (name) => action = name,
+                      onManageCategory: (name) => action = 'manage-$name',
+                      selectionMode: dark,
+                      selectedBookIds: const {'a'},
+                      onToggleSelect: (i) => action = 'select-${i.book.id}',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.bySemanticsLabel(title), findsOneWidget);
+        final a = find.byKey(const ValueKey('book-a'));
+        final group = find.byKey(const ValueKey('category-分组'));
+        expect(tester.getCenter(group).dx, lessThan(tester.getCenter(a).dx));
+        await tester.tap(group);
+        expect(action, '分组');
+        await tester.longPress(group);
+        expect(action, 'manage-分组');
+        await tester.tap(a);
+        expect(action, dark ? 'select-a' : 'open-a');
+        await tester.longPress(a);
+        expect(action, dark ? 'select-a' : 'manage-a');
+        if (dark) expect(find.byIcon(Icons.check), findsOneWidget);
+      }
+    });
+  }
+
+  testWidgets('万本书架按行惰性构建，滚动后同书两个转场位置独立', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final items = [for (var i = 0; i < 10000; i++) _item('$i', '书$i')];
+    await tester.pumpWidget(
+      _host(
+        CustomScrollView(
+          controller: controller,
+          slivers: [
+            SliverToBoxAdapter(
+              child: RecentShelf(
+                items: [items.first],
+                onOpen: (_) {},
+                onManage: (_) {},
+                onHide: () {},
+              ),
+            ),
+            ShelfFlow(
+              cells: items.map(ShelfBookCell.new).toList(),
+              mode: ShelfViewMode.spine,
+              columns: 3,
+              onOpenBook: (_) {},
+              onManageBook: (_) {},
+              onOpenCategory: (_) {},
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Rect? rect(BookLaunchKind kind) =>
+        BookCoverRegistry.spotOf(kind, '0')?.rect;
+    final recent = rect(BookLaunchKind.spine)!;
+    final full = rect(BookLaunchKind.shelfSpine)!;
+    expect(recent.bottom, lessThan(full.top));
+    controller.jumpTo(40);
+    await tester.pump();
+    expect(rect(BookLaunchKind.shelfSpine)!.top, closeTo(full.top - 40, .01));
+    expect(rect(BookLaunchKind.spine)!.top, closeTo(recent.top - 40, .01));
+    expect(
+      find.byType(BookSpine, skipOffstage: false).evaluate().length,
+      lessThan(150),
+    );
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('book-9999')), findsOneWidget);
+    expect(
+      find.byType(BookSpine, skipOffstage: false).evaluate().length,
+      lessThan(150),
+    );
+    expect(rect(BookLaunchKind.shelfSpine), isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('中英文/超长书名都能立起来，不溢出', (tester) async {
     final items = [
       _item('a', '最重要的事，只有一件'),

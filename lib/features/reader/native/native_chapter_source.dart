@@ -66,6 +66,7 @@ class NativeChapter {
     required this.paragraphStyleIds,
     this.imageOffsets = const <int>[],
     this.imageRefs = const <EpubImageRef>[],
+    this.footnotes = const [],
   }) : layoutText = text,
        text = plainText ??
            (text.contains(kImagePlaceholder) ? textWithoutImages(text) : text);
@@ -85,6 +86,7 @@ class NativeChapter {
     List<int> paragraphStyleIds = const <int>[],
     List<int> imageOffsets = const <int>[],
     List<EpubImageRef> imageRefs = const <EpubImageRef>[],
+    List<EpubFootnote> footnotes = const [],
   }) {
     // 旧数据/纯文本：没有段落数组时整章作为一段
     if (paragraphStarts.isEmpty && text.trim().isNotEmpty) {
@@ -102,6 +104,7 @@ class NativeChapter {
         paragraphStyleIds: const <int>[-1],
         imageOffsets: imageOffsets,
         imageRefs: imageRefs,
+        footnotes: footnotes,
       );
     }
     return NativeChapter._(
@@ -118,6 +121,7 @@ class NativeChapter {
       paragraphStyleIds: paragraphStyleIds,
       imageOffsets: imageOffsets,
       imageRefs: imageRefs,
+      footnotes: footnotes,
     );
   }
 
@@ -251,6 +255,7 @@ class NativeChapter {
 
   /// 图片引用（与 [imageOffsets] 平行）。
   final List<EpubImageRef> imageRefs;
+  final List<EpubFootnote> footnotes;
 
   List<ChapterImageRef>? _images;
 
@@ -398,6 +403,7 @@ final nativeChaptersProvider =
           paragraphStyleIds: c.paragraphStyleIds,
           imageOffsets: c.imageOffsets,
           imageRefs: c.imageRefs,
+          footnotes: c.footnotes,
         );
         if (chapter.layoutText.trim().isEmpty) continue; // 跳过空占位章节
         out.add(chapter);

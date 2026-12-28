@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import '../../../../domain/entities/book.dart';
 import '../shelf_controller.dart';
 import '../shelf_prefs.dart';
+import '../../../core/widgets/pressable_scale.dart';
 import 'book_card.dart';
+import 'book_spine.dart';
 import 'category_card.dart';
 import 'shelf_plank.dart';
 
@@ -102,6 +104,7 @@ class ShelfFlow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (mode) {
+      ShelfViewMode.spine => _spines(),
       ShelfViewMode.grid => _grid(context, coverOnly: false),
       ShelfViewMode.cover => _grid(context, coverOnly: true),
       ShelfViewMode.list => SliverList.builder(
@@ -143,6 +146,106 @@ class ShelfFlow extends StatelessWidget {
     };
   }
 
+  /// 固定行高允许远距离跳转时直接定位，只创建可视区附近的书脊。
+  Widget _spines() => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      final width = constraints.crossAxisExtent;
+      const gap = 4.0;
+      final count = ((width + gap) / 44).floor().clamp(1, 1000);
+      final slot = ((width + gap) / count - gap).clamp(0.0, 48.0);
+      return SliverFixedExtentList.builder(
+        itemExtent: 196,
+        itemCount: (cells.length + count - 1) ~/ count,
+        itemBuilder: (context, row) {
+          final first = row * count;
+          return Column(
+            children: [
+              SizedBox(
+                height: 172,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    for (
+                      var i = first;
+                      i < first + count && i < cells.length;
+                      i++
+                    ) ...[
+                      if (i > first) const SizedBox(width: gap),
+                      SizedBox(
+                        width: slot,
+                        child: _spineCell(context, cells[i]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              ShelfPlank(style: plankStyle),
+            ],
+          );
+        },
+      );
+    },
+  );
+
+  Widget _spineCell(BuildContext context, ShelfCell cell) {
+    if (cell is ShelfBookCell) {
+      final item = cell.item;
+      final select = selectionMode ? onToggleSelect : null;
+      return BookSpine(
+        key: ValueKey('book-${item.book.id}'),
+        book: item.book,
+        selected: selectionMode ? selectedBookIds.contains(item.book.id) : null,
+        onTap: () => (select ?? onOpenBook)(item),
+        onLongPress: () => (select ?? onManageBook)(item),
+      );
+    }
+    final category = cell as ShelfCategoryCell;
+    final title = category.title;
+    final favorite = title == kFavoritesShelf;
+    final label = favorite ? '收藏' : title.split('/').last;
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      label: '$label，${category.books.length} 本',
+      button: true,
+      child: PressableScale(
+        key: ValueKey('category-$title'),
+        onTap: () => onOpenCategory(title),
+        onLongPress: favorite || onManageCategory == null
+            ? null
+            : () => onManageCategory!(title),
+        child: ExcludeSemantics(
+          child: Container(
+            height: 170,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 3),
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(6),
+              ),
+            ),
+            child: Column(
+              children: [
+                Icon(
+                  favorite ? Icons.favorite : Icons.folder,
+                  size: 18,
+                  color: scheme.onPrimary,
+                ),
+                Expanded(child: SpineTitle(label, color: scheme.onPrimary)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${category.books.length}',
+                    style: TextStyle(color: scheme.onPrimary, fontSize: 11),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// 平铺 / 封面：同一套网格，一格一个分类卡或一本书。
   ///
   /// 按「行」铺而不是按格铺：架板是一条横贯整行的木板，格子之间的 12dp
@@ -164,10 +267,12 @@ class ShelfFlow extends StatelessWidget {
               const gap = 12.0;
               final cellWidth =
                   (constraints.maxWidth - gap * (columns - 1)) / columns;
-              // 与原来的 childAspectRatio: 0.72 一致；显示书名时给下方
-              // 文字留 28px（字号 12.5 + 间距 4）。
+              // 封面按 3:4 排列，书名跟随系统字号。
               final cellHeight =
-                  cellWidth / 0.72 + (showBookTitle ? 48.0 : 0.0);
+                  cellWidth / 0.75 +
+                  (showBookTitle
+                      ? 28 + MediaQuery.textScalerOf(context).scale(14) * 1.2
+                      : 0.0);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -277,7 +382,21 @@ class ShelfFlow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(child: card),
+        Expanded(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(coverRadius),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x20000000),
+                  blurRadius: 9,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: card,
+          ),
+        ),
         const SizedBox(height: 4),
         Text(
           title == kFavoritesShelf ? '收藏' : title.split('/').last,
@@ -340,7 +459,7 @@ class ShelfFlow extends StatelessWidget {
       key: ValueKey('book-${item.book.id}'),
       item: item,
       coverRadius: coverRadius,
-      showProgress: showProgress,
+      showProgress: showProgress && !showTitle,
       selectionMode: selectionMode,
       selected: selectedBookIds.contains(item.book.id),
       onSelect: onToggleSelect == null ? null : toggle,
@@ -351,7 +470,21 @@ class ShelfFlow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(child: card),
+        Expanded(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(coverRadius),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x20000000),
+                  blurRadius: 9,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: card,
+          ),
+        ),
         const SizedBox(height: 4),
         Text(
           item.book.title,
@@ -361,7 +494,27 @@ class ShelfFlow extends StatelessWidget {
           textAlign: TextAlign.left,
           style: _gridTitleStyle(context),
         ),
-        const SizedBox(height: 20),
+        SizedBox(
+          height: 20,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: showProgress && !selectionMode
+                ? FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      item.percent <= 0
+                          ? '未读'
+                          : '已读 ${(item.percent.clamp(0, 1) * 100).round()}%',
+                      key: ValueKey('book-progress-${item.book.id}'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  )
+                : null,
+          ),
+        ),
       ],
     );
   }
@@ -371,10 +524,10 @@ class ShelfFlow extends StatelessWidget {
 TextStyle _gridTitleStyle(BuildContext context) {
   final theme = Theme.of(context);
   return theme.textTheme.bodySmall?.copyWith(
-        fontSize: 12.5,
+        fontSize: 14,
         height: 1.2,
         fontWeight: FontWeight.w500,
         color: theme.colorScheme.onSurface,
       ) ??
-      const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500);
+      const TextStyle(fontSize: 14, fontWeight: FontWeight.w500);
 }

@@ -77,6 +77,8 @@ void main() {
     expect(prefs.getString('tts.settings'), contains('cloud.xiaomi.mimo'));
 
     // 关掉弹窗再重开：应显示上次选的 MiMo
+    await tester.ensureVisible(find.text('开始朗读'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('开始朗读'));
     await tester.pumpAndSettle();
     await _openSheet(tester);

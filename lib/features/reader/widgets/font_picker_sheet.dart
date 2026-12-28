@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import '../../../core/widgets/app_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/motion.dart';
@@ -71,10 +72,13 @@ class _FontPickerSheetState extends ConsumerState<FontPickerSheet>
   }
 
   void _syncTabController(List<String> nextKeys) {
-    final same = _tabController != null &&
+    final same =
+        _tabController != null &&
         _tabKeys.length == nextKeys.length &&
-        List.generate(nextKeys.length, (i) => _tabKeys[i] == nextKeys[i])
-            .every((v) => v);
+        List.generate(
+          nextKeys.length,
+          (i) => _tabKeys[i] == nextKeys[i],
+        ).every((v) => v);
     if (same) return;
 
     final nextIndex = nextKeys.indexOf(_activeTabKey);
@@ -214,7 +218,11 @@ class _FontPickerSheetState extends ConsumerState<FontPickerSheet>
     if (selected == null || !mounted) return;
     await notifier.setFontCategory(font.id, selected);
     if (!mounted) return;
-    _toast(selected.isEmpty ? '已将「${font.name}」移至未分类' : '已将「${font.name}」归入「$selected」');
+    _toast(
+      selected.isEmpty
+          ? '已将「${font.name}」移至未分类'
+          : '已将「${font.name}」归入「$selected」',
+    );
   }
 
   Future<void> _manageCategories() async {
@@ -229,8 +237,9 @@ class _FontPickerSheetState extends ConsumerState<FontPickerSheet>
   Widget build(BuildContext context) {
     final settings = ref.watch(readingSettingsControllerProvider);
     final fonts = ref.watch(readerFontsControllerProvider);
-    final categories =
-        ref.read(readerFontsControllerProvider.notifier).categories;
+    final categories = ref
+        .read(readerFontsControllerProvider.notifier)
+        .categories;
     final tabKeys = _computeTabKeys(fonts, categories);
     _syncTabController(tabKeys);
     final tabController = _tabController!;
@@ -250,9 +259,7 @@ class _FontPickerSheetState extends ConsumerState<FontPickerSheet>
     final dialogMaxHeight = (size.height * 0.72).clamp(320.0, 560.0);
 
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       backgroundColor: bg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -265,38 +272,35 @@ class _FontPickerSheetState extends ConsumerState<FontPickerSheet>
             // 头部标题 + 管理分类 + 关闭
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 8, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '阅读字体',
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+              child: SheetHeader(
+                '阅读字体',
+                icon: Icons.font_download_outlined,
+                foreground: fg,
+                accent: theme.accent,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      key: const ValueKey('font-manage-categories'),
+                      tooltip: '管理分类',
+                      onPressed: _manageCategories,
+                      icon: Icon(
+                        Icons.create_new_folder_outlined,
+                        size: 20,
+                        color: fg.withValues(alpha: 0.78),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('font-manage-categories'),
-                    tooltip: '管理分类',
-                    onPressed: _manageCategories,
-                    icon: Icon(
-                      Icons.create_new_folder_outlined,
-                      size: 20,
-                      color: fg.withValues(alpha: 0.78),
+                    IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: Icon(
+                        Icons.close,
+                        size: 20,
+                        color: fg.withValues(alpha: 0.7),
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '关闭',
-                    onPressed: () => Navigator.of(context).maybePop(),
-                    icon: Icon(
-                      Icons.close,
-                      size: 20,
-                      color: fg.withValues(alpha: 0.7),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             // 顶部分类 Tab
@@ -323,9 +327,7 @@ class _FontPickerSheetState extends ConsumerState<FontPickerSheet>
                 ),
                 unselectedLabelStyle: const TextStyle(fontSize: 13),
                 labelPadding: const EdgeInsets.symmetric(horizontal: 14),
-                tabs: [
-                  for (final key in tabKeys) Tab(text: _tabLabel(key)),
-                ],
+                tabs: [for (final key in tabKeys) Tab(text: _tabLabel(key))],
               ),
             ),
             // 每个分类对应的字体列表
@@ -414,9 +416,9 @@ class _FontPickerSheetState extends ConsumerState<FontPickerSheet>
             child: Text(
               isAll
                   ? '导入 TTF / OTF / TTC 字体后，正文可以换用你喜欢的字体。'
-                      '字体只保存在本机，也可点右上角管理分类。'
+                        '字体只保存在本机，也可点右上角管理分类。'
                   : '该分类下暂无字体，可点击底部按钮直接导入，'
-                      '或在「全部」页签为已有字体设置分类。',
+                        '或在「全部」页签为已有字体设置分类。',
               style: TextStyle(
                 color: fg.withValues(alpha: 0.55),
                 fontSize: 12,
@@ -472,7 +474,8 @@ Future<String?> _showCategoryPickerDialog(
                 isDense: true,
                 counterText: '',
               ),
-              onSubmitted: (v) => Navigator.of(ctx).pop(normalizeFontCategory(v)),
+              onSubmitted: (v) =>
+                  Navigator.of(ctx).pop(normalizeFontCategory(v)),
             ),
             const SizedBox(height: 12),
             Wrap(
@@ -579,8 +582,9 @@ class _FontCategoryManagerDialogState
   @override
   Widget build(BuildContext context) {
     final fonts = ref.watch(readerFontsControllerProvider);
-    final categories =
-        ref.read(readerFontsControllerProvider.notifier).categories;
+    final categories = ref
+        .read(readerFontsControllerProvider.notifier)
+        .categories;
     final presetsToAdd = [
       for (final p in kPresetFontCategories)
         if (!categories.contains(p)) p,

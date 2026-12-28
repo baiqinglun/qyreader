@@ -4,7 +4,8 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme/motion.dart';
+import '../../../core/widgets/app_menu.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../page_layout.dart';
 
 /// 打开页面布局编辑器；完成时写入 prefs 并立即生效。
@@ -34,39 +35,41 @@ class _PageLayoutEditorState extends ConsumerState<PageLayoutEditor> {
   }
 
   Future<void> _pickZone(int index) async {
-    final action = await showModalBottomSheet<TapZoneAction>(
+    final action = await showAppSheet<TapZoneAction>(
       context: context,
-      sheetAnimationStyle: kSmoothSheetAnimation,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-              child: Text(
-                '区域 ${index + 1} 的动作',
-                style: Theme.of(ctx).textTheme.titleMedium,
+      builder: (ctx) {
+        final palette = AppMenuPalette.of(ctx);
+        return SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                child: SheetHeader('区域 ${index + 1} 的动作'),
               ),
-            ),
-            for (final action in TapZoneAction.values)
-              ListTile(
-                key: ValueKey('page-layout-zone-option-${action.name}'),
-                leading: Icon(_zoneIcon(action), size: 20),
-                title: Text(action.label),
-                trailing: _draft.zones[index] == action
-                    ? const Icon(Icons.check, size: 20)
-                    : null,
-                onTap: () => Navigator.of(ctx).pop(action),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+              for (final action in TapZoneAction.values)
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    key: ValueKey('page-layout-zone-option-${action.name}'),
+                    borderRadius: BorderRadius.circular(
+                      AppMenuTokens.itemRadius,
+                    ),
+                    onTap: () => Navigator.of(ctx).pop(action),
+                    child: AppMenuItemTile(
+                      label: action.label,
+                      icon: _zoneIcon(action),
+                      selected: _draft.zones[index] == action,
+                      palette: palette,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
     if (action == null || !mounted) return;
     setState(() => _draft = _draft.withZone(index, action));
@@ -77,39 +80,41 @@ class _PageLayoutEditorState extends ConsumerState<PageLayoutEditor> {
     required EdgeZoneAction current,
     required ValueChanged<EdgeZoneAction> onPicked,
   }) async {
-    final action = await showModalBottomSheet<EdgeZoneAction>(
+    final action = await showAppSheet<EdgeZoneAction>(
       context: context,
-      sheetAnimationStyle: kSmoothSheetAnimation,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-              child: Text(
-                '$title的动作',
-                style: Theme.of(ctx).textTheme.titleMedium,
+      builder: (ctx) {
+        final palette = AppMenuPalette.of(ctx);
+        return SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                child: SheetHeader('$title的动作'),
               ),
-            ),
-            for (final action in EdgeZoneAction.values)
-              ListTile(
-                key: ValueKey('page-layout-edge-option-${action.name}'),
-                leading: Icon(_edgeIcon(action), size: 20),
-                title: Text(action.label),
-                trailing: current == action
-                    ? const Icon(Icons.check, size: 20)
-                    : null,
-                onTap: () => Navigator.of(ctx).pop(action),
-              ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
+              for (final action in EdgeZoneAction.values)
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    key: ValueKey('page-layout-edge-option-${action.name}'),
+                    borderRadius: BorderRadius.circular(
+                      AppMenuTokens.itemRadius,
+                    ),
+                    onTap: () => Navigator.of(ctx).pop(action),
+                    child: AppMenuItemTile(
+                      label: action.label,
+                      icon: _edgeIcon(action),
+                      selected: current == action,
+                      palette: palette,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
     if (action == null || !mounted) return;
     setState(() => onPicked(action));

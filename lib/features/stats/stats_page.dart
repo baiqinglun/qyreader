@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_progress.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/theme/layout.dart';
@@ -16,6 +18,7 @@ import '../../core/widgets/empty_state.dart';
 import '../../domain/entities/reading_stats.dart';
 import '../home/home_stats.dart' show formatReadingClock;
 import 'stats_prefs.dart';
+import 'year_review_page.dart' show YearReviewBanner;
 import 'widgets/stats_period_header.dart';
 
 /// 统计页。
@@ -182,36 +185,19 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   Future<void> _editPageCap() async {
     final current = await loadPageCapMinutes();
     if (!mounted) return;
-    final picked = await showDialog<int>(
+    final picked = await showAppOptionDialog<int>(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('单页最长计时'),
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
-            child: Text(
-              '在一页上停留超过上限的部分不计入统计（防止开着书离开时误统计）',
-              style: TextStyle(fontSize: 13),
-            ),
+      title: '单页最长计时',
+      description: '在一页上停留超过上限的部分不计入统计（防止开着书离开时误统计）',
+      selectedValue: current,
+      options: [
+        for (final m in kPageCapOptions)
+          AppMenuOption<int>(
+            value: m,
+            label: pageCapLabel(m),
+            selected: m == current,
           ),
-          for (final m in kPageCapOptions)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(ctx).pop(m),
-              child: Row(
-                children: [
-                  Expanded(child: Text(pageCapLabel(m))),
-                  if (m == current)
-                    Icon(
-                      Icons.check,
-                      size: 18,
-                      color: Theme.of(ctx).colorScheme.primary,
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
+      ],
     );
     if (picked == null || picked == current || !mounted) return;
     await savePageCapMinutes(picked);
@@ -270,7 +256,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         bottom: _loading
             ? const PreferredSize(
                 preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2),
+                child: AppProgressBar(minHeight: 2),
               )
             : null,
       ),
@@ -297,6 +283,8 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                       selected: _granularity,
                       onChanged: _switchGranularity,
                     ),
+                    const SizedBox(height: 12),
+                    const YearReviewBanner(),
                     const SizedBox(height: 12),
                     StatsPeriodHeader(
                       period: period,
@@ -679,7 +667,7 @@ class _ReadingContentList extends StatelessWidget {
                     const SizedBox(height: 6),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
+                      child: AppProgressBar(
                         value: (books[i].durationMs / maxMs).clamp(0.0, 1.0),
                         minHeight: 4,
                         color: theme.accent,

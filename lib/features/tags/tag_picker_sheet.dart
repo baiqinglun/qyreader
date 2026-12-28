@@ -7,7 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../app/theme/motion.dart';
+import '../../core/widgets/app_sheet.dart';
 import '../shelf/widgets/tag_capsule.dart';
 import 'tag_library.dart';
 
@@ -21,20 +21,11 @@ Future<void> showTagPickerSheet(
   required Set<String> selected,
   required ValueChanged<String> onToggle,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
-    showDragHandle: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    builder: (_) => TagPickerSheet(
-      tags: tags,
-      selected: selected,
-      onToggle: onToggle,
-    ),
+    builder: (_) =>
+        TagPickerSheet(tags: tags, selected: selected, onToggle: onToggle),
   );
 }
 
@@ -74,9 +65,9 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
   void _toggle(String tag) {
     final isSelected = _selected.contains(tag);
     if (!isSelected && _selected.length >= kMaxTagsPerBook) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('每本书最多 $kMaxTagsPerBook 个标签')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('每本书最多 $kMaxTagsPerBook 个标签')));
       return;
     }
     setState(() {
@@ -110,22 +101,13 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-              child: Row(
-                children: [
-                  Icon(Icons.sell_outlined, size: 20, color: scheme.primary),
-                  const SizedBox(width: 8),
-                  Text(
-                    '选择标签',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '已选 ${_selected.length}/$kMaxTagsPerBook',
-                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                  ),
-                ],
+              child: SheetHeader(
+                '选择标签',
+                icon: Icons.sell_outlined,
+                trailing: Text(
+                  '已选 ${_selected.length}/$kMaxTagsPerBook',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
               ),
             ),
             Padding(
@@ -141,12 +123,12 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
                     hintStyle: TextStyle(fontSize: 14, color: muted),
                     isDense: true,
                     filled: true,
-                    fillColor: scheme.surfaceContainerHighest
-                        .withValues(alpha: 0.55),
+                    fillColor: scheme.surfaceContainerHighest.withValues(
+                      alpha: 0.55,
+                    ),
                     contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     prefixIcon: const Icon(Icons.search, size: 20),
-                    prefixIconConstraints:
-                        const BoxConstraints(minWidth: 40),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 40),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide.none,

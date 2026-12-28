@@ -13,6 +13,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/providers.dart';
 import '../../../domain/entities/book.dart';
 
@@ -74,7 +75,7 @@ Future<void> shareOrExportBooks(
   List<Book> books,
 ) async {
   if (books.isEmpty) return;
-  final action = await showModalBottomSheet<String>(
+  final action = await showAppSheet<String>(
     context: context,
     builder: (context) => SafeArea(
       child: Column(

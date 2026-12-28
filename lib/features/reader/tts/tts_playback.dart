@@ -291,6 +291,9 @@ class TtsPlayback extends _$TtsPlayback {
   /// 上次会话的书 id（听书页判断「开始朗读」能否接上本书）。
   String? get lastBookId => _lastBookId;
 
+  /// 听书页在播放状态更新时读取当前章节名。
+  String? get chapterTitle => _chapters.elementAtOrNull(_chapterIdx)?.title;
+
   // ---- 云端引擎（MiMo / 火山引擎） ----
   MimoTtsClient? _injectedMimoClient;
   MimoVoicePlayer? _injectedMimoPlayer;

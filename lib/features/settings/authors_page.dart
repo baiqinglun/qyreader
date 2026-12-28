@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../core/widgets/app_menu.dart';
 import '../../core/widgets/app_search_field.dart';
 import '../../domain/entities/book.dart';
 import '../home/widgets/cover_thumb.dart';
@@ -181,22 +182,18 @@ class _AuthorCard extends StatelessWidget {
                 ),
               ),
               if (!group.isUnknown)
-                PopupMenuButton<String>(
+                AppPopupMenuButton<String>(
                   key: ValueKey('author-menu-${group.key}'),
                   tooltip: '作者操作',
                   padding: EdgeInsets.zero,
                   onSelected: (value) {
                     if (value == 'rename') unawaited(onRename());
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem<String>(
+                  items: const [
+                    AppMenuOption<String>(
                       value: 'rename',
-                      child: ListTile(
-                        leading: Icon(Icons.drive_file_rename_outline),
-                        title: Text('重命名作者'),
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                      ),
+                      label: '重命名作者',
+                      icon: Icons.drive_file_rename_outline,
                     ),
                   ],
                 ),

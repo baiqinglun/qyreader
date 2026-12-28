@@ -3,7 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../../app/theme/motion.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/theme/reading_theme.dart';
 
 /// 弹出笔记编辑；[initial] 为既有内容（编辑态），返回 null 表示取消。
@@ -12,14 +12,10 @@ Future<String?> showNoteEditorSheet(
   required ReadingTheme theme,
   String? initial,
 }) {
-  return showModalBottomSheet<String>(
+  return showAppSheet<String>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
     backgroundColor: theme.chromeSurface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
     builder: (sheetContext) => _NoteEditor(theme: theme, initial: initial),
   );
 }
@@ -52,24 +48,22 @@ class _NoteEditorState extends State<_NoteEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = widget.theme;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        top: 20,
+        top: 4,
         bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
+          SheetHeader(
             '笔记',
-            style: TextStyle(
-              color: theme.chromeForeground,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
+            icon: Icons.edit_note,
+            foreground: theme.chromeForeground,
+            accent: theme.accent,
           ),
           const SizedBox(height: 12),
           TextField(

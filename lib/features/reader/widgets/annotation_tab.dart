@@ -9,6 +9,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/app_menu.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/theme/reading_theme.dart';
 import '../../../core/locator.dart';
 import '../../../domain/entities/annotation.dart';
@@ -143,7 +145,7 @@ class _AnnotationTabState extends State<AnnotationTab> {
                   const SizedBox(width: 6),
                   _TypeFilterChip(
                     value: _typeFilter,
-                    fg: _fg,
+                    theme: widget.theme,
                     onChanged: (value) => setState(() => _typeFilter = value),
                   ),
                 ],
@@ -408,9 +410,8 @@ class _AnnotationTabState extends State<AnnotationTab> {
 
   /// 未定位标注：弹「自动查询 / 手动定位」选择。
   Future<void> _showLocateSheet(Annotation a) async {
-    final action = await showModalBottomSheet<_LocateAction>(
+    final action = await showAppSheet<_LocateAction>(
       context: context,
-      showDragHandle: true,
       builder: (ctx) => SafeArea(
         top: false,
         child: Column(
@@ -551,35 +552,50 @@ class _Group {
 class _TypeFilterChip extends StatelessWidget {
   const _TypeFilterChip({
     required this.value,
-    required this.fg,
+    required this.theme,
     required this.onChanged,
   });
 
   final AnnotationType? value;
-  final Color fg;
+  final ReadingTheme theme;
   final ValueChanged<AnnotationType?> onChanged;
 
   @override
   Widget build(BuildContext context) {
+    final fg = theme.chromeForeground;
     final selected = value != null;
     final label = value == null
         ? '全部类型'
         : (value == AnnotationType.underline ? '划线' : '高亮');
-    return PopupMenuButton<String>(
+    final currentKey = value == null
+        ? 'all'
+        : (value == AnnotationType.underline ? 'underline' : 'highlight');
+    return AppPopupMenuButton<String>(
       key: const ValueKey('annotation-type-filter'),
       tooltip: '按类型筛选',
-      initialValue: value == null
-          ? 'all'
-          : (value == AnnotationType.underline ? 'underline' : 'highlight'),
+      readingTheme: theme,
+      initialValue: currentKey,
       onSelected: (raw) => onChanged(switch (raw) {
         'underline' => AnnotationType.underline,
         'highlight' => AnnotationType.highlight,
         _ => null,
       }),
-      itemBuilder: (_) => const [
-        PopupMenuItem(value: 'all', child: Text('全部类型')),
-        PopupMenuItem(value: 'highlight', child: Text('高亮')),
-        PopupMenuItem(value: 'underline', child: Text('划线')),
+      items: [
+        AppMenuOption(
+          value: 'all',
+          label: '全部类型',
+          selected: currentKey == 'all',
+        ),
+        AppMenuOption(
+          value: 'highlight',
+          label: '高亮',
+          selected: currentKey == 'highlight',
+        ),
+        AppMenuOption(
+          value: 'underline',
+          label: '划线',
+          selected: currentKey == 'underline',
+        ),
       ],
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),

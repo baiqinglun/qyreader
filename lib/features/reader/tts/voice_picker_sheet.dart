@@ -16,7 +16,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme/motion.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/theme/reading_theme.dart';
 import 'mimo_tts_client.dart';
 import 'tts_playback.dart';
@@ -29,14 +29,10 @@ Future<void> showVoicePickerSheet(
   BuildContext context, {
   required ReadingTheme theme,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
     backgroundColor: theme.chromeSurface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
     builder: (_) => const VoicePickerSheet(),
   );
 }
@@ -140,9 +136,7 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
           _toast('小米 MiMo：请先在听书页配置 API Key');
           return;
         }
-        audioBytes = await MimoTtsClient(
-          apiKey: apiKey,
-        ).synthesize(
+        audioBytes = await MimoTtsClient(apiKey: apiKey).synthesize(
           '你好，这是一段试听。',
           voice: voice.name,
           stylePrompt: effectiveTtsStylePrompt(_settings.stylePrompt),
@@ -257,30 +251,24 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
 
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
         child: SizedBox(
           height: MediaQuery.sizeOf(context).height * 0.72,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // 头部：标题 + 返回（引擎模式时）
-              Row(
-                children: [
-                  if (_engineMode)
-                    IconButton(
-                      tooltip: '返回音色列表',
-                      onPressed: () => setState(() => _engineMode = false),
-                      icon: Icon(Icons.arrow_back, color: fg, size: 22),
-                    ),
-                  Text(
-                    _engineMode ? '选择引擎' : '选择声音',
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
+              SheetHeader(
+                _engineMode ? '选择引擎' : '选择声音',
+                icon: Icons.record_voice_over_outlined,
+                foreground: fg,
+                accent: theme.accent,
+                leading: _engineMode
+                    ? IconButton(
+                        tooltip: '返回音色列表',
+                        onPressed: () => setState(() => _engineMode = false),
+                        icon: Icon(Icons.arrow_back, color: fg, size: 22),
+                      )
+                    : null,
               ),
               const SizedBox(height: 12),
               // 引擎卡片行（音色模式下显示）

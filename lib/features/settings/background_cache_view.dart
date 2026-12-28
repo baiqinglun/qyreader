@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/widgets/app_progress.dart';
 import '../../app/theme/motion.dart';
 import '../reader/reader_themes.dart';
 
@@ -248,7 +249,7 @@ class _BackgroundCacheViewState extends ConsumerState<BackgroundCacheView> {
           if (_loading)
             const Padding(
               padding: EdgeInsets.only(bottom: 8),
-              child: LinearProgressIndicator(minHeight: 2),
+              child: AppProgressBar(minHeight: 2),
             ),
           Card(
             elevation: 0,

@@ -47,6 +47,21 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  testWidgets('界面设置默认打开正文，加减字号即时生效', (tester) async {
+    final container = await _pumpPanel(tester);
+    expect(find.text('界面设置'), findsOneWidget);
+    final before = container.read(readingSettingsControllerProvider).fontSize;
+    await tester.tap(find.byTooltip('增大字号'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(readingSettingsControllerProvider).fontSize,
+      before + 1,
+    );
+    await tester.tap(find.byTooltip('减小字号'));
+    await tester.pumpAndSettle();
+    expect(container.read(readingSettingsControllerProvider).fontSize, before);
+  });
+
   testWidgets('页眉右侧选「章节页」写入设置（下拉框）', (tester) async {
     final container = await _pumpPanel(tester);
 
@@ -89,7 +104,7 @@ void main() {
     }
   });
 
-  testWidgets('正文缩进/字重可改（下拉框）', (tester) async {
+  testWidgets('正文缩进与分段字重可改', (tester) async {
     final container = await _pumpPanel(tester);
 
     await tester.tap(find.text('正文'));
@@ -101,7 +116,10 @@ void main() {
       ParagraphIndent.four,
     );
 
-    await _pick(tester, find.byType(DropdownButton<BodyFontWeight>), '半粗');
+    await tester.ensureVisible(find.text('半粗'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('半粗'));
+    await tester.pumpAndSettle();
     expect(
       container.read(readingSettingsControllerProvider).bodyWeight,
       BodyFontWeight.semiBold,

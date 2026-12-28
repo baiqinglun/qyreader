@@ -1,4 +1,4 @@
-/// 书架设置底部弹窗：网格 / 列表两页。
+/// 书架设置底部弹窗：网格 / 列表 / 书脊。
 ///
 /// 顶部是「分段胶囊」（浅色轨道 + 实心药丸，与排版面板同款）：
 /// - 网格：封面圆角、单行数量、架板样式；
@@ -13,20 +13,16 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme/motion.dart';
+import '../../../core/widgets/app_menu.dart';
+import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_switch.dart';
 import '../shelf_prefs.dart';
 
 /// 弹出书架设置面板。
 Future<void> showShelfSettingsSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
-    // 拖拽条：明确「可下拉关闭」，也把标题区和系统导航隔开。
-    showDragHandle: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
     builder: (_) => const ShelfSettingsSheet(),
   );
 }
@@ -46,13 +42,20 @@ class _ShelfSettingsSheetState extends ConsumerState<ShelfSettingsSheet>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
 
-  static int _indexOf(ShelfViewMode mode) => mode == ShelfViewMode.list ? 1 : 0;
+  static const _modes = [
+    ShelfViewMode.grid,
+    ShelfViewMode.list,
+    ShelfViewMode.spine,
+  ];
+
+  static int _indexOf(ShelfViewMode mode) =>
+      mode == ShelfViewMode.cover ? 0 : _modes.indexOf(mode);
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(
-      length: 2,
+      length: _modes.length,
       vsync: this,
       initialIndex: _indexOf(ref.read(shelfViewModeControllerProvider)),
     );
@@ -66,7 +69,7 @@ class _ShelfSettingsSheetState extends ConsumerState<ShelfSettingsSheet>
 
   /// 选中页签 = 切换书架展示形式（点已选中的「网格」也能把封面模式切回网格）。
   void _selectMode(int index) {
-    final mode = index == 1 ? ShelfViewMode.list : ShelfViewMode.grid;
+    final mode = _modes[index];
     if (ref.read(shelfViewModeControllerProvider) != mode) {
       unawaited(ref.read(shelfViewModeControllerProvider.notifier).set(mode));
     }
@@ -94,18 +97,7 @@ class _ShelfSettingsSheetState extends ConsumerState<ShelfSettingsSheet>
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-              child: Row(
-                children: [
-                  Icon(Icons.tune, size: 20, color: scheme.primary),
-                  const SizedBox(width: 8),
-                  Text(
-                    '书架设置',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
+              child: const SheetHeader('书架设置', icon: Icons.tune),
             ),
             // 排序对所有展示形式生效，放在页签上方（网格/列表共用）。
             Padding(
@@ -120,23 +112,22 @@ class _ShelfSettingsSheetState extends ConsumerState<ShelfSettingsSheet>
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<ShelfSortField>(
-                        key: const ValueKey('shelf-sort-field'),
-                        value: prefs.sortField,
-                        isExpanded: true,
-                        items: [
-                          for (final field in ShelfSortField.values)
-                            DropdownMenuItem<ShelfSortField>(
-                              value: field,
-                              child: Text(field.label),
-                            ),
-                        ],
-                        onChanged: (value) {
-                          if (value == null) return;
-                          unawaited(controller.setSortField(value));
-                        },
-                      ),
+                    child: AppDropdown<ShelfSortField>(
+                      key: const ValueKey('shelf-sort-field'),
+                      value: prefs.sortField,
+                      isDense: true,
+                      semanticLabel: '排序方式',
+                      options: [
+                        for (final field in ShelfSortField.values)
+                          AppMenuOption<ShelfSortField>(
+                            value: field,
+                            label: field.label,
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        unawaited(controller.setSortField(value));
+                      },
                     ),
                   ),
                   TextButton.icon(
@@ -190,6 +181,7 @@ class _ShelfSettingsSheetState extends ConsumerState<ShelfSettingsSheet>
                 tabs: const [
                   Tab(text: '网格'),
                   Tab(text: '列表'),
+                  Tab(text: '书脊'),
                 ],
               ),
             ),
@@ -305,6 +297,25 @@ class _ShelfSettingsSheetState extends ConsumerState<ShelfSettingsSheet>
                       ),
                     ],
                   ),
+                  _tab(
+                    children: [
+                      _ChoiceRow<ShelfPlankStyle>(
+                        dropdownKey: const ValueKey('spine-plank-style'),
+                        label: '架板样式',
+                        options: {
+                          for (final option in ShelfPlankStyle.values)
+                            option: option.label,
+                        },
+                        selected: prefs.plankStyle,
+                        onSelect: (value) =>
+                            unawaited(controller.setPlankStyle(value)),
+                      ),
+                      Text(
+                        '每排本数随屏幕宽度调整。架板样式与网格共用。',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -405,19 +416,20 @@ class _ToggleRow extends StatelessWidget {
       height: 48,
       child: Row(
         children: [
-          SizedBox(
-            width: 76,
-            child: Text(
-              label,
-              style: TextStyle(
-                color: scheme.onSurface.withValues(alpha: 0.85),
-                fontSize: 13,
+          Expanded(
+            child: ExcludeSemantics(
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: scheme.onSurface.withValues(alpha: 0.85),
+                  fontSize: 13,
+                ),
               ),
             ),
           ),
-          const Spacer(),
-          Switch(
+          AppSwitch(
             key: switchKey,
+            semanticLabel: label,
             value: value,
             onChanged: onChanged,
             activeTrackColor: scheme.primary,
@@ -447,9 +459,7 @@ class _ChoiceRow<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final fg = scheme.onSurface;
-    final valueStyle = TextStyle(color: fg, fontSize: 13.5);
+    final fg = Theme.of(context).colorScheme.onSurface;
     return SizedBox(
       height: 48,
       child: Row(
@@ -462,57 +472,25 @@ class _ChoiceRow<T> extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<T>(
-                key: dropdownKey,
-                value: selected,
-                isExpanded: true,
-                isDense: true,
-                alignment: Alignment.centerRight,
-                borderRadius: BorderRadius.circular(14),
-                dropdownColor: scheme.surface,
-                focusColor: Colors.transparent,
-                icon: Icon(
-                  Icons.expand_more,
-                  size: 18,
-                  color: fg.withValues(alpha: 0.55),
-                ),
-                style: valueStyle,
-                selectedItemBuilder: (context) => [
-                  for (final entry in options.entries)
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: Text(
-                        entry.value,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: valueStyle.copyWith(
-                          color: fg.withValues(alpha: 0.9),
-                          fontWeight: entry.key == selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                ],
-                items: [
-                  for (final entry in options.entries)
-                    DropdownMenuItem<T>(
-                      value: entry.key,
-                      child: Text(
-                        entry.value,
-                        style: valueStyle.copyWith(
-                          fontWeight: entry.key == selected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                ],
-                onChanged: (value) {
-                  if (value != null) onSelect(value);
-                },
+            child: AppDropdown<T>(
+              dropdownKey: dropdownKey,
+              value: selected,
+              isExpanded: true,
+              isDense: true,
+              alignment: Alignment.centerRight,
+              triggerStyle: AppDropdownTriggerStyle.inline,
+              semanticLabel: label,
+              textStyle: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
               ),
+              options: [
+                for (final entry in options.entries)
+                  AppMenuOption<T>(value: entry.key, label: entry.value),
+              ],
+              onChanged: (value) {
+                if (value != null) onSelect(value);
+              },
             ),
           ),
         ],

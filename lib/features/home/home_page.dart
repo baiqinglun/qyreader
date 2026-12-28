@@ -12,6 +12,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/widgets/app_menu.dart';
+
+import '../../core/widgets/app_progress.dart';
+import '../../core/widgets/app_switch.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/theme/layout.dart';
@@ -91,7 +95,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               }),
               itemBuilder: (context, index) {
                 final id = order[index];
-                return SwitchListTile(
+                return AppSwitchListTile(
                   key: ValueKey(id),
                   title: Text(_cardLabels[id]!),
                   value: !hidden.contains(id),
@@ -332,7 +336,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   )
                 : const Icon(Icons.refresh),
           ),
-          PopupMenuButton<_HomeMenu>(
+          AppPopupMenuButton<_HomeMenu>(
             key: const ValueKey('home-more'),
             tooltip: '更多',
             icon: const Icon(Icons.more_horiz),
@@ -345,10 +349,22 @@ class _HomePageState extends ConsumerState<HomePage> {
                 unawaited(_editYearlyGoal());
               }
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: _HomeMenu.cards, child: Text('管理首页卡片')),
-              PopupMenuItem(value: _HomeMenu.dailyGoal, child: Text('设置今日目标')),
-              PopupMenuItem(value: _HomeMenu.yearlyGoal, child: Text('设置年度目标')),
+            items: const [
+              AppMenuOption(
+                value: _HomeMenu.cards,
+                label: '管理首页卡片',
+                icon: Icons.dashboard_customize_outlined,
+              ),
+              AppMenuOption(
+                value: _HomeMenu.dailyGoal,
+                label: '设置今日目标',
+                icon: Icons.flag_outlined,
+              ),
+              AppMenuOption(
+                value: _HomeMenu.yearlyGoal,
+                label: '设置年度目标',
+                icon: Icons.emoji_events_outlined,
+              ),
             ],
           ),
           const SizedBox(width: 4),
@@ -687,7 +703,7 @@ class _ContinueTile extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: LinearProgressIndicator(
+                        child: AppProgressBar(
                           value: item.percent.clamp(0.0, 1.0),
                           backgroundColor: scheme.surfaceContainerHighest,
                           borderRadius: BorderRadius.circular(4),

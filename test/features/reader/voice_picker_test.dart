@@ -63,6 +63,13 @@ void main() {
     );
     expect(find.text('英文 · 4'), findsOneWidget);
 
+    // 切回中文组后检查勾选，避免依赖滚出屏幕的列表项仍在缓存中。
+    await tester.scrollUntilVisible(
+      find.text('中文 · 5'),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
     // 当前音色已勾选（冰糖行内的勾图标）
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
 

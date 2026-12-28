@@ -27,10 +27,11 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' hide Locator;
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_sheet.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart'
     show readerSearchPath, readerTtsPath, routeObserver;
-import '../../app/theme/motion.dart';
 import '../../app/theme/reading_theme.dart';
 import '../../core/locator.dart';
 import '../../domain/entities/annotation.dart';
@@ -626,7 +627,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     final controller = ref.read(
       readerControllerProvider(widget.bookId).notifier,
     );
-    if (_annotationJumpHold) {
+    if (controller.progressHold) {
       // 标注浏览中退出：保留跳转前的阅读进度，不把浏览位置写成进度。
       controller.cancelProgressHold();
     } else {
@@ -1881,15 +1882,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
   Future<void> _showTypesetting() async {
     final sheetTheme = ref.read(readingSettingsControllerProvider).theme;
-    final marginGroup = await showModalBottomSheet<MarginGroup>(
+    final marginGroup = await showAppSheet<MarginGroup>(
       context: context,
-      sheetAnimationStyle: kSmoothSheetAnimation,
       backgroundColor: sheetTheme.chromeSurface,
-      // 顶部拖拽条：明确「这是可下拉关闭的弹层」，也顺手把面板和正文分开。
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
+      isScrollControlled:true,
       builder: (_) => TypesettingPanel(bookId: widget.bookId),
     );
     // 面板关闭：清掉拖动中的预览（未松手就关面板时不残留旧字号）
@@ -1966,13 +1962,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     final state = _controllerState;
     final theme = _theme;
     var percent = (state.percent ?? 0).clamp(0.0, 1.0).toDouble();
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
-      sheetAnimationStyle: kSmoothSheetAnimation,
       backgroundColor: theme.chromeSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           final bookPages = state.bookPages;
@@ -2021,6 +2013,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                   Slider(
                     value: percent,
                     activeColor: theme.accent,
+                    inactiveColor: theme.accent.withValues(alpha: .19),
                     onChanged: (v) => setSheet(() => percent = v),
                   ),
                   Row(
@@ -2415,9 +2408,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       _locateSnack('没有未定位的笔记');
       return;
     }
-    final picked = await showModalBottomSheet<Annotation>(
+    final picked = await showAppSheet<Annotation>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
         top: false,
@@ -3356,6 +3348,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                 },
                 // 点已有划线 → 操作面板（改色/加想法/删除）
                 onMarkTap: _onNativeMarkTap,
+                onFootnoteHold: _controller.holdProgress,
+                onFootnoteEnd: (stay) {
+                  if (stay) {
+                    unawaited(_setAnnotationJumpAsProgress());
+                  } else if (!_annotationJumpHold) {
+                    _controller.cancelProgressHold();
+                  }
+                },
                 onPosition: _onNativePosition,
                 onCenterTap: () {
                   if (mounted) setState(() => _chromeVisible = !_chromeVisible);
@@ -4047,18 +4047,31 @@ class _TopBar extends StatelessWidget {
                     color: bookmarked ? theme.accent : theme.chromeForeground,
                   ),
                 ),
-                PopupMenuButton<String>(
+                AppPopupMenuButton<String>(
                   tooltip: '更多',
+                  readingTheme: theme,
                   icon: Icon(Icons.more_horiz, color: theme.chromeForeground),
                   onSelected: (v) {
                     if (v == 'export') onExport();
                     if (v == 'diag') onDiag();
                     if (v == 'input') onInputSettings();
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'export', child: Text('导出标注')),
-                    PopupMenuItem(value: 'diag', child: Text('诊断信息')),
-                    PopupMenuItem(value: 'input', child: Text('键盘与鼠标翻页')),
+                  items: const [
+                    AppMenuOption(
+                      value: 'export',
+                      label: '导出标注',
+                      icon: Icons.ios_share_outlined,
+                    ),
+                    AppMenuOption(
+                      value: 'diag',
+                      label: '诊断信息',
+                      icon: Icons.bug_report_outlined,
+                    ),
+                    AppMenuOption(
+                      value: 'input',
+                      label: '键盘与鼠标翻页',
+                      icon: Icons.keyboard_outlined,
+                    ),
                   ],
                 ),
                 const SizedBox(width: 4),
@@ -4138,6 +4151,7 @@ class _BottomBar extends StatelessWidget {
                         // 之前这里恒为 null → 进度条一直是禁用状态（点了没反应）。
                         onChanged: onSeek,
                         activeColor: theme.accent,
+                        inactiveColor: theme.accent.withValues(alpha: .19),
                       ),
                     ),
                     Text(

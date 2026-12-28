@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/app_switch.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart' show readerPath;
 import '../../app/theme/motion.dart';
@@ -755,7 +756,7 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage>
         const SizedBox(height: 4),
         _RatingRow(rating: _rating, onRate: _setRating),
         const SizedBox(height: 14),
-        SwitchListTile.adaptive(
+        AppSwitchListTile(
           contentPadding: EdgeInsets.zero,
           value: _pinned,
           activeTrackColor: theme.colorScheme.primary,

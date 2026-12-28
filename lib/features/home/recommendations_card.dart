@@ -203,9 +203,7 @@ class _RecommendationDialogState extends State<_RecommendationDialog> {
     return DefaultTabController(
       length: 4,
       child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
         clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final compact = constraints.maxHeight < 500;

@@ -3,7 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../../app/theme/motion.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../domain/entities/book.dart';
 import '../shelf_filter.dart';
 
@@ -13,14 +13,9 @@ Future<ShelfFilter?> showShelfFilterSheet(
   required ShelfFilter initial,
   required List<String> tags,
 }) {
-  return showModalBottomSheet<ShelfFilter>(
+  return showAppSheet<ShelfFilter>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
     builder: (_) => _ShelfFilterSheet(initial: initial, tags: tags),
   );
 }
@@ -73,21 +68,14 @@ class _ShelfFilterSheetState extends State<_ShelfFilterSheet> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 8, 0),
-              child: Row(
-                children: [
-                  Text(
-                    '筛选',
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const Spacer(),
-                  TextButton(
-                    key: const ValueKey('shelf-filter-reset'),
-                    onPressed: _reset,
-                    child: const Text('重置'),
-                  ),
-                ],
+              child: SheetHeader(
+                '筛选',
+                icon: Icons.filter_list_rounded,
+                trailing: TextButton(
+                  key: const ValueKey('shelf-filter-reset'),
+                  onPressed: _reset,
+                  child: const Text('重置'),
+                ),
               ),
             ),
             Flexible(

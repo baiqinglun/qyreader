@@ -11,6 +11,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/widgets/app_menu.dart';
+import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_progress.dart';
 import '../../../domain/entities/book.dart' show ShelfItem;
 import '../../shelf/shelf_controller.dart';
 import 'ai_markdown_body.dart';
@@ -288,9 +291,8 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
   Future<void> _showHistory() async {
     final controller = ref.read(aiShelfControllerProvider.notifier);
     final state = ref.read(aiShelfControllerProvider);
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
-      showDragHandle: true,
       builder: (sheetContext) => SafeArea(
         child: ListView(
           shrinkWrap: true,
@@ -328,9 +330,8 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
 
   Future<void> _showApprovals() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => Consumer(
@@ -469,10 +470,9 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
     var checking = false;
     String? feedback;
     var models = <String>[];
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => SafeArea(
           child: Padding(
@@ -593,7 +593,7 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
                   if (checking)
                     const Padding(
                       padding: EdgeInsets.only(top: 12),
-                      child: LinearProgressIndicator(),
+                      child: AppProgressBar(),
                     ),
                   if (feedback != null)
                     Padding(
@@ -601,23 +601,25 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
                       child: Text(feedback!),
                     ),
                   if (models.isNotEmpty)
-                    DropdownButtonFormField<String>(
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: '选择模型'),
-                      items: [
-                        for (final id in models)
-                          DropdownMenuItem(
-                            value: id,
-                            child: Text(id, overflow: TextOverflow.ellipsis),
-                          ),
-                      ],
-                      onChanged: checking
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                update(() => _model.text = value);
-                              }
-                            },
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: AppDropdownFormField<String>(
+                        value: models.contains(_model.text.trim())
+                            ? _model.text.trim()
+                            : null,
+                        labelText: '选择模型',
+                        options: [
+                          for (final id in models)
+                            AppMenuOption<String>(value: id, label: id),
+                        ],
+                        onChanged: checking
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  update(() => _model.text = value);
+                                }
+                              },
+                      ),
                     ),
                   const SizedBox(height: 24),
                   SizedBox(
@@ -673,7 +675,7 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
             icon: const Icon(Icons.history),
           ),
           if (state.failedWrites.isNotEmpty || state.undo.isNotEmpty)
-            PopupMenuButton<String>(
+            AppPopupMenuButton<String>(
               tooltip: '书架操作',
               onSelected: (value) {
                 final controller = ref.read(aiShelfControllerProvider.notifier);
@@ -683,18 +685,22 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
                   _undoChanges();
                 }
               },
-              itemBuilder: (context) => [
+              items: [
                 if (state.failedWrites.isNotEmpty)
-                  PopupMenuItem(
+                  AppMenuOption<String>(
                     value: 'retry',
+                    label: '重试失败项（${state.failedWrites.length}）',
+                    icon: Icons.refresh_rounded,
                     enabled: !state.occupied,
-                    child: Text('重试失败项（${state.failedWrites.length}）'),
                   ),
                 if (state.undo.isNotEmpty)
-                  PopupMenuItem(
+                  AppMenuOption<String>(
                     value: 'undo',
+                    label: '撤销分类（${state.undo.length}）',
+                    icon: Icons.undo_rounded,
                     enabled: !state.occupied,
-                    child: Text('撤销分类（${state.undo.length}）'),
+                    destructive: true,
+                    dividerBefore: state.failedWrites.isNotEmpty,
                   ),
               ],
             ),
@@ -941,7 +947,7 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
                           ],
                         ),
                 ),
-                if (state.occupied) const LinearProgressIndicator(),
+                if (state.occupied) const AppProgressBar(),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                   child: Column(
@@ -975,11 +981,24 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
                               menuChildren: [
                                 for (final kind in AiPlanKind.values)
                                   MenuItemButton(
+                                    leadingIcon: Icon(switch (kind) {
+                                      AiPlanKind.comprehensive =>
+                                        Icons.auto_awesome_outlined,
+                                      AiPlanKind.category =>
+                                        Icons.category_outlined,
+                                      AiPlanKind.tags => Icons.label_outline,
+                                      AiPlanKind.metadata =>
+                                        Icons.edit_note_outlined,
+                                    }),
                                     onPressed: () => _startClassify(
                                       kind: kind,
                                       prompt: _input.text.trim(),
                                     ),
-                                    child: Text(kind.title),
+                                    child: Text(
+                                      kind.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
                                   ),
                               ],
                             ),
@@ -1053,10 +1072,8 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
                           if (matched.isEmpty) return const SizedBox.shrink();
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: Material(
+                            child: AppMenuContainer(
                               key: const ValueKey('ai-slash-menu'),
-                              color: scheme.surfaceContainerHigh,
-                              borderRadius: BorderRadius.circular(12),
                               child: ConstrainedBox(
                                 constraints: BoxConstraints(
                                   maxHeight:
@@ -1069,6 +1086,7 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
                                 ),
                                 child: ListView(
                                   shrinkWrap: true,
+                                  padding: EdgeInsets.zero,
                                   children: [
                                     for (final (
                                           keyName,
@@ -1078,18 +1096,30 @@ class _AiShelfPageState extends ConsumerState<AiShelfPage> {
                                           icon,
                                         )
                                         in matched)
-                                      ListTile(
-                                        key: ValueKey(keyName),
-                                        dense: true,
-                                        leading: Icon(
-                                          icon,
-                                          color: scheme.primary,
+                                      Padding(
+                                        padding: AppMenuTokens.itemOuterPadding,
+                                        child: Material(
+                                          type: MaterialType.transparency,
+                                          child: InkWell(
+                                            key: ValueKey(keyName),
+                                            borderRadius: BorderRadius.circular(
+                                              AppMenuTokens.itemRadius,
+                                            ),
+                                            onTap: () {
+                                              unawaited(
+                                                _startClassify(kind: kind),
+                                              );
+                                            },
+                                            child: AppMenuItemTile(
+                                              label: title,
+                                              subtitle: desc,
+                                              icon: icon,
+                                              palette: AppMenuPalette.of(
+                                                context,
+                                              ),
+                                            ),
+                                          ),
                                         ),
-                                        title: Text(title),
-                                        subtitle: Text(desc),
-                                        onTap: () {
-                                          unawaited(_startClassify(kind: kind));
-                                        },
                                       ),
                                   ],
                                 ),

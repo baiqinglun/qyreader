@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/app_progress.dart';
 import '../../../../app/transitions/book_open_transition.dart';
 import '../../../core/widgets/book_cover_fallback.dart';
 import '../../../core/widgets/pressable_scale.dart';
@@ -380,7 +381,7 @@ class BookListTile extends StatelessWidget {
                       Row(
                         children: [
                           Expanded(
-                            child: LinearProgressIndicator(
+                            child: AppProgressBar(
                               // 同网格卡片：未读时画空轨道而不是不定值动画
                               value: item.percent.clamp(0, 1),
                               minHeight: 3,

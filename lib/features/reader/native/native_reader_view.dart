@@ -26,6 +26,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/theme/reading_theme.dart';
+import '../../../data/parsers/epub/epub_parser.dart' show EpubFootnote;
+import '../widgets/footnote_bubble.dart';
 import '../page_turn_sound_player.dart';
 import '../page_layout.dart';
 import '../reader_settings.dart';
@@ -74,6 +76,20 @@ class NativeMark {
 
   /// 线条样式。
   final TextDecorationStyle lineStyle;
+}
+
+class _FootnoteMark extends NativeMark {
+  _FootnoteMark(this.note, int chapter, Color accent)
+    : super(
+        id: 'footnote-$chapter-${note.start}',
+        chapterIndex: chapter,
+        start: note.start,
+        end: note.end,
+        color: accent,
+        underline: true,
+      );
+
+  final EpubFootnote note;
 }
 
 /// 原生正文的文本选择（长按选字）。
@@ -248,6 +264,8 @@ class NativeReaderView extends StatefulWidget {
     this.onSelection,
     this.onSelectionClear,
     this.onMarkTap,
+    this.onFootnoteHold,
+    this.onFootnoteEnd,
     this.images,
     super.key,
   });
@@ -320,6 +338,8 @@ class NativeReaderView extends StatefulWidget {
 
   /// 点击已有划线（弹操作面板：改颜色 / 加想法 / 删除）。
   final ValueChanged<NativeMark>? onMarkTap;
+  final VoidCallback? onFootnoteHold;
+  final ValueChanged<bool>? onFootnoteEnd;
 
   /// 精排图片库（null = 无图库：非 EPUB 或打开失败，正文不画图片）。
   ///
@@ -583,6 +603,12 @@ class NativeReaderViewState extends State<NativeReaderView>
     _previewRequest = null;
     _previewKey = null;
     setState(() {
+      // 跨章时旧章页表不能消费新章的跳转。预览和正式落页共用请求偏移。
+      if (idx != _paginationChapter) {
+        _pagination = null;
+        _lastOffset = offset;
+        _everReported = true;
+      }
       _chapterIdx = idx;
       _pendingJump = true;
       _pendingPage = -1; // -1 = 按 offset 换算
@@ -900,8 +926,57 @@ class NativeReaderViewState extends State<NativeReaderView>
     _bumpPage();
   }
 
+  (int, int)? _footnoteOrigin;
+  bool _footnoteReady = false;
+
+  Future<void> _openFootnote(EpubFootnote note, Offset point) async {
+    final chapters = widget.chapters;
+    final target = chapters.indexWhere((c) => c.tocIndex == note.targetIndex);
+    if (target < 0 || note.offset < 0 ||
+        note.offset >= chapters[target].text.length) {
+      return;
+    }
+    final origin = (_chapterIdx, currentPageOffset);
+    final jump = await showFootnoteBubble(context, point, note.body, widget.theme);
+    if (!mounted || !jump || target >= widget.chapters.length ||
+        widget.chapters[target] != chapters[target]) {
+      return;
+    }
+    if (_footnoteOrigin == null) {
+      _footnoteOrigin = origin;
+      widget.onFootnoteHold?.call();
+    }
+    _footnoteReady = false;
+    jumpToChapter(target, offset: note.offset);
+  }
+
+  void _finishFootnote(bool stay) {
+    final origin = _footnoteOrigin;
+    if (origin == null) return;
+    setState(() => _footnoteOrigin = null);
+    if (!stay) jumpToChapter(origin.$1, offset: origin.$2);
+    widget.onFootnoteEnd?.call(stay);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _readerBody(context),
+      if (_footnoteOrigin != null && _footnoteReady)
+        Positioned(
+          left: 8, right: 8, bottom: 12,
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: FootnoteActions(theme: widget.theme, onFinish: _finishFootnote),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  Widget _readerBody(BuildContext context) {
     if (widget.chapters.isEmpty) {
       return Center(
         child: Text(
@@ -1943,6 +2018,10 @@ class NativeReaderViewState extends State<NativeReaderView>
       _pc.jumpToPage(spread + _leadingSentinels);
       _suppressTurnSound = false;
       _report(pag, spread * _pagesPerView);
+      // 进度控制器收到目标页后才允许「留在此处」。
+      if (_footnoteOrigin != null && !_footnoteReady) {
+        setState(() => _footnoteReady = true);
+      }
     });
   }
 
@@ -2213,7 +2292,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     ReadingSettings settings, {
     double stretch = 1,
   }) {
-    final runs = _buildRuns(layout, start, end, stretch: stretch);
+    final runs = _buildRuns(layout, start, end, width, scale, stretch: stretch);
     return Padding(
       padding: EdgeInsets.only(
         top: settings.marginTop,
@@ -2253,7 +2332,9 @@ class NativeReaderViewState extends State<NativeReaderView>
   List<_PageRun> _buildRuns(
     ChapterLayout layout,
     int start,
-    int end, {
+    int end,
+    double width,
+    double scale, {
     double stretch = 1,
   }) {
     final realEnd = math.min(end, layout.displayText.length);
@@ -2289,6 +2370,16 @@ class NativeReaderViewState extends State<NativeReaderView>
               paragraphs: [p],
             ),
           );
+        }
+        for (final cut in layout.forcedBreaks(p, from, to, width, scale)) {
+          runs.last.rangeEnd = cut;
+          runs.add(_PageRun(
+            start: cut,
+            rangeEnd: to,
+            align: p.align,
+            gapBefore: 0,
+            paragraphs: [p],
+          ));
         }
       }
       prev = p;
@@ -2929,7 +3020,12 @@ class NativeReaderViewState extends State<NativeReaderView>
           // 只补前 n-1 个字符：letterSpacing 在末字之后是「尾随间距」，
           // 是看不见的空白（右缘不会因此推进），补进去等于浪费；只补
           // 字与字之间的缝隙，末字的可见右缘才会正好顶到版心。
-          if (lineEnd - bumpStart >= 2) {
+          // 补偿区间也必须停在字素边界，不能把页尾或禁则断点前的
+          // 扩展汉字、组合音标或 emoji 切成两个带不同字距的 span。
+          final bumpEnd = bumpStart < lineEnd
+              ? lineEnd - text.substring(bumpStart, lineEnd).characters.last.length
+              : bumpStart;
+          if (bumpEnd > bumpStart) {
             // 自然行宽直接取未补偿排版的行宽：与真实渲染完全同口径
             // （justify 的标点/空白压缩、行尾字距都一致）。
             final natural = metrics[i].width;
@@ -2943,10 +3039,10 @@ class NativeReaderViewState extends State<NativeReaderView>
               // 且观感被拉得太散。
               final fontSize = layout.spec.bodyStyle.fontSize ?? 16;
               final delta = math.min(
-                leftover / (lineEnd - 1 - bumpStart),
+                leftover / (bumpEnd - bumpStart),
                 fontSize * 2,
               );
-              candidates.add((i, bumpStart, lineEnd - 1, delta));
+              candidates.add((i, bumpStart, bumpEnd, delta));
             }
           }
         }
@@ -3053,7 +3149,7 @@ class NativeReaderViewState extends State<NativeReaderView>
       }
     }
 
-    for (final m in widget.marks) {
+    for (final m in _interactiveMarks(chapterIdx)) {
       // 普通高亮与荧光笔都由 _MarkerStripe 按文字紧框绘制，不用行高撑满的 backgroundColor
       if (m.chapterIndex != chapterIdx || !m.underline) continue;
       addRange(
@@ -3729,12 +3825,24 @@ class NativeReaderViewState extends State<NativeReaderView>
     );
   }
 
+  Iterable<NativeMark> _interactiveMarks(int chapter) sync* {
+    for (final note in widget.chapters[chapter].footnotes) {
+      yield _FootnoteMark(note, chapter, widget.theme.accent);
+    }
+    yield* widget.marks;
+  }
+
   void _handleTap(Offset local, BoxConstraints c, Pagination pag) {
     if (_hasSelection) {
       _dismissTextSelection();
       return;
     }
     final mark = _markAt(local, pag);
+    if (mark is _FootnoteMark) {
+      final box = context.findRenderObject()! as RenderBox;
+      unawaited(_openFootnote(mark.note, box.localToGlobal(local)));
+      return;
+    }
     if (mark != null) {
       widget.onMarkTap?.call(mark);
       return;
@@ -3773,7 +3881,8 @@ class NativeReaderViewState extends State<NativeReaderView>
   /// 只在点击时算一次，不影响翻页性能。
   NativeMark? _markAt(Offset local, Pagination pag) {
     final layout = _layout;
-    if (widget.marks.isEmpty || layout == null || _layoutSize == Size.zero) {
+    if ((widget.marks.isEmpty && widget.chapters[_chapterIdx].footnotes.isEmpty) ||
+        layout == null || _layoutSize == Size.zero) {
       return null;
     }
     // 页面局部坐标：x 减去左留白；y 不减（页眉带从 y=0 开始）。正文文字
@@ -3809,7 +3918,14 @@ class NativeReaderViewState extends State<NativeReaderView>
       _layoutSize.height + lineHeight * 0.5,
       lineHeight,
     );
-    final runs = _buildRuns(layout, start, end, stretch: stretch);
+    final runs = _buildRuns(
+      layout,
+      start,
+      end,
+      columnWidth,
+      _layoutScale,
+      stretch: stretch,
+    );
     return _hitMarkInRuns(runs, x, top, columnWidth, layout, stretch: stretch);
   }
 
@@ -3850,7 +3966,10 @@ class NativeReaderViewState extends State<NativeReaderView>
           text,
           layout,
         );
-        if (hit != null) return hit;
+        if (hit != null) {
+          painter.dispose();
+          return hit;
+        }
       }
       painter.dispose();
       top += runHeight;
@@ -3869,7 +3988,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     // 手指点偏一点也能打开笔记（用户反馈「一个字的笔记点不动」）。
     NativeMark? nearest;
     var nearestDistance = double.infinity;
-    for (final m in widget.marks) {
+    for (final m in _interactiveMarks(_chapterIdx)) {
       if (m.chapterIndex != _chapterIdx) continue;
       final a = layout.displayOfChapter(m.start) - run.start;
       final b = layout.displayOfChapter(m.end) - run.start;
@@ -3887,6 +4006,10 @@ class NativeReaderViewState extends State<NativeReaderView>
       }
       for (final box in boxes) {
         final rect = box.toRect();
+        if (m is _FootnoteMark) {
+          if (rect.inflate(2).contains(local)) return m;
+          continue;
+        }
         if (rect.inflate(6).contains(local)) return m;
         final dx = local.dx < rect.left
             ? rect.left - local.dx
