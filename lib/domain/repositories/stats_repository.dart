@@ -2,6 +2,7 @@
 library;
 
 import '../entities/reading_stats.dart';
+import '../entities/year_review.dart';
 
 /// 统计仓储。
 abstract interface class StatsRepository {
@@ -22,6 +23,9 @@ abstract interface class StatsRepository {
 
   /// 某个周期的统计（日/周/月/年；[anchor] 决定所在周期）。
   Future<PeriodReadingStats> periodStats(StatsPeriod period, DateTime anchor);
+
+  /// 年度阅读回顾（[year] 年 1/1–12/31 的汇总）。
+  Future<YearReviewStats> yearReview(int year);
 
   /// 读取每日目标（分钟）。
   Future<int> dailyGoalMinutes();

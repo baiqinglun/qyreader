@@ -4,7 +4,7 @@
 > **每轮对话结束前必须更新本文件**：刷新 §2「当前状态」，并在 §8「对话变更记录」追加一行。
 > **每轮有代码改动的对话结束前必须重新编译 Release APK**（递增版本并归档到 `qyreader/`）。
 
-最后更新：2026-12-02
+最后更新：2026-12-28
 
 ## 1. 项目速览
 
@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.16.2+270`（versionName 3.16.2 / versionCode 270），定义在 `pubspec.yaml` |
+| 当前版本 | `3.20.0+276`（versionName 3.20.0 / versionCode 276），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,10 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2026-12-28（v3.20.0+276）：年度报告升级为故事化翻页（参考酷狗/网易云年度报告风格，`/stats/year-report`，统计页横幅直达）。全屏上下 PageView，每页一套糖果渐变配色 + 大字数字 + 固定公式装饰光斑：封面 → 全年时长（趣味换算 ≈ N 部电影 / N 杯咖啡）→ 阅读人格（夜航/晨光/日间/黄昏/随缘，按时段组占比 ≥35% 判定）→ 全年节奏 → 高峰月 → 年度之书 → 合上与遇见 → 尾页总结；尾页海报卡（固定 280 设计宽 + FittedBox 缩放防溢出）支持保存到相册（Gal）/ 分享（SharePlus），「数据明细」进数据版回顾页；无数据只有封面 + 空态页，高峰月 / 年度之书 / 合上遇见等页按真实数据自动裁剪，不做虚假的用户对比。纯函数层 `year_report_data.dart`（配色 / 人格 / 换算 / 页序列），海报截图与保存复用「我的阅读」同链路（RepaintBoundary + Gal + SharePlus，ScaffoldMessenger 在 await 前捕获避免跨异步 context）。flutter analyze 0 issues、935 项测试通过（新增报告纯函数 12 项 + 页面 5 项，横幅跳转改指报告页）；APK 已归档 `qyreader/QYReader-v3.20.0-20261228-year-report.apk`（37.8 MB，正式签名核验 `CN=QYReader`）；模拟器 Pixel_API_36 覆盖升级安装验证：报告封面（粉橙渐变 + 光斑 + 大字）与空态页（淡紫渐变）翻页渲染正常。
+
+- 2026-12-28（v3.19.0+275）：新增年度阅读回顾页（`/stats/year-review`，统计页顶部横幅进入）。汇总展示全年总时长 / 字数 / 会话数、亮点网格（阅读天数及占全年比例、年内最长连续天数、最长单日、平均每次、今年标记读完 N 本、今年新增 N 本）、GitHub 风格全年阅读足迹热力图（周一开头、色阶按 <15/<30/<60 分钟、跨年补位、今年未到的日期淡化）、月度趋势柱状图（含高峰月份文案）、24 小时阅读时段分布（会话按时段分摊，含高峰时段文案）、年度书单（按时长排序取前 20，可点进阅读器）。数据来自 `daily_stats`（按日合计 + 单书行）与 `reading_sessions`（时段分摊），不新增表、不改 schema；`StatsRepository` 新增 `yearReview(int year)`。flutter analyze 0 issues、921 项测试通过。**版本号避让**：主仓库 main 已占用 v3.17.0+271～v3.18.1+274（字体样式 / 排版修复 / UI 导航 / 目录定位，见主仓库 AGENTS.md），本分支定版 3.19.0+275（versionCode 高于 main，可覆盖升级）；首次构建因工作区缺 `android/key.properties` 回退 debug 签名，已从主仓库补齐签名配置重构建，产物 `qyreader/QYReader-v3.19.0-20261228-year-review.apk`（36.0 MB），apksigner 核验证书 `CN=QYReader`、SHA-256 `7aa67cb0…c9aae` 与历史版本一致。Android 真机待验收；本分支尚未合并回 main。
 
 - 2026-12-02（v3.16.2+270）：Windows 支持检查更新与平台下载入口；每日及年度阅读目标通过各设备清单同步，未知历史会话不再因增量水位线跳过。Windows 本机会话与日汇总均约 147.20 小时；手机数据未读取，差异根因尚未确认，需两端升级同步验收。flutter analyze 通过、902 项测试通过；Android 通用及三架构 Release APK 与 Windows x64 已归档并核验 APK 签名。Windows 下载链接尚未配置或发布；构建提示 NDK 版本差异。
 
@@ -234,11 +238,11 @@
 
 - 覆盖导入书源同步修复：更新书源哈希、大小、格式和目录，首次同步扫描分片修复已合并但仍保留旧书源的记录；按需下载仍需云端书源存在。
 
-- 应用版本：3.12.0+253
+- 应用版本：3.20.0+276
 - Windows 桌面版：`qyreader/QYReader-v2.78.0-20261121-windows-x64.zip`（解压后运行 `qy_reader.exe`）
 - 数据库 schema：v8（v7 books.is_favorite；v8 AI 分类撤销记录表）
-- 门禁：`flutter analyze` 0 issues、`flutter test` 843 项全绿（2026-11-24 验证）
-- 最近一次构建：`qyreader/QYReader-v3.12.0-20261124-image-typeset.apk`
+- 门禁：`flutter analyze` 0 issues、`flutter test` 935 项全绿（2026-12-28 验证）
+- 最近一次构建：`qyreader/QYReader-v3.20.0-20261228-year-report.apk`
 - **作者管理（v2.70.0）**：设置 → 管理 →「作者管理」；书架的书按作者归组——未知作者组排最前（带「点击查看并补全」提示，点开书籍详情可补作者），其余按书数降序；卡片左侧 2×2 封面预览 + 本数，支持按作者名 / 书名搜索；点作者卡看名下全部书籍（显示阅读状态与进度，点书进书籍详情），菜单「重命名作者」可批量改组内全部书籍的作者名（清空 = 未知作者），详见 §7
 - **分类卡与书卡同尺寸（v2.69.2）**：`CategoryCard` 去掉 Card 默认 margin 与 8px 内边距，2×2 书位铺满整个格子——网格里分类卡与书封面视觉尺寸完全一致（分类名 / 书名行高不变）
 - **网格显示名称：分类也显示（v2.69.1）**：网格「显示名称」打开时分类格与书格一样显示分类名（单行居中，与书名同一字号），不再只是预留空白
@@ -1718,6 +1722,12 @@ qyreader/        APK 归档目录
   `cross_page_selection_sheet_test.dart`（选中区间返回）。
 
 ## 8. 对话变更记录
+
+- 2026-12-28（v3.20.0+276）：年度报告故事化翻页——新增 `year_report_data.dart`（9 页配色 / 人格判定 / 电影杯咖啡换算 / 页序列裁剪）与 `year_report_page.dart`（全屏 PageView + 光斑装饰 + 尾页海报保存/分享/数据明细），横幅改指 `/stats/year-report`，数据版回顾页从报告尾页进入；测试 921→935，产物 QYReader-v3.20.0-20261228-year-report.apk。
+
+- 2026-12-28（v3.19.0+275）：模拟器运行验证——Pixel_API_36（API 36）安装 v3.19.0+275 Release APK（模拟器原有旧签名安装已卸载重装）：首页/书架正常，统计页顶部「2026 年度阅读回顾」横幅入口可点入，回顾页空态（新装无数据）渲染正常：年份切换、Hero 卡、亮点六卡、空数据占位与统计口径文案均无溢出；有数据态由 921 项组件测试覆盖。仅运行验证，未改代码、未递增版本。
+
+- 2026-12-28（v3.19.0+275）：新增年度阅读回顾页——`StatsRepository.yearReview(year)` 聚合全年数据（`daily_stats` 按日/单书行 + `reading_sessions` 时段分摊 + `books` 读完/新增计数），页面含总时长 Hero、亮点网格、全年热力图（`year_review_data.dart` 纯函数排布）、月度趋势、24 小时时段分布与年度书单；统计页顶部加横幅入口，路由 `/stats/year-review`（`kYearReviewPath`）。版本号避让主仓库已占用的 271–274 定为 3.19.0+275；从主仓库补齐 `android/key.properties` 与 `qyreader-release.jks` 后重构建，产物 QYReader-v3.19.0-20261228-year-review.apk，apksigner 核验 `CN=QYReader` 与历史版本一致。
 
 - 2026-11-22（v3.10.2+252）：应用户要求删除阅读页「微信读书热门划线」功能并回退到 v3.10.2 代码状态；产物 QYReader-v3.10.2-20261122-revert-weread-popular.apk。
 

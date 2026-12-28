@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/app/providers.dart';
 import 'package:qy_reader/domain/entities/book.dart';
 import 'package:qy_reader/domain/entities/reading_stats.dart';
+import 'package:qy_reader/domain/entities/year_review.dart';
 import 'package:qy_reader/domain/repositories/stats_repository.dart';
 import 'package:qy_reader/features/home/home_page.dart';
 import 'package:qy_reader/features/home/recommendations_card.dart';
@@ -74,6 +75,10 @@ class _FakeStatsRepository implements StatsRepository {
     StatsPeriod period,
     DateTime anchor,
   ) async => throw UnimplementedError();
+
+  @override
+  Future<YearReviewStats> yearReview(int year) async =>
+      throw UnimplementedError();
 
   @override
   Future<void> recordSession({

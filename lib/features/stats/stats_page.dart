@@ -14,6 +14,7 @@ import '../../../core/stats_revision.dart';
 import '../../../domain/entities/reading_stats.dart';
 import '../home/home_stats.dart' show formatReadingClock;
 import 'stats_prefs.dart';
+import 'year_review_page.dart' show YearReviewBanner;
 import 'widgets/stats_period_header.dart';
 
 /// 统计页。
@@ -287,6 +288,8 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                       theme: palette,
                       onChanged: _switchGranularity,
                     ),
+                    const SizedBox(height: 12),
+                    const YearReviewBanner(),
                     const SizedBox(height: 12),
                     StatsPeriodHeader(
                       period: period,

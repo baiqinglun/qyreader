@@ -11,6 +11,7 @@ import '../../core/db/app_database.dart';
 import '../../core/hlc.dart';
 import '../../core/stats_revision.dart';
 import '../../domain/entities/reading_stats.dart';
+import '../../domain/entities/year_review.dart';
 import '../../domain/repositories/stats_repository.dart';
 import '../sync/goal_sync.dart';
 
@@ -327,6 +328,182 @@ class StatsRepositoryImpl implements StatsRepository {
       case StatsPeriod.year:
         return t.month - 1;
     }
+  }
+
+  @override
+  Future<YearReviewStats> yearReview(int year) async {
+    final start = DateTime(year, 1, 1);
+    final end = DateTime(year + 1, 1, 1);
+    final startMs = start.millisecondsSinceEpoch;
+    final endMs = end.millisecondsSinceEpoch;
+    final startDay = _dayOf(start);
+    final endDay = _dayOf(end);
+
+    // 全年按日聚合（含全书合计行与单书行，一次查完再分）。
+    final dailyRows =
+        await (_db.select(_db.dailyStats)
+              ..where((r) => r.day.isBiggerOrEqualValue(startDay))
+              ..where((r) => r.day.isSmallerThanValue(endDay)))
+            .get();
+    final byDay = <String, DailyStatRow>{};
+    final perBook = <String, _BookAcc>{};
+    for (final r in dailyRows) {
+      if (r.bookId.isEmpty) {
+        byDay[r.day] = r;
+        continue;
+      }
+      final acc = perBook.putIfAbsent(r.bookId, _BookAcc.new);
+      acc.durationMs += r.durationMs;
+      acc.charsRead += r.charsRead;
+      acc.sessions += r.sessions;
+    }
+
+    // 合计与月度桶、最长单日。
+    var durationMs = 0;
+    var charsRead = 0;
+    var sessions = 0;
+    var activeDays = 0;
+    var longestMs = 0;
+    String? longestDay;
+    final monthlyAcc = [
+      for (var m = 1; m <= 12; m++) _BucketAcc('$m月'),
+    ];
+    for (final r in byDay.values) {
+      durationMs += r.durationMs;
+      charsRead += r.charsRead;
+      sessions += r.sessions;
+      if (r.durationMs > 0) {
+        activeDays++;
+        if (r.durationMs > longestMs) {
+          longestMs = r.durationMs;
+          longestDay = r.day;
+        }
+      }
+      final month = int.tryParse(r.day.substring(5, 7));
+      if (month != null && month >= 1 && month <= 12) {
+        monthlyAcc[month - 1].durationMs += r.durationMs;
+        monthlyAcc[month - 1].charsRead += r.charsRead;
+      }
+    }
+
+    // 全年每日（缺失补 0）+ 年内最长连续天数。
+    final days = <DailyReadingStat>[];
+    var longestStreak = 0;
+    var run = 0;
+    for (var d = DateTime(year, 1, 1);
+        d.isBefore(end);
+        d = d.add(const Duration(days: 1))) {
+      final key = _dayOf(d);
+      final row = byDay[key];
+      if ((row?.durationMs ?? 0) > 0) {
+        run++;
+        if (run > longestStreak) longestStreak = run;
+      } else {
+        run = 0;
+      }
+      days.add(
+        DailyReadingStat(
+          day: key,
+          durationMs: row?.durationMs ?? 0,
+          charsRead: row?.charsRead ?? 0,
+          sessions: row?.sessions ?? 0,
+        ),
+      );
+    }
+
+    // 书籍表：标题映射 + 今年读完 / 新增计数（已删除的不算）。
+    final bookRows = await _db.select(_db.books).get();
+    final titles = <String, String>{};
+    var finishedBooks = 0;
+    var addedBooks = 0;
+    for (final b in bookRows) {
+      if (b.deletedAt != null) continue;
+      titles[b.id] = b.title;
+      if (b.addedAt >= startMs && b.addedAt < endMs) addedBooks++;
+      final isFinished = b.isFinished || b.readStatus == 'finished';
+      if (isFinished) {
+        final at = b.finishedAt ?? b.updatedAt;
+        if (at >= startMs && at < endMs) finishedBooks++;
+      }
+    }
+
+    // 会话按时段分摊到 24 小时桶（跨小时会话按重叠拆分）。
+    final sessionRows =
+        await (_db.select(_db.readingSessions)
+              ..where(
+                (r) =>
+                    r.startedAt.isSmallerThanValue(endMs) &
+                    r.endedAt.isBiggerThanValue(startMs),
+              ))
+            .get();
+    final hourAcc = List<_BucketAcc>.generate(
+      24,
+      (h) => _BucketAcc(h.toString().padLeft(2, '0')),
+    );
+    for (final s in sessionRows) {
+      final a = s.startedAt < startMs ? startMs : s.startedAt;
+      final b = s.endedAt > endMs ? endMs : s.endedAt;
+      var cursor = a;
+      while (cursor < b) {
+        final dt = DateTime.fromMillisecondsSinceEpoch(cursor);
+        final boundary =
+            DateTime(dt.year, dt.month, dt.day, dt.hour + 1)
+                .millisecondsSinceEpoch;
+        final segEnd = boundary < b ? boundary : b;
+        if (segEnd > cursor) {
+          final part = s.allocation(cursor, segEnd);
+          hourAcc[dt.hour].durationMs += part.durationMs;
+          hourAcc[dt.hour].charsRead += part.charsRead;
+        }
+        cursor = segEnd;
+      }
+    }
+
+    final books =
+        perBook.entries
+            .map(
+              (e) => BookReadingStat(
+                bookId: e.key,
+                title: titles[e.key] ?? '已删除书籍',
+                durationMs: e.value.durationMs,
+                charsRead: e.value.charsRead,
+                sessions: e.value.sessions,
+                exists: titles.containsKey(e.key),
+              ),
+            )
+            .toList()
+          ..sort((a, b) => b.durationMs.compareTo(a.durationMs));
+
+    return YearReviewStats(
+      year: year,
+      durationMs: durationMs,
+      charsRead: charsRead,
+      sessions: sessions,
+      activeDays: activeDays,
+      longestDayMs: longestMs,
+      longestDay: longestDay,
+      longestStreak: longestStreak,
+      finishedBooks: finishedBooks,
+      addedBooks: addedBooks,
+      monthly: [
+        for (final b in monthlyAcc)
+          StatsBucket(
+            label: b.label,
+            durationMs: b.durationMs,
+            charsRead: b.charsRead,
+          ),
+      ],
+      hours: [
+        for (final b in hourAcc)
+          StatsBucket(
+            label: b.label,
+            durationMs: b.durationMs,
+            charsRead: b.charsRead,
+          ),
+      ],
+      days: days,
+      books: books,
+    );
   }
 
   @override
