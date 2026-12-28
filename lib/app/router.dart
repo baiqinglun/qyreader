@@ -31,6 +31,8 @@ import '../features/settings/reader_themes_page.dart';
 import '../features/settings/weread/weread_page.dart';
 import '../features/tags/tag_manager_page.dart';
 import '../features/reader/reader_themes.dart';
+import '../features/stats/year_review_page.dart';
+import '../features/stats/year_report_page.dart';
 import 'transitions/book_open_transition.dart';
 
 /// 书架路由路径。
@@ -47,6 +49,12 @@ const String kReaderTtsPath = '/reader/:bookId/tts';
 
 /// 阅读统计页路径。
 const String kStatsPath = '/stats';
+
+/// 年度阅读回顾页路径（extra 传初始年份 int，缺省 = 当前年）。
+const String kYearReviewPath = '/stats/year-review';
+
+/// 年度报告（故事化翻页）路径（extra 传初始年份 int，缺省 = 当前年）。
+const String kYearReportPath = '/stats/year-report';
 
 /// 书架 Tab 路径（桌面组件点「最近阅读」时直接落到书架）。
 const String kShelfTabPath = '/shelf';
@@ -164,6 +172,20 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: kStatsPath,
         builder: (context, state) => const HomeShell(initialTab: HomeTab.stats),
+      ),
+      // 年度阅读回顾（统计页横幅进入；extra 可带初始年份）
+      GoRoute(
+        path: kYearReviewPath,
+        builder: (context, state) => YearReviewPage(
+          initialYear: state.extra is int ? state.extra! as int : null,
+        ),
+      ),
+      // 年度报告（故事化翻页；extra 可带初始年份）
+      GoRoute(
+        path: kYearReportPath,
+        builder: (context, state) => YearReportPage(
+          initialYear: state.extra is int ? state.extra! as int : null,
+        ),
       ),
       // 桌面组件（书架 / 最近阅读）点进来直接落到书架 Tab
       GoRoute(
