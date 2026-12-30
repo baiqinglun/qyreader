@@ -28,6 +28,9 @@ enum BookLaunchKind {
 
   /// 顶部「最近在读」的书脊。
   spine,
+
+  /// 同一本书可能同时出现在最近在读与下方书架。
+  shelfSpine,
 }
 
 /// 打开一本书时携带的信息（随路由 extra 传入）。
@@ -90,6 +93,9 @@ class BookCoverRegistry {
   static String _key(BookLaunchKind kind, String bookId) =>
       '${kind.name}:$bookId';
 
+  // 滚动不会触发 build，书脊只在转场查询时重新测量。
+  static final _spines = <String, _BookCoverRectProbeState>{};
+
   /// 登记位置。
   static void report(
     BookLaunchKind kind,
@@ -107,7 +113,7 @@ class BookCoverRegistry {
 
   /// 查某本书的位置；没有登记（未进屏 / 已销毁）→ null。
   static BookCoverSpot? spotOf(BookLaunchKind kind, String bookId) =>
-      _spots[_key(kind, bookId)];
+      _spines[_key(kind, bookId)]?._measure() ?? _spots[_key(kind, bookId)];
 
   /// 注销（元素销毁时调用；下次进屏会重新登记）。
   static void remove(BookLaunchKind kind, String bookId) {
@@ -148,9 +154,43 @@ class BookCoverRectProbe extends StatefulWidget {
 class _BookCoverRectProbeState extends State<BookCoverRectProbe> {
   @override
   Widget build(BuildContext context) {
+    if (widget.kind != BookLaunchKind.card) {
+      _screen = Offset.zero & MediaQuery.sizeOf(context);
+      final key = BookCoverRegistry._key(widget.kind, widget.bookId);
+      BookCoverRegistry._spines[key] = this;
+      return widget.child;
+    }
     // 位置只有布局完才知道；每次布局后登记一次（书架元素数量有限）。
     WidgetsBinding.instance.addPostFrameCallback((_) => _report());
     return widget.child;
+  }
+
+  late Rect _screen;
+
+  BookCoverSpot? _measure() {
+    if (!mounted) return null;
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    final rect = box.localToGlobal(Offset.zero) & box.size;
+    if (!rect.overlaps(_screen)) return null;
+    return BookCoverSpot(
+      rect: rect,
+      gradient: widget.gradient,
+      solid: widget.solid,
+    );
+  }
+
+  void _unregister(BookCoverRectProbe probe) {
+    final key = BookCoverRegistry._key(probe.kind, probe.bookId);
+    if (BookCoverRegistry._spines[key] == this) {
+      BookCoverRegistry._spines.remove(key);
+    }
+  }
+
+  @override
+  void didUpdateWidget(BookCoverRectProbe oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _unregister(oldWidget);
   }
 
   void _report() {
@@ -168,6 +208,7 @@ class _BookCoverRectProbeState extends State<BookCoverRectProbe> {
 
   @override
   void dispose() {
+    _unregister(widget);
     BookCoverRegistry.remove(widget.kind, widget.bookId);
     super.dispose();
   }
@@ -210,7 +251,12 @@ class BookOpenTransition extends StatelessWidget {
         final spot = BookCoverRegistry.spotOf(l.kind, l.bookId);
         // 优先用书架上的实时位置（打开书会重排最近在读）；都拿不到
         // （深链进入 / 书已删除）才退回点击瞬间的位置，最后退回整屏。
-        final origin = _clampToScreen(spot?.rect ?? l.rect ?? full, full);
+        final origin = _clampToScreen(
+          closing || l.kind == BookLaunchKind.card
+              ? spot?.rect ?? l.rect ?? full
+              : l.rect ?? spot?.rect ?? full,
+          full,
+        );
         // 展开：前半程把书封撑满，后半程溶解出正文。
         final expand = closing
             ? Curves.easeInOutCubic.transform(v)

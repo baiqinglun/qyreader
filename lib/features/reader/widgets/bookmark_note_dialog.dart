@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import '../../../core/widgets/app_sheet.dart';
 
 import '../../../app/theme/motion.dart';
 import '../../../app/theme/reading_theme.dart';
@@ -16,7 +17,6 @@ Future<String?> showBookmarkNoteDialog(
   return showDialog<String>(
     context: context,
     animationStyle: kSmoothSheetAnimation,
-    barrierColor: Colors.black.withValues(alpha: 0.42),
     builder: (_) => _BookmarkNoteDialog(theme: theme),
   );
 }
@@ -46,34 +46,25 @@ class _BookmarkNoteDialogState extends State<_BookmarkNoteDialog> {
     return Dialog(
       backgroundColor: theme.chromeSurface,
       surfaceTintColor: Colors.transparent,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Text(
-                    '添加书签',
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    key: const ValueKey('bookmark-close'),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close, size: 20, color: fg),
-                    tooltip: '取消',
-                  ),
-                ],
+              SheetHeader(
+                '添加书签',
+                icon: Icons.bookmark_add_outlined,
+                foreground: fg,
+                accent: theme.accent,
+                trailing: IconButton(
+                  key: const ValueKey('bookmark-close'),
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: Icon(Icons.close, size: 20, color: fg),
+                  tooltip: '取消',
+                ),
               ),
               Text(
                 '给这一页留条备注，也可以直接添加。',

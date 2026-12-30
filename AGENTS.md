@@ -4,7 +4,7 @@
 > **每轮对话结束前必须更新本文件**：刷新 §2「当前状态」，并在 §8「对话变更记录」追加一行。
 > **每轮有代码改动的对话结束前必须重新编译 Release APK**（递增版本并归档到 `qyreader/`）。
 
-最后更新：2026-12-02
+最后更新：2026-12-30
 
 ## 1. 项目速览
 
@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.16.2+270`（versionName 3.16.2 / versionCode 270），定义在 `pubspec.yaml` |
+| 当前版本 | `3.20.3+281`（versionName 3.20.3 / versionCode 281），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,46 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2026-12-30（启动修复）：**停用 +282，勿分发**。构建副本按名称排除 qyreader 时漏掉 android/app/src/main/kotlin/com/qyreader 下 11 个 Kotlin 文件。隔离 Android 36 x86_64 模拟器 +281 正常，升级 +282 复现 MainActivity ClassNotFoundException。改用明确列出的源目录干净重建 3.21.1+283，核对 479 个文件、全部 6 个应用组件、8 个资源及三架构，classes.dex 与 +281 字节一致。+282 覆盖至 +283 连续两次冷启动成功。正式签名包 D:/Github/QYReader/qyreader/QYReader-v3.21.1-283-20261230-restore-android-entry.apk（38,027,650 字节，SHA256 978ECC22C91C9872F86E692EC8102A637AE216DA401EE255D7006A98BB83FB1D）。构建参数指定版本，未改业务源码。未连接授权真机，早期 +280 OPPO 闪退原因未知。
+
+- 2026-12-30（构建分工）：通过构建参数发布本地归档 3.21.0+282，pubspec.yaml 保留 3.20.3+281。中文排版、脚注和书脊等 452 个源码、测试、资源与依赖文件核对一致。干净英文目录常规 Release 构建通过，仍提示 NDK 版本差异。D:/Github/QYReader/qyreader/QYReader-v3.21.0-282-20261230-typesetting-footnotes-spines.apk 共 37,496,594 字节，SHA256 为 205BDB6D65DC732D7C788CAEFE6A1233B7D11448DE1E0CFDADFDD9A9C9909716。正式证书与 +280、+281 一致，三架构、8 个资源及移除测试插件已核验，未安装。
+
+- 2026-12-30（随文脚注分工）：EPUB 文本脚注支持同章、跨章和独立尾注文件。点击标记显示阅读主题气泡，长注可滚动，跳转后可「返回」原页或「留在此处」。修正跨章跳转时旧页表消费新偏移的问题。相关 flutter analyze 无问题，解析器及阅读视图等 112 项测试通过，含 6 项新增测试。未测真机，纯图片引用暂不支持，本分工按要求未打包。
+
+- 2026-12-30（阅读排版分工）：中文标点禁则纠偏与连续省略号、破折号保护共用于分页、绘制及标注命中。按字素回退，不改原文或插入控制字符。整组超宽时沿用原生应急断行。三文件静态检查通过，原生阅读器 92 项测试通过，未做真机验收或打包。
+
+- 2026-12-30（书架分工）：最近在读与新书脊视图共用真实封面窄裁、明暗压边、竖排标题和缺图回退。书架设置可切换并记忆书脊模式，按宽度分行懒加载，转场分别定位两个入口。书架及转场静态检查通过，测试分组 111 + 20 项通过。万本书架验证了首尾构建数量，未测真机帧率。本分工按要求未打包。
+
+- 2026-12-29（v3.20.3+281）：针对 OPPO 真机反馈「点图标立刻退回桌面」（同一台手机 v3.20.2 正常），对比二进制确认 `classes.dex`、`libflutter.so`、`libsqlite3.so` 与所有插件均与 v3.20.2 逐字节一致，仅 `libapp.so`（三架构）、图标字体与 `AndroidManifest.xml` 版本号不同；`QYReader_UI_3163`（Android 36 x86_64）上 +280 的覆盖/清数据冷启动及亮暗模式均正常。因首包前曾出现 Kotlin 缓存报错且未执行 `flutter clean`，已递增至 `+281` 并在纯英文临时目录完成 `flutter clean` 后全量重新打包，归档至 `qyreader/QYReader-v3.20.3-20261229-unified-dialogs-menus-2.apk`（36.19 MB），确认移除 `integration_test`，正式签名 `CN=QYReader`（SHA-256 `7aa67cb0…c9aae`）与 v3.20.2 一致，待 OPPO 真机复测（若仍闪退需真机 `adb logcat -d -b crash` 堆栈）。
+
+- 2026-12-29（v3.20.3+280）：统一全局弹窗、底部面板与下拉选项/弹出菜单样式。新增 `lib/core/widgets/app_sheet.dart` 与 `lib/core/widgets/app_menu.dart`，并在 `AppTheme` 注册统一的 `popupMenuTheme`、`menuTheme`、`menuButtonTheme`、`dropdownMenuTheme`、`dialogTheme` 与 `bottomSheetTheme`；接入 `AppPopupMenuButton`、`AppDropdown`、`AppDropdownFormField`、`AppMenuContainer` 与 `showAppOptionDialog`，覆盖亮暗主题与阅读器 5 套主题配色，支持选中底纹与勾选、禁用态、危险语义色、长文本省略及矮屏限高滚动。`flutter analyze` 0 issues、全量 976 项测试通过（含 `app_menu_test.dart` 与 `app_sheet_test.dart` 8 项）；Release APK 已在纯英文临时目录构建并归档至 `qyreader/QYReader-v3.20.3-20261229-unified-dialogs-menus.apk`（36.19 MB），确认移除 `integration_test`，正式签名 `CN=QYReader`（SHA-256 `7aa67cb0…c9aae`）与 v3.20.2 一致。仍提示 NDK 与 SDK XML 版本差异，真机未验收。
+
+- 2026-12-29（v3.20.2+279）：主框架、书架和顶栏共享亮暗背景。15 处线性进度条改用 AppProgressBar，Slider 全局自绘轨道与滑块，保留听书波形。6 处开关入口接入 AppSwitch 系列。首包 +278 模拟器发现书架开关标签折行及重复读屏，已调整并重打 +279。flutter analyze 通过，968 项测试通过。Android 36 模拟器从 +277 经 +278 覆盖到 +279，验证书架数据、开关切换及滑块调节，已恢复原设置。正式签名一致，仍有 NDK 版本提示，真机未验收。
+
+- 2026-12-29（v3.20.1+277）：UI优化 分支快进到 main 的 3e00753（3.20.0+276），合入书架胶囊与进度、阅读界面设置及听书封面，保留多字段搜索、字体样式、目录定位与年度报告。flutter analyze 通过，955 项测试通过。英文临时目录构建，源码、资源与锁文件已核对，签名与 3.20.0 一致。Android 36 独立模拟器覆盖升级成功，两本书、进度及年度报告入口已核对。NDK 和 SDK XML 版本提示仍在，真机未验收。
+
+- 2026-12-29：版本排查确认 UI优化 分支基于 dda6cb7（3.16.2+270），主线 main 已达 3.20.0+276。3.16.3+271 缺少主线后续功能，构建号与 3.17.0 重复，仅作隔离预览，不可作为升级包。
+
+- 2026-12-29（v3.16.3+271）：在独立 Android 36 模拟器 QYReader_UI_3163 运行归档 APK，导入余华《在细雨中呼喊》《第七天》，重启后书架显示 2 本，《第七天》正文可打开。保留原 Pixel_API_36 上的 v3.20.0。
+
+- 2026-12-29（v3.16.3+271）：书架新增「全部」平铺页签、分组计数与快捷导入，默认小圆角，网格进度放在书名下。界面设置默认正文，增加字号加减、六档字重分段和本地字体快捷选择。听书页显示书封、章节、居中文稿与按句定位的波形进度，短横屏分栏。flutter analyze 无问题，905 项测试通过。中文路径导致 AOT 失败，改用英文临时目录常规 flutter build apk --release，核对源码、锁文件与归档哈希，签名与 v3.16.2 一致。仍提示 NDK 版本差异，Android 真机待验收。
+
+- 2026-12-28（v3.20.0+276）：年度阅读回顾与故事化年度报告合并进 main 并出 Release——合并分支 1（ec38b1e，基于 v0.1.0 快照的两项统计功能）与 main（00bf54a，v3.18.1+274），冲突仅 pubspec.yaml（版本取 3.20.0+276）与 AGENTS.md（条目按时间归并），stats_page / router / 仓储接口等自动合并后语义核对无误；合并后 flutter analyze 0 issues、935 项测试全绿（main 侧 919 + 分支新增）。产物 qyreader/QYReader-v3.20.0-20261228-year-report.apk，正式签名核验 CN=QYReader。模拟器验证此前已完成（v3.20.0 条目）。
+
+- 2026-12-28（v3.20.0+276）：年度报告升级为故事化翻页（参考酷狗/网易云年度报告风格，`/stats/year-report`，统计页横幅直达）。全屏上下 PageView，每页一套糖果渐变配色 + 大字数字 + 固定公式装饰光斑：封面 → 全年时长（趣味换算 ≈ N 部电影 / N 杯咖啡）→ 阅读人格（夜航/晨光/日间/黄昏/随缘，按时段组占比 ≥35% 判定）→ 全年节奏 → 高峰月 → 年度之书 → 合上与遇见 → 尾页总结；尾页海报卡（固定 280 设计宽 + FittedBox 缩放防溢出）支持保存到相册（Gal）/ 分享（SharePlus），「数据明细」进数据版回顾页；无数据只有封面 + 空态页，高峰月 / 年度之书 / 合上遇见等页按真实数据自动裁剪，不做虚假的用户对比。纯函数层 `year_report_data.dart`（配色 / 人格 / 换算 / 页序列），海报截图与保存复用「我的阅读」同链路（RepaintBoundary + Gal + SharePlus，ScaffoldMessenger 在 await 前捕获避免跨异步 context）。flutter analyze 0 issues、935 项测试通过（新增报告纯函数 12 项 + 页面 5 项，横幅跳转改指报告页）；APK 已归档 `qyreader/QYReader-v3.20.0-20261228-year-report.apk`（37.8 MB，正式签名核验 `CN=QYReader`）；模拟器 Pixel_API_36 覆盖升级安装验证：报告封面（粉橙渐变 + 光斑 + 大字）与空态页（淡紫渐变）翻页渲染正常。
+
+- 2026-12-28（v3.19.0+275）：新增年度阅读回顾页（`/stats/year-review`，统计页顶部横幅进入）。汇总展示全年总时长 / 字数 / 会话数、亮点网格（阅读天数及占全年比例、年内最长连续天数、最长单日、平均每次、今年标记读完 N 本、今年新增 N 本）、GitHub 风格全年阅读足迹热力图（周一开头、色阶按 <15/<30/<60 分钟、跨年补位、今年未到的日期淡化）、月度趋势柱状图（含高峰月份文案）、24 小时阅读时段分布（会话按时段分摊，含高峰时段文案）、年度书单（按时长排序取前 20，可点进阅读器）。数据来自 `daily_stats`（按日合计 + 单书行）与 `reading_sessions`（时段分摊），不新增表、不改 schema；`StatsRepository` 新增 `yearReview(int year)`。flutter analyze 0 issues、921 项测试通过。**版本号避让**：主仓库 main 已占用 v3.17.0+271～v3.18.1+274（字体样式 / 排版修复 / UI 导航 / 目录定位，见主仓库 AGENTS.md），本分支定版 3.19.0+275（versionCode 高于 main，可覆盖升级）；首次构建因工作区缺 `android/key.properties` 回退 debug 签名，已从主仓库补齐签名配置重构建，产物 `qyreader/QYReader-v3.19.0-20261228-year-review.apk`（36.0 MB），apksigner 核验证书 `CN=QYReader`、SHA-256 `7aa67cb0…c9aae` 与历史版本一致。Android 真机待验收；本分支尚未合并回 main。
+
+- 2026-12-27（v3.18.1+274）：修复阅读时点击目录不定位、不高亮当前章的问题：① `NativeChapter` 记录原目录序号 `tocIndex`，新增 `nativeChapterForToc` 按原目录序号与路径优先匹配（跳过空章节或同一 XHTML 对应多个标题时仍能精准对齐，旧版目录不匹配时回退路径）；② `ReaderPage` 打开目录时传入原生阅读器当前可视章的 `tocIndex` 与 `href`（回退至当前/初始 locator）；③ `TocDrawer` 改用固定行高（适配系统字号缩放）并按当前章直接计算居中 `initialScrollOffset` 首帧定位，突出显示当前行（主题色底纹、左侧指示条、加粗高亮及 `Semantics.selected`），打开后支持自由滚动且关闭重开时重新定位到当前章。`flutter analyze` 0 issues、全量 919 项测试通过（含新增 5 项 `toc_drawer_test.dart`）。Android Release APK 已归档至 `qyreader/QYReader-v3.18.1-20261227-toc-locate.apk`（36.06 MB），`versionName=3.18.1`、`versionCode=274` 与正式签名（`CN=QYReader`）已核验且与 3.18.0 一致；构建提示 NDK 版本差异，未连接 Android 真机，已合并至 `main`。
+
+- 2026-12-27（v3.18.0+273）：优化UI 分支已快进到主分支 cb3f965，保留 3.17.1 的分片同步、字体分类和正文排版修复。统一主题控件、搜索与选中态，宽屏切换侧栏，手机底栏避开手势区。首页增加阅读概览、续读进度和隐藏卡片恢复入口。书架支持作者与标签搜索、快捷导入和缺图书名封面。设置支持搜索及恢复跟随系统。调整统计卡片、阅读工具栏与全书搜索，修复旧搜索结果覆盖、高亮片段越界及大字号书脊溢出。flutter analyze 无问题，914 项测试通过。四个主页面使用示例数据检查 390 dp 亮色与 320 dp 暗色 1.5 倍字号，预览见 `qyreader/QYReader-v3.18.0-preview.html`。Android Release APK 版本与签名已核验，证书与 3.17.1 一致。构建提示 NDK 版本差异，未连接 Android 真机，已合并至 `main`。
+
+- 2026-12-27（v3.17.1+272）：修复两项阅读排版问题：① 正文字体底部装饰线（虚线/实线/波浪线）改为 `_BodyFontLine` 自定义绘制在文字紧框下方 `4px` 处（`kBodyUnderlineGap = 4.0`），不再紧贴中文字形底部，且自动跳过段首缩进、标题与图片；② 修复首行缩进不足 2 字的问题（实测 `ai楷` 原仅缩进 `33px ≈ 1.48 字`）：`ReaderTypeSpec._calibratedIndentSpacing` 改为直接测量与真实渲染一致的三段 span（`\uFEFF` + `n` 个 NBSP + 汉字）并通过两点线性标定字距（兼顾正向字距），新字体加载完成后自动清空缩进缓存，`ai楷` 实测精确恢复至 `44px = 2.00 字`。analyze 0 issues、66 项阅读器测试全绿，已合并至 `main`。
+
+- 2026-12-24：在根目录新增三个双击可用的 `.cmd` 脚本（`运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`），均支持自动检测中文路径并通过临时虚拟盘符运行，输出归档到 `qyreader/`；未改业务代码、未递增版本。
+
+- 2026-12-24（v3.17.0+271）：阅读界面新增「字体样式」设置（默认 / 底部虚线 / 底部实线 / 底部波浪线），仅装饰正文非缩进文字、不影响分页缓存与标题/图片；字体库支持分类管理（增删改、预设标签与跨设备同步）；字体选择改为居中弹窗并配备顶部分类 Tab。`flutter analyze` 0 issues、59 项相关测试通过；Release APK 已归档至 `qyreader/QYReader-v3.17.0-20261224-font-style-categories.apk`（35.95 MB），Android 真机待验收。
 
 - 2026-12-02（v3.16.2+270）：Windows 支持检查更新与平台下载入口；每日及年度阅读目标通过各设备清单同步，未知历史会话不再因增量水位线跳过。Windows 本机会话与日汇总均约 147.20 小时；手机数据未读取，差异根因尚未确认，需两端升级同步验收。flutter analyze 通过、902 项测试通过；Android 通用及三架构 Release APK 与 Windows x64 已归档并核验 APK 签名。Windows 下载链接尚未配置或发布；构建提示 NDK 版本差异。
 
@@ -234,11 +274,11 @@
 
 - 覆盖导入书源同步修复：更新书源哈希、大小、格式和目录，首次同步扫描分片修复已合并但仍保留旧书源的记录；按需下载仍需云端书源存在。
 
-- 应用版本：3.12.0+253
+- 应用版本：3.20.0+276
 - Windows 桌面版：`qyreader/QYReader-v2.78.0-20261121-windows-x64.zip`（解压后运行 `qy_reader.exe`）
 - 数据库 schema：v8（v7 books.is_favorite；v8 AI 分类撤销记录表）
-- 门禁：`flutter analyze` 0 issues、`flutter test` 843 项全绿（2026-11-24 验证）
-- 最近一次构建：`qyreader/QYReader-v3.12.0-20261124-image-typeset.apk`
+- 门禁：`flutter analyze` 0 issues、`flutter test` 935 项全绿（2026-12-28 验证）
+- 最近一次构建：`qyreader/QYReader-v3.20.0-20261228-year-report.apk`
 - **作者管理（v2.70.0）**：设置 → 管理 →「作者管理」；书架的书按作者归组——未知作者组排最前（带「点击查看并补全」提示，点开书籍详情可补作者），其余按书数降序；卡片左侧 2×2 封面预览 + 本数，支持按作者名 / 书名搜索；点作者卡看名下全部书籍（显示阅读状态与进度，点书进书籍详情），菜单「重命名作者」可批量改组内全部书籍的作者名（清空 = 未知作者），详见 §7
 - **分类卡与书卡同尺寸（v2.69.2）**：`CategoryCard` 去掉 Card 默认 margin 与 8px 内边距，2×2 书位铺满整个格子——网格里分类卡与书封面视觉尺寸完全一致（分类名 / 书名行高不变）
 - **网格显示名称：分类也显示（v2.69.1）**：网格「显示名称」打开时分类格与书格一样显示分类名（单行居中，与书名同一字号），不再只是预留空白
@@ -1719,6 +1759,13 @@ qyreader/        APK 归档目录
 
 ## 8. 对话变更记录
 
+- 2026-12-28（v3.20.0+276）：分支 1 合并进 main 出 Release——冲突仅 pubspec 版本（取 3.20.0+276）与 AGENTS.md 条目归并，合并后 analyze 0 issues、935 项测试全绿；产物 QYReader-v3.20.0-20261228-year-report.apk。
+- 2026-12-28（v3.20.0+276）：年度报告故事化翻页——新增 `year_report_data.dart`（9 页配色 / 人格判定 / 电影杯咖啡换算 / 页序列裁剪）与 `year_report_page.dart`（全屏 PageView + 光斑装饰 + 尾页海报保存/分享/数据明细），横幅改指 `/stats/year-report`，数据版回顾页从报告尾页进入；测试 921→935，产物 QYReader-v3.20.0-20261228-year-report.apk。
+
+- 2026-12-28（v3.19.0+275）：模拟器运行验证——Pixel_API_36（API 36）安装 v3.19.0+275 Release APK（模拟器原有旧签名安装已卸载重装）：首页/书架正常，统计页顶部「2026 年度阅读回顾」横幅入口可点入，回顾页空态（新装无数据）渲染正常：年份切换、Hero 卡、亮点六卡、空数据占位与统计口径文案均无溢出；有数据态由 921 项组件测试覆盖。仅运行验证，未改代码、未递增版本。
+
+- 2026-12-28（v3.19.0+275）：新增年度阅读回顾页——`StatsRepository.yearReview(year)` 聚合全年数据（`daily_stats` 按日/单书行 + `reading_sessions` 时段分摊 + `books` 读完/新增计数），页面含总时长 Hero、亮点网格、全年热力图（`year_review_data.dart` 纯函数排布）、月度趋势、24 小时时段分布与年度书单；统计页顶部加横幅入口，路由 `/stats/year-review`（`kYearReviewPath`）。版本号避让主仓库已占用的 271–274 定为 3.19.0+275；从主仓库补齐 `android/key.properties` 与 `qyreader-release.jks` 后重构建，产物 QYReader-v3.19.0-20261228-year-review.apk，apksigner 核验 `CN=QYReader` 与历史版本一致。
+
 - 2026-11-22（v3.10.2+252）：应用户要求删除阅读页「微信读书热门划线」功能并回退到 v3.10.2 代码状态；产物 QYReader-v3.10.2-20261122-revert-weread-popular.apk。
 
 - 2026-11-22（v3.11.0+251）：阅读页新增微信读书热门划线（底栏入口，虚线下划线 + 点击弹窗，bookId 三级解析与 prefs 缓存恢复）；产物 QYReader-v3.11.0-20261122-weread-popular-highlights.apk。
@@ -1996,3 +2043,50 @@ qyreader/        APK 归档目录
 - 2026-12-02（v3.16.1+269）：更新清单分类列表、旧版兼容清单与关于弹窗版本号；analyze 和 897 项测试通过，Android 四种 APK 及 Windows x64 已构建归档。
 
 - 2026-12-02（v3.16.2+270）：Windows 更新检查、阅读目标跨设备同步与遗漏历史会话补拉；analyze、902 项测试通过，Android 四种 APK 和 Windows x64 已归档，双设备实测待完成。
+
+- 2026-12-24（v3.17.0+271）：阅读界面新增正文字体样式（含底部虚线，跳过缩进与标题/图片）、字体分类管理及同步，字体选择改为居中弹窗并支持顶部分类 Tab；analyze 0 issues、59 项相关测试通过，Release APK 已归档（`qyreader/QYReader-v3.17.0-20261224-font-style-categories.apk`，35.95 MB）。
+
+- 2026-12-24：根目录新增 `运行程序.cmd`、`生成发布APK.cmd`、`生成全部发布文件.cmd`（UTF-8 无 BOM + CRLF，自动处理中文路径虚拟盘符）；仅脚本与文档更新，未改业务代码。
+
+- 2026-12-24（v3.17.1+272）：按用户要求将版本修正为 `3.17.1+272`，`运行程序.cmd` 拆分为 `运行Windows程序.cmd` 与 `运行虚拟机.cmd` 并补全 `call flutter`，Release APK 已归档至 `qyreader/QYReader-v3.17.1-20261224-font-style-categories.apk`（35.95 MB）。
+
+- 2026-12-24（v3.17.1+272）：修复字体下划线样式切换不即时刷新问题（`_runSpans` 直接读 `widget.settings.bodyFontStyle`）；analyze 0 issues、37 项阅读面测试通过，已同步合并至 `D:\Github\QYReader`。
+
+- 2026-12-24（v3.17.1+272）：定位电脑与手机阅读时长相差 1.85 小时的根因（《卑鄙的圣人》`b29d1318` 9 条手机会话 op 在 `sync_ops` 但缺失于 `reading_sessions`），在 `SyncRepositoryImpl` 新增 `_repairMissingBookSessions()` 同步自愈并合并至 `D:\Github\QYReader`；analyze 0 issues、20 项同步测试通过。
+
+- 2026-12-24（v3.17.1+272）：设置页「关于」新增「交流」弹窗（GitHub 项目主页、小红书账号 `1808494375`、小红书交流群）；analyze 0 issues，已同步合并至 `D:\Github\QYReader`。
+
+- 2026-12-24（v3.17.1+272）：优化新设备同步逻辑（`_pull()` / `_pullShards()` / 封面下载改为 12 路并发、批量单事务落库、轻量查 `op_id` 与书名缓存）；analyze 0 issues、20 项同步测试通过，已合并至 `D:\Github\QYReader`。
+
+- 2026-12-24（v3.17.1+272）：新增 `ops-snapshot.json.gz` 聚合快照跳过新设备历史 `ops/*.json` 拉取，优化封面列表复用去 404 + 12 路并发，`_push()` 8 路并发及字体/背景/音频/目标并行同步；analyze 0 issues、21 项同步测试通过，已合并至 `D:\Github\QYReader`。
+
+- 2026-12-24（v3.17.1+272）：彻底去掉 `ops/` 小文件目录，切换为纯「一本书一个分片（`shards/<bookId>.json`）+ 单文件墓碑（`tombstones.json`）」合并同步，实现 `BookShard.merge()` 无损合并（含会话并集与进度最远值保留）；analyze 0 issues、48 项同步测试全绿，已合并至 `D:\Github\QYReader`。
+
+- 2026-12-27（v3.17.1+272）：正文字体下划线改为 `_BodyFontLine` 自绘并向下留白 `4px`，首行缩进改为三段 span 实测两点标定（修复 `ai楷` 仅缩 1.48 字问题，精确对齐 2 字），字体加载后清缓存；analyze 0 issues、66 项测试全绿，已合并至 `D:\Github\QYReader`。
+
+- 2026-12-27（v3.18.0+273）：合入 3.17.1，统一常用页面视觉与交互，优化书架、阅读器、统计和设置搜索，增加宽屏导航及窄屏适配。静态检查与 914 项测试通过，归档并验证正式签名 `qyreader/QYReader-v3.18.0-20261227-ui-navigation.apk`，界面预览 `qyreader/QYReader-v3.18.0-preview.html`。
+
+- 2026-12-27（v3.18.1+274）：阅读目录支持打开时首帧定位到当前页所在章节并高亮当前标题（共享 XHTML / 跳过空章按 `tocIndex` 精准对齐，支持大字号适配、自由滚动与重开重新定位）；`flutter analyze` 0 issues、全量 919 项测试通过，归档并核验正式签名 `qyreader/QYReader-v3.18.1-20261227-toc-locate.apk`（36.06 MB），已合并至 `D:\Github\QYReader`（`main`）。
+
+- 2026-12-29（v3.16.3+271）：优化书架、界面设置与听书封面，新增平铺、字号及横竖屏回归。905 项测试通过，归档 `qyreader/QYReader-v3.16.3-20261229-shelf-reader-tts.apk`，版本及签名已验证。
+
+- 2026-12-29（v3.16.3+271）：在独立 Android 36 模拟器 QYReader_UI_3163 运行归档 APK，导入余华《在细雨中呼喊》《第七天》，重启后书架显示 2 本，《第七天》正文可打开。保留原 Pixel_API_36 上的 v3.20.0。 仅文档更新，未递增版本，沿用现有 APK。
+
+- 2026-12-29：版本排查确认 UI优化 分支基于 dda6cb7（3.16.2+270），主线 main 已达 3.20.0+276。3.16.3+271 缺少主线后续功能，构建号与 3.17.0 重复，仅作隔离预览，不可作为升级包。 本轮仅核查并更新文档，未合并或发版。
+
+- 2026-12-29（v3.20.1+277）：在 3.20.0 基线上合入三项 UI 优化，955 项测试通过，模拟器覆盖安装验证成功，正式签名包归档 `qyreader/QYReader-v3.20.1-20261229-shelf-reader-tts.apk`。
+
+- 2026-12-29（v3.20.2+279）：统一全局背景、自绘进度条与开关，修复标签换行和重复语义，分析及 968 项测试通过，最终签名包 `qyreader/QYReader-v3.20.2-20261229-theme-controls-2.apk` 已在 Android 36 模拟器验证。
+
+- 2026-12-29（v3.20.3+280）：统一弹窗、底部面板及下拉选项/弹出菜单样式（`app_sheet.dart`、`app_menu.dart`、`AppTheme` 主题与全局调用点切换），`flutter analyze` 通过，976 项测试全部通过；正式签名包归档 `qyreader/QYReader-v3.20.3-20261229-unified-dialogs-menus.apk`（36.19 MB，签名与 v3.20.2 一致），真机待验收。
+
+- 2026-12-29（v3.20.3+281）：OPPO 真机反馈 +280 点图标闪退（v3.20.2 正常）；排查 APK 二进制与模拟器启动均无异常后，在纯英文临时目录执行 `flutter clean` 全量重打 `+281` 并归档 `qyreader/QYReader-v3.20.3-20261229-unified-dialogs-menus-2.apk`（36.19 MB，签名一致），待 OPPO 真机复测或抓崩溃日志。
+
+- 2026-12-30（书架分工）：新增共享封面书脊、整架切换与偏好恢复、滚动后转场定位及相关测试，未改阅读器，未打包。
+- 2026-12-30（阅读排版分工）：分页与绘制共用禁则断点，增加混排、分帧、窄屏与各翻页模式单双页回归，未改脚注交互和书架，按任务要求未打包。
+
+- 2026-12-30（随文脚注分工）：实现 EPUB 文本脚注解析、气泡和跳转进度选择，验证同章、跨章、无效目标及普通链接，112 项测试通过，未打包。
+
+- 2026-12-30（构建分工）：3.21.0+282 通用正式签名 APK 已归档至主库 qyreader 目录。首轮跨盘缓存及 --no-pub 注册问题通过同盘干净构建解决，未覆盖旧包。
+
+- 2026-12-30（启动修复）：+282 归档缺少 Android 入口，停用并保留供排查。已按完整源码重建 +283 并验证覆盖启动。以后复制时仅按根目录完整路径排除归档，核对 Kotlin 源码、DEX 入口和冷启动。

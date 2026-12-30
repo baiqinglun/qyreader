@@ -11,12 +11,12 @@ void main() {
   group('书架设置默认值', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    test('圆角 20 / 自动列数 / 无架板；列表四项默认关闭、各 2 行', () {
+    test('圆角 8 / 自动列数 / 无架板；列表四项默认关闭、各 2 行', () {
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
       final prefs = container.read(shelfPrefsControllerProvider);
-      expect(prefs.coverRadius, 20);
+      expect(prefs.coverRadius, 8);
       expect(prefs.columns, ShelfColumnCount.auto);
       expect(prefs.plankStyle, ShelfPlankStyle.none);
       expect(prefs.sortField, ShelfSortField.lastOpened);

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/widgets/app_progress.dart';
 import '../../../app/theme/motion.dart';
 import '../import_history.dart';
 
@@ -103,7 +104,7 @@ class _ImportResultDialogState extends ConsumerState<ImportResultDialog> {
             if (history.isLoading && all.isEmpty)
               const Padding(
                 padding: EdgeInsets.only(bottom: 8),
-                child: LinearProgressIndicator(minHeight: 2),
+                child: AppProgressBar(minHeight: 2),
               ),
             _SummaryRow(summary: summary),
             const SizedBox(height: 10),

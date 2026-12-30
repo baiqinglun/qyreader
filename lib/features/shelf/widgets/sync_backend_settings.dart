@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/providers.dart';
 import '../../../app/theme/reading_theme.dart';
+import '../../../core/widgets/app_menu.dart';
 import '../../../data/sync/s3_object_store.dart';
 import '../../../data/sync/sync_backend_store.dart';
 import '../auto_sync.dart';
@@ -199,20 +200,17 @@ class _SyncBackendSettingsPageState
                         style: TextStyle(color: fg, fontSize: 15),
                       ),
                       const Spacer(),
-                      DropdownButton<int>(
+                      AppDropdown<int>(
                         value: _autoMinutes,
-                        underline: const SizedBox.shrink(),
-                        dropdownColor: reading.chromeSurface,
-                        style: TextStyle(color: fg, fontSize: 15),
-                        icon: Icon(
-                          Icons.keyboard_arrow_down,
-                          color: fg.withValues(alpha: 0.6),
-                        ),
-                        items: [
+                        isExpanded: false,
+                        isDense: true,
+                        readingTheme: reading,
+                        semanticLabel: '自动同步间隔',
+                        options: [
                           for (final entry in kAutoSyncOptions.entries)
-                            DropdownMenuItem<int>(
+                            AppMenuOption<int>(
                               value: entry.key,
-                              child: Text(entry.value),
+                              label: entry.value,
                             ),
                         ],
                         onChanged: (v) {

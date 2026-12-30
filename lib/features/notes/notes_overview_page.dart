@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router.dart';
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_search_field.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/entities/reading_stats.dart';
 import '../my_reading/my_reading_page.dart';
@@ -36,8 +38,6 @@ class _NotesOverviewPageState extends ConsumerState<NotesOverviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final items =
         ref.watch(shelfItemsProvider).valueOrNull ?? const <ShelfItem>[];
     final annotations =
@@ -66,17 +66,21 @@ class _NotesOverviewPageState extends ConsumerState<NotesOverviewPage> {
             onPressed: () => _openWander(),
             icon: const Icon(Icons.auto_awesome_motion_outlined),
           ),
-          PopupMenuButton<NotesBookSort>(
+          AppPopupMenuButton<NotesBookSort>(
             tooltip: '排序',
             icon: const Icon(Icons.sort),
             initialValue: _sort,
             onSelected: (value) => setState(() => _sort = value),
-            itemBuilder: (_) => [
+            items: [
               for (final sort in NotesBookSort.values)
-                PopupMenuItem(value: sort, child: Text(sort.label)),
+                AppMenuOption<NotesBookSort>(
+                  value: sort,
+                  label: sort.label,
+                  selected: sort == _sort,
+                ),
             ],
           ),
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             tooltip: '更多',
             onSelected: (value) {
               if (value == 'wander') {
@@ -87,10 +91,23 @@ class _NotesOverviewPageState extends ConsumerState<NotesOverviewPage> {
                 ref.invalidate(myReadingTotalsProvider);
               }
             },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'wander', child: Text('全部笔记漫游')),
-              PopupMenuItem(value: 'reading', child: Text('打开我的阅读')),
-              PopupMenuItem(value: 'refresh', child: Text('刷新阅读数据')),
+            items: const [
+              AppMenuOption(
+                value: 'wander',
+                label: '全部笔记漫游',
+                icon: Icons.auto_awesome_motion_outlined,
+              ),
+              AppMenuOption(
+                value: 'reading',
+                label: '打开我的阅读',
+                icon: Icons.auto_stories_outlined,
+              ),
+              AppMenuOption(
+                value: 'refresh',
+                label: '刷新阅读数据',
+                icon: Icons.refresh_rounded,
+                dividerBefore: true,
+              ),
             ],
           ),
         ],
@@ -99,23 +116,11 @@ class _NotesOverviewPageState extends ConsumerState<NotesOverviewPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: TextField(
-              key: const ValueKey('notes-search'),
+            child: AppSearchField(
+              fieldKey: const ValueKey('notes-search'),
               controller: _search,
+              hint: '搜索 $totalNotes 条笔记',
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: '搜索 $totalNotes 条笔记',
-                prefixIcon: const Icon(Icons.search),
-                filled: true,
-                fillColor: theme.brightness == Brightness.dark
-                    ? scheme.surfaceContainerHigh
-                    : const Color(0xFFE9EBF1),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 4),
-              ),
             ),
           ),
           Expanded(

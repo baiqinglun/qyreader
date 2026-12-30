@@ -16,6 +16,8 @@ import 'epub_block_style.dart';
 import 'epub_css.dart';
 import 'epub_image_ref.dart';
 
+part 'epub_footnotes.dart';
+
 /// 章内一个排版块（标题或正文段落）。
 ///
 /// 仅作为 `extractChapterBlocks` 的返回类型（测试/工具用）；解析结果本身
@@ -64,6 +66,7 @@ class ParsedChapter {
     this.paragraphStyleIds = const <int>[],
     this.imageOffsets = const <int>[],
     this.imageRefs = const <EpubImageRef>[],
+    this.footnotes = const [],
   });
 
   /// 章序号（0 基）。
@@ -113,6 +116,7 @@ class ParsedChapter {
 
   /// 章内图片引用（与 [imageOffsets] 平行）。
   final List<EpubImageRef> imageRefs;
+  final List<EpubFootnote> footnotes;
 
   /// 拷贝（正文提取回填用）。
   ParsedChapter copyWith({
@@ -125,6 +129,7 @@ class ParsedChapter {
     List<int>? paragraphStyleIds,
     List<int>? imageOffsets,
     List<EpubImageRef>? imageRefs,
+    List<EpubFootnote>? footnotes,
   }) => ParsedChapter(
     idx: idx,
     title: title,
@@ -142,6 +147,7 @@ class ParsedChapter {
     paragraphStyleIds: paragraphStyleIds ?? this.paragraphStyleIds,
     imageOffsets: imageOffsets ?? this.imageOffsets,
     imageRefs: imageRefs ?? this.imageRefs,
+    footnotes: footnotes ?? this.footnotes,
   );
 }
 
@@ -300,6 +306,7 @@ ParsedEbook parseEpub(
   }
 
   final blocksByChapter = <int, List<_TextBlock>>{};
+  final notes = _FootnoteIndex();
   final order = <int>[];
   for (final entry in byHref.entries) {
     final sources = [for (final i in entry.value) chapters[i]];
@@ -319,6 +326,8 @@ ParsedEbook parseEpub(
       externalCss: externalCss.toString(),
       // 图片引用按 XHTML 文档所在目录解析相对路径。
       docDir: _parentDir(entry.key),
+      notes: notes,
+      path: entry.key,
     );
     // 文档开头、第一个锚点之前的内容：属于上一个目录条目（跨文件续章）。
     // 全书第一份文档没有上一章，前置内容（封面 / 版权页）并进第一章。
@@ -340,6 +349,28 @@ ParsedEbook parseEpub(
     }
   }
 
+  // 独立尾注文件常被 nav/NCX 省略。只追加确有脚注目标的本书文档，
+  // 保持原目录各章索引不变。
+  final documents = {
+    for (final item in manifestItems.values)
+      if (item.getAttribute('media-type') == 'application/xhtml+xml')
+        _joinPath(opfDir, _decodeHref(item.getAttribute('href') ?? '')),
+  };
+  chapters = [...chapters];
+  for (final path in notes.extraPaths(documents, byHref.keys.toSet())) {
+    final raw = reader.readAsString(path);
+    if (raw == null) continue;
+    final parts = _splitByAnchors(
+      raw, const [''], notes: notes, path: path,
+      docDir: _parentDir(path), externalCss: externalCss.toString(),
+    ).parts;
+    if (parts.isEmpty || !notes.hasTarget(path)) continue;
+    final idx = chapters.length;
+    chapters.add(ParsedChapter(idx: idx, title: '注释', href: path));
+    order.add(idx);
+    blocksByChapter[idx] = parts.first.blocks;
+  }
+
   final rebuilt = <ParsedChapter>[];
   for (final sourceIndex in order) {
     final source = chapters[sourceIndex];
@@ -358,6 +389,7 @@ ParsedEbook parseEpub(
     ];
     final plainText = _mergeHardWrappedBlocks(plainBlocks)
         .map((block) => block.text).join('\n');
+    notes.place(blocks, rebuilt.length, plainText);
     rebuilt.add(
       ParsedChapter(
         idx: rebuilt.length,
@@ -380,6 +412,7 @@ ParsedEbook parseEpub(
       ),
     );
   }
+  notes.resolve(rebuilt);
   chapters = rebuilt;
 
   // 6) 正文字数：spine 文档去标签文本长度求和
@@ -775,6 +808,7 @@ void _forEachBlock(
   )
   emit, {
   void Function(String anchor, int blockIndex)? onAnchor,
+  _DocumentNotes? notes,
   String externalCss = '',
   String docDir = '',
 }) {
@@ -784,6 +818,7 @@ void _forEachBlock(
     final report = onAnchor;
     if (report == null) return;
     final id = el.getAttribute('id');
+    notes?.anchor(el, emitted);
     if (id != null && id.isNotEmpty) report(id, emitted);
     if (el.name.local.toLowerCase() == 'a') {
       final name = el.getAttribute('name');
@@ -874,7 +909,7 @@ void _forEachBlock(
           reportAnchorDeep(node);
           // 块文本要保住 `<img>` 的位置：图片折算成占位符字符，
           // 引用按出现顺序随块带出去（清洗后统一配对）。
-          final content = _blockContent(node, docDir, css);
+          final content = _blockContent(node, docDir, css, notes, emitted);
           final collapsed = _collapseWhitespace(content.text);
           add(
             collapsed,
@@ -1149,7 +1184,8 @@ class _BlockContent {
 ///
 /// 与 `innerText` 的差别只在图片：文本节点原样拼接（`<br>` 不产生空格，
 /// 与旧行为一致），空白收敛仍由调用方的 [_collapseWhitespace] 完成。
-_BlockContent _blockContent(XmlElement node, String docDir, EpubCssResolver css) {
+_BlockContent _blockContent(XmlElement node, String docDir, EpubCssResolver css,
+    _DocumentNotes? notes, int blockIndex) {
   final buf = StringBuffer();
   final images = <EpubImageRef>[];
 
@@ -1169,8 +1205,12 @@ _BlockContent _blockContent(XmlElement node, String docDir, EpubCssResolver css)
       }
       return;
     }
+    final start = buf.length;
     for (final child in n.children) {
       visit(child);
+    }
+    if (tag == 'a' || n.getAttribute('id') != null) {
+      notes?.inline(n, blockIndex, buf, start);
     }
   }
 
@@ -1361,20 +1401,25 @@ class _FileSegments {
 _FileSegments _splitByAnchors(
   String raw,
   List<String> anchors, {
+  required _FootnoteIndex notes,
+  required String path,
   String externalCss = '',
   String docDir = '',
 }) {
   final blocks = <_TextBlock>[];
   final blockOfAnchor = <String, int>{};
+  final document = _DocumentNotes(path);
   _forEachBlock(
     raw,
     (text, level, centered, style, images) =>
         blocks.add(_TextBlock(text, level, centered, style, images)),
     onAnchor: (anchor, blockIndex) =>
         blockOfAnchor.putIfAbsent(anchor, () => blockIndex),
+    notes: document,
     externalCss: externalCss,
     docDir: docDir,
   );
+  notes.collect(document, blocks);
   if (blocks.isEmpty) {
     return const _FileSegments(<_TextBlock>[], <_ChapterPart>[]);
   }

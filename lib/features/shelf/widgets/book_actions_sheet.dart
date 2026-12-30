@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/motion.dart';
 import '../../../domain/entities/book.dart';
@@ -57,16 +58,11 @@ Future<BookShelfAction?> showBookActionsSheet(
   BuildContext context, {
   required Book book,
 }) {
-  return showModalBottomSheet<BookShelfAction>(
+  return showAppSheet<BookShelfAction>(
     context: context,
     isScrollControlled: true,
     constraints: BoxConstraints(
       maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-    ),
-    sheetAnimationStyle: kSmoothSheetAnimation,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
     builder: (_) => _BookActionsSheet(book: book),
   );
@@ -234,13 +230,8 @@ Future<String?> showMoveToShelfSheet(
   required Book book,
   required List<String> shelves,
 }) {
-  return showModalBottomSheet<String>(
+  return showAppSheet<String>(
     context: context,
-    sheetAnimationStyle: kSmoothSheetAnimation,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
     builder: (_) => _MoveToShelfSheet(book: book, shelves: shelves),
   );
 }
@@ -289,11 +280,9 @@ class _MoveToShelfSheetState extends State<_MoveToShelfSheet> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-              child: Text(
+              child: SheetHeader(
                 '把《${widget.book.title}》移动到…',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+                icon: Icons.folder_outlined,
               ),
             ),
             Padding(

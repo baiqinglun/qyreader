@@ -7,7 +7,7 @@ part of 'reader_settings.dart';
 // **************************************************************************
 
 String _$readingSettingsControllerHash() =>
-    r'c357cc0933c12084011cba6652464c7587420fc3';
+    r'e09b0fa67c233bbe66652064c1565c77cfba3b07';
 
 /// 排版设置控制器：读写 shared_preferences。
 ///

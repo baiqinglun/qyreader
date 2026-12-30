@@ -5,8 +5,6 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'pressable_scale.dart';
-
 /// 空态视图。
 class EmptyState extends StatelessWidget {
   const EmptyState({
@@ -14,6 +12,7 @@ class EmptyState extends StatelessWidget {
     required this.title,
     required this.message,
     this.actionLabel,
+    this.actionIcon,
     this.onAction,
     super.key,
   });
@@ -29,6 +28,7 @@ class EmptyState extends StatelessWidget {
 
   /// 主操作按钮文案；为 null 则不显示按钮。
   final String? actionLabel;
+  final IconData? actionIcon;
 
   /// 主操作回调。
   final VoidCallback? onAction;
@@ -42,7 +42,12 @@ class EmptyState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 64, color: theme.colorScheme.outline),
+            CircleAvatar(
+              radius: 38,
+              backgroundColor: theme.colorScheme.primaryContainer,
+              foregroundColor: theme.colorScheme.onPrimaryContainer,
+              child: Icon(icon, size: 34),
+            ),
             const SizedBox(height: 16),
             Text(
               title,
@@ -59,13 +64,10 @@ class EmptyState extends StatelessWidget {
             ),
             if (actionLabel != null) ...[
               const SizedBox(height: 24),
-              PressableScale(
-                onTap: onAction,
-                child: FilledButton.icon(
-                  onPressed: onAction,
-                  icon: const Icon(Icons.file_upload_outlined),
-                  label: Text(actionLabel!),
-                ),
+              FilledButton.icon(
+                onPressed: onAction,
+                icon: actionIcon == null ? null : Icon(actionIcon),
+                label: Text(actionLabel!),
               ),
             ],
           ],

@@ -15,16 +15,17 @@ import 'package:share_plus/share_plus.dart';
 
 import 'my_reading_data.dart';
 
+import '../../core/widgets/app_sheet.dart';
+
 /// 弹出阅读分享面板。
 Future<void> showReadingShareSheet(
   BuildContext context,
   List<MyReadingBook> books, {
   String? title,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => ReadingShareSheet(books: books, title: title),
   );
 }
@@ -50,28 +51,14 @@ class _ReadingShareSheetState extends State<ReadingShareSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final height = MediaQuery.sizeOf(context).height * 0.92;
-    return Container(
+    return SizedBox(
       height: height,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       child: SafeArea(
         top: false,
         child: Column(
           children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 4),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),

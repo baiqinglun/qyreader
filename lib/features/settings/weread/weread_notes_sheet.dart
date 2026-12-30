@@ -8,16 +8,17 @@ import 'package:flutter/material.dart';
 
 import 'weread_models.dart';
 
+import '../../../core/widgets/app_sheet.dart';
+
 /// 打开划线/想法面板。
 Future<void> showWeReadNotesSheet(
   BuildContext context, {
   required String bookTitle,
   required Future<List<WeReadNote>> Function() loader,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    showDragHandle: true,
     builder: (context) => FractionallySizedBox(
       heightFactor: 0.86,
       child: _WeReadNotesSheet(bookTitle: bookTitle, loader: loader),

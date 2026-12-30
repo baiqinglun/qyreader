@@ -201,6 +201,26 @@ enum BodyFontWeight {
   final int value;
 }
 
+/// 正文字体装饰样式。
+enum BodyFontStyle {
+  /// 默认（无装饰）。
+  none('默认'),
+
+  /// 底部虚线。
+  dashedUnderline('底部虚线'),
+
+  /// 底部实线。
+  solidUnderline('底部实线'),
+
+  /// 底部波浪线。
+  wavyUnderline('底部波浪线');
+
+  const BodyFontStyle(this.label);
+
+  /// 展示名。
+  final String label;
+}
+
 /// 标题装饰样式。
 enum HeadingStyle {
   /// 默认（无装饰）。
@@ -348,6 +368,9 @@ abstract class ReadingSettings with _$ReadingSettings {
     /// 正文字重。
     @Default(BodyFontWeight.normal) BodyFontWeight bodyWeight,
 
+    /// 正文字体装饰样式（默认 / 底部虚线 / 底部实线 / 底部波浪线）。
+    @Default(BodyFontStyle.none) BodyFontStyle bodyFontStyle,
+
     /// 正文对齐。
     @Default(TextAlignMode.auto) TextAlignMode bodyAlign,
 
@@ -452,6 +475,7 @@ extension ReadingSettingsJson on ReadingSettings {
     'letterSpacing': letterSpacing,
     'bodyBold': bodyBold,
     'bodyWeight': bodyWeight.name,
+    'bodyFontStyle': bodyFontStyle.name,
     'bodyAlign': bodyAlign.name,
     'bodyJustify': bodyJustify,
     'bodyIndent': bodyIndent.name,
@@ -552,6 +576,11 @@ ReadingSettings readingSettingsFromMap(Map<String, dynamic> json) {
       BodyFontWeight.values,
       json['bodyWeight'],
       BodyFontWeight.normal,
+    ),
+    bodyFontStyle: _enumOf(
+      BodyFontStyle.values,
+      json['bodyFontStyle'],
+      BodyFontStyle.none,
     ),
     bodyAlign: _enumOf(
       TextAlignMode.values,
@@ -746,6 +775,7 @@ class ReadingSettingsController extends _$ReadingSettingsController {
     double? letterSpacing,
     bool? bodyBold,
     BodyFontWeight? bodyWeight,
+    BodyFontStyle? bodyFontStyle,
     TextAlignMode? bodyAlign,
     bool? bodyJustify,
     ParagraphIndent? bodyIndent,
@@ -803,6 +833,9 @@ class ReadingSettingsController extends _$ReadingSettingsController {
     }
     if (bodyBold != null) next = next.copyWith(bodyBold: bodyBold);
     if (bodyWeight != null) next = next.copyWith(bodyWeight: bodyWeight);
+    if (bodyFontStyle != null) {
+      next = next.copyWith(bodyFontStyle: bodyFontStyle);
+    }
     if (bodyAlign != null) next = next.copyWith(bodyAlign: bodyAlign);
     if (bodyJustify != null) next = next.copyWith(bodyJustify: bodyJustify);
     if (bodyIndent != null) next = next.copyWith(bodyIndent: bodyIndent);

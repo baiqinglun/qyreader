@@ -41,16 +41,27 @@ void main() {
   });
 
   group('ReaderFont.fromMap', () {
-    test('正常条目还原', () {
+    test('正常条目还原（含可选分类）', () {
       final font = ReaderFont.fromMap(<String, dynamic>{
         'id': 'abc123',
         'name': '霞鹜文楷',
         'file': 'abc123.ttf',
+        'category': ' 楷体 ',
       });
       expect(font!.id, 'abc123');
       expect(font.name, '霞鹜文楷');
       expect(font.fileName, 'abc123.ttf');
+      expect(font.category, '楷体');
       expect(font.family, 'qyfont_abc123');
+      expect(font.toMap()['category'], '楷体');
+
+      final legacy = ReaderFont.fromMap(<String, dynamic>{
+        'id': 'old1',
+        'name': '旧字体',
+        'file': 'old1.ttf',
+      });
+      expect(legacy!.category, '');
+      expect(legacy.toMap().containsKey('category'), isFalse);
     });
 
     test('缺字段 / 类型不对 / 路径穿越条目一律丢弃', () {
@@ -105,6 +116,26 @@ void main() {
       expect(findReaderFont([font], font.family)?.id, 'x');
       expect(findReaderFont([font], 'qyfont_nope'), isNull);
       expect(findReaderFont([font], ''), isNull);
+    });
+  });
+
+  group('分类解析与汇总', () {
+    test('parseReaderFontCategories 去重并忽略空白', () {
+      final raw = jsonEncode(<String, dynamic>{
+        'v': 1,
+        'categories': ['宋体', ' ', '黑体', '宋体', 123, '楷体'],
+        'fonts': [],
+      });
+      expect(parseReaderFontCategories(raw), ['宋体', '黑体', '楷体']);
+    });
+
+    test('readerFontCategories 合并自定义与字体分类', () {
+      const fonts = [
+        ReaderFont(id: '1', name: 'A', fileName: '1.ttf', category: '楷体'),
+        ReaderFont(id: '2', name: 'B', fileName: '2.ttf'),
+        ReaderFont(id: '3', name: 'C', fileName: '3.ttf', category: '宋体'),
+      ];
+      expect(readerFontCategories(fonts, ['宋体', '手写']), ['宋体', '手写', '楷体']);
     });
   });
 }

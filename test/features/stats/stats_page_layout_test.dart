@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/app/providers.dart';
 import 'package:qy_reader/core/stats_revision.dart';
 import 'package:qy_reader/domain/entities/reading_stats.dart';
+import 'package:qy_reader/domain/entities/year_review.dart';
 import 'package:qy_reader/domain/repositories/stats_repository.dart';
 import 'package:qy_reader/features/stats/stats_page.dart';
 
@@ -31,6 +32,24 @@ class _FakeStatsRepository implements StatsRepository {
     charsRead: 0,
     sessions: 0,
     buckets: const [],
+    books: const [],
+  );
+
+  @override
+  Future<YearReviewStats> yearReview(int year) async => YearReviewStats(
+    year: year,
+    durationMs: 0,
+    charsRead: 0,
+    sessions: 0,
+    activeDays: 0,
+    longestDayMs: 0,
+    longestDay: null,
+    longestStreak: 0,
+    finishedBooks: 0,
+    addedBooks: 0,
+    monthly: const [],
+    hours: const [],
+    days: const [],
     books: const [],
   );
 

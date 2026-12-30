@@ -27,10 +27,11 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' hide Locator;
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_sheet.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart'
     show readerSearchPath, readerTtsPath, routeObserver;
-import '../../app/theme/motion.dart';
 import '../../app/theme/reading_theme.dart';
 import '../../core/locator.dart';
 import '../../domain/entities/annotation.dart';
@@ -626,7 +627,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     final controller = ref.read(
       readerControllerProvider(widget.bookId).notifier,
     );
-    if (_annotationJumpHold) {
+    if (controller.progressHold) {
       // 标注浏览中退出：保留跳转前的阅读进度，不把浏览位置写成进度。
       controller.cancelProgressHold();
     } else {
@@ -1778,27 +1779,19 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     state.jumpToChapter(idx, offset: offset);
   }
 
-  void _onChapterTap(String href) {
+  void _onChapterTap(BookChapter entry) {
     setState(() {
       _tocOpen = false;
       _chromeVisible = false;
     });
     if (_useNative(ref.read(readingSettingsControllerProvider))) {
-      final book = _controllerState.book;
-      final chapters = book == null
-          ? null
-          : ref.read(nativeChaptersProvider(NativeChaptersKey.of(book))).value;
-      if (chapters != null) {
-        for (var i = 0; i < chapters.length; i++) {
-          if (chapters[i].href == href) {
-            _nativeKey.currentState?.jumpToChapter(i);
-            return;
-          }
-        }
-      }
+      final view = _nativeKey.currentState;
+      if (view == null) return;
+      final target = nativeChapterForToc(view.widget.chapters, entry);
+      if (target != null) view.jumpToChapter(target.idx);
       return;
     }
-    _visible.bridge?.gotoHref(href);
+    _visible.bridge?.gotoHref(entry.href);
     _resetHiddenSync();
   }
 
@@ -1889,15 +1882,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
   Future<void> _showTypesetting() async {
     final sheetTheme = ref.read(readingSettingsControllerProvider).theme;
-    final marginGroup = await showModalBottomSheet<MarginGroup>(
+    final marginGroup = await showAppSheet<MarginGroup>(
       context: context,
-      sheetAnimationStyle: kSmoothSheetAnimation,
       backgroundColor: sheetTheme.chromeSurface,
-      // 顶部拖拽条：明确「这是可下拉关闭的弹层」，也顺手把面板和正文分开。
-      showDragHandle: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
+      isScrollControlled:true,
       builder: (_) => TypesettingPanel(bookId: widget.bookId),
     );
     // 面板关闭：清掉拖动中的预览（未松手就关面板时不残留旧字号）
@@ -1974,13 +1962,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     final state = _controllerState;
     final theme = _theme;
     var percent = (state.percent ?? 0).clamp(0.0, 1.0).toDouble();
-    await showModalBottomSheet<void>(
+    await showAppSheet<void>(
       context: context,
-      sheetAnimationStyle: kSmoothSheetAnimation,
       backgroundColor: theme.chromeSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheet) {
           final bookPages = state.bookPages;
@@ -2029,6 +2013,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                   Slider(
                     value: percent,
                     activeColor: theme.accent,
+                    inactiveColor: theme.accent.withValues(alpha: .19),
                     onChanged: (v) => setSheet(() => percent = v),
                   ),
                   Row(
@@ -2423,9 +2408,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       _locateSnack('没有未定位的笔记');
       return;
     }
-    final picked = await showModalBottomSheet<Annotation>(
+    final picked = await showAppSheet<Annotation>(
       context: context,
-      showDragHandle: true,
       isScrollControlled: true,
       builder: (ctx) => SafeArea(
         top: false,
@@ -2684,7 +2668,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   /// 隐藏时贴回右下角；与主页控件共用同一右下角锚点。
   void _syncFloatingTtsInset(bool ttsActive) {
     final inset = ttsActive && _chromeVisible && _controllerState.book != null
-        ? 88.0
+        ? 52 + _BottomBar.actionsHeight(context)
         : 0.0;
     if (TtsBarOverlay.overlayBottomInset.value == inset) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2748,6 +2732,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(readerControllerProvider(widget.bookId));
+    // 目录使用当前可视章，不能用旧 WebView 的位置或上次落盘的阅读进度。
+    final view = _tocOpen ? _nativeKey.currentState : null;
+    final tocChapter =
+        view != null && view.currentChapter < view.widget.chapters.length
+        ? view.widget.chapters[view.currentChapter]
+        : null;
+    final location = state.currentLocator ?? state.initialLocator;
     final globalSettings = ref.watch(readingSettingsControllerProvider);
     // 精排是每本书自己的属性（`Book.preciseTypesetting`）：排版用「当前这
     // 本书」的生效值。全局设置里这个字段恒为默认值、也不进主题快照，所以
@@ -3158,7 +3149,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                     open: _tocOpen,
                     theme: theme,
                     chapters: state.chapters,
-                    currentHref: _visible.locator?.href,
+                    currentChapterIndex:
+                        tocChapter?.tocIndex ?? location?.chapterIndex,
+                    currentHref: tocChapter?.href ?? location?.href,
                     bookmarks: _bookmarks,
                     annotations: _annotations,
                     bookTitle: state.book?.title ?? '',
@@ -3355,6 +3348,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                 },
                 // 点已有划线 → 操作面板（改色/加想法/删除）
                 onMarkTap: _onNativeMarkTap,
+                onFootnoteHold: _controller.holdProgress,
+                onFootnoteEnd: (stay) {
+                  if (stay) {
+                    unawaited(_setAnnotationJumpAsProgress());
+                  } else if (!_annotationJumpHold) {
+                    _controller.cancelProgressHold();
+                  }
+                },
                 onPosition: _onNativePosition,
                 onCenterTap: () {
                   if (mounted) setState(() => _chromeVisible = !_chromeVisible);
@@ -4046,18 +4047,31 @@ class _TopBar extends StatelessWidget {
                     color: bookmarked ? theme.accent : theme.chromeForeground,
                   ),
                 ),
-                PopupMenuButton<String>(
+                AppPopupMenuButton<String>(
                   tooltip: '更多',
+                  readingTheme: theme,
                   icon: Icon(Icons.more_horiz, color: theme.chromeForeground),
                   onSelected: (v) {
                     if (v == 'export') onExport();
                     if (v == 'diag') onDiag();
                     if (v == 'input') onInputSettings();
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(value: 'export', child: Text('导出标注')),
-                    PopupMenuItem(value: 'diag', child: Text('诊断信息')),
-                    PopupMenuItem(value: 'input', child: Text('键盘与鼠标翻页')),
+                  items: const [
+                    AppMenuOption(
+                      value: 'export',
+                      label: '导出标注',
+                      icon: Icons.ios_share_outlined,
+                    ),
+                    AppMenuOption(
+                      value: 'diag',
+                      label: '诊断信息',
+                      icon: Icons.bug_report_outlined,
+                    ),
+                    AppMenuOption(
+                      value: 'input',
+                      label: '键盘与鼠标翻页',
+                      icon: Icons.keyboard_outlined,
+                    ),
                   ],
                 ),
                 const SizedBox(width: 4),
@@ -4072,6 +4086,9 @@ class _TopBar extends StatelessWidget {
 
 /// 底部栏：进度条 + 目录 / 进度 / 排版 / 朗读（主题入口在排版面板首个页签）。
 class _BottomBar extends StatelessWidget {
+  static double actionsHeight(BuildContext context) =>
+      56 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0, double.infinity) * 1.3;
+
   const _BottomBar({
     required this.state,
     required this.theme,
@@ -4128,10 +4145,13 @@ class _BottomBar extends StatelessWidget {
                     Expanded(
                       child: Slider(
                         value: progressValue.clamp(0.0, 1.0),
+                        semanticFormatterCallback: (value) =>
+                            '阅读进度 ${(value * 100).toStringAsFixed(1)}%',
                         // 原生模式没有 epub.js 的 locationsReady 事件，
                         // 之前这里恒为 null → 进度条一直是禁用状态（点了没反应）。
                         onChanged: onSeek,
                         activeColor: theme.accent,
+                        inactiveColor: theme.accent.withValues(alpha: .19),
                       ),
                     ),
                     Text(
@@ -4146,7 +4166,7 @@ class _BottomBar extends StatelessWidget {
                 ),
               ),
               SizedBox(
-                height: 52,
+                height: actionsHeight(context),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
@@ -4204,19 +4224,23 @@ class _BarItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = active ? theme.accent : theme.chromeForeground;
-    return InkWell(
-      borderRadius: BorderRadius.circular(10),
-      onTap: onTap,
-      child: SizedBox(
-        width: 60,
-        height: 48,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 20, color: color),
-            const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 11, color: color)),
-          ],
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: active,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 22, color: color),
+              const SizedBox(height: 3),
+              Text(label, maxLines: 1, style: TextStyle(
+                height: 1.25, fontSize: 12, fontWeight: FontWeight.w600, color: color,
+              )),
+            ],
+          ),
         ),
       ),
     );

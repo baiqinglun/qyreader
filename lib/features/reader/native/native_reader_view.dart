@@ -26,6 +26,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/theme/reading_theme.dart';
+import '../../../data/parsers/epub/epub_parser.dart' show EpubFootnote;
+import '../widgets/footnote_bubble.dart';
 import '../page_turn_sound_player.dart';
 import '../page_layout.dart';
 import '../reader_settings.dart';
@@ -74,6 +76,20 @@ class NativeMark {
 
   /// 线条样式。
   final TextDecorationStyle lineStyle;
+}
+
+class _FootnoteMark extends NativeMark {
+  _FootnoteMark(this.note, int chapter, Color accent)
+    : super(
+        id: 'footnote-$chapter-${note.start}',
+        chapterIndex: chapter,
+        start: note.start,
+        end: note.end,
+        color: accent,
+        underline: true,
+      );
+
+  final EpubFootnote note;
 }
 
 /// 原生正文的文本选择（长按选字）。
@@ -248,6 +264,8 @@ class NativeReaderView extends StatefulWidget {
     this.onSelection,
     this.onSelectionClear,
     this.onMarkTap,
+    this.onFootnoteHold,
+    this.onFootnoteEnd,
     this.images,
     super.key,
   });
@@ -320,6 +338,8 @@ class NativeReaderView extends StatefulWidget {
 
   /// 点击已有划线（弹操作面板：改颜色 / 加想法 / 删除）。
   final ValueChanged<NativeMark>? onMarkTap;
+  final VoidCallback? onFootnoteHold;
+  final ValueChanged<bool>? onFootnoteEnd;
 
   /// 精排图片库（null = 无图库：非 EPUB 或打开失败，正文不画图片）。
   ///
@@ -583,6 +603,12 @@ class NativeReaderViewState extends State<NativeReaderView>
     _previewRequest = null;
     _previewKey = null;
     setState(() {
+      // 跨章时旧章页表不能消费新章的跳转。预览和正式落页共用请求偏移。
+      if (idx != _paginationChapter) {
+        _pagination = null;
+        _lastOffset = offset;
+        _everReported = true;
+      }
       _chapterIdx = idx;
       _pendingJump = true;
       _pendingPage = -1; // -1 = 按 offset 换算
@@ -900,8 +926,57 @@ class NativeReaderViewState extends State<NativeReaderView>
     _bumpPage();
   }
 
+  (int, int)? _footnoteOrigin;
+  bool _footnoteReady = false;
+
+  Future<void> _openFootnote(EpubFootnote note, Offset point) async {
+    final chapters = widget.chapters;
+    final target = chapters.indexWhere((c) => c.tocIndex == note.targetIndex);
+    if (target < 0 || note.offset < 0 ||
+        note.offset >= chapters[target].text.length) {
+      return;
+    }
+    final origin = (_chapterIdx, currentPageOffset);
+    final jump = await showFootnoteBubble(context, point, note.body, widget.theme);
+    if (!mounted || !jump || target >= widget.chapters.length ||
+        widget.chapters[target] != chapters[target]) {
+      return;
+    }
+    if (_footnoteOrigin == null) {
+      _footnoteOrigin = origin;
+      widget.onFootnoteHold?.call();
+    }
+    _footnoteReady = false;
+    jumpToChapter(target, offset: note.offset);
+  }
+
+  void _finishFootnote(bool stay) {
+    final origin = _footnoteOrigin;
+    if (origin == null) return;
+    setState(() => _footnoteOrigin = null);
+    if (!stay) jumpToChapter(origin.$1, offset: origin.$2);
+    widget.onFootnoteEnd?.call(stay);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      _readerBody(context),
+      if (_footnoteOrigin != null && _footnoteReady)
+        Positioned(
+          left: 8, right: 8, bottom: 12,
+          child: SafeArea(
+            top: false,
+            child: Center(
+              child: FootnoteActions(theme: widget.theme, onFinish: _finishFootnote),
+            ),
+          ),
+        ),
+    ],
+  );
+
+  Widget _readerBody(BuildContext context) {
     if (widget.chapters.isEmpty) {
       return Center(
         child: Text(
@@ -1943,6 +2018,10 @@ class NativeReaderViewState extends State<NativeReaderView>
       _pc.jumpToPage(spread + _leadingSentinels);
       _suppressTurnSound = false;
       _report(pag, spread * _pagesPerView);
+      // 进度控制器收到目标页后才允许「留在此处」。
+      if (_footnoteOrigin != null && !_footnoteReady) {
+        setState(() => _footnoteReady = true);
+      }
     });
   }
 
@@ -2213,7 +2292,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     ReadingSettings settings, {
     double stretch = 1,
   }) {
-    final runs = _buildRuns(layout, start, end, stretch: stretch);
+    final runs = _buildRuns(layout, start, end, width, scale, stretch: stretch);
     return Padding(
       padding: EdgeInsets.only(
         top: settings.marginTop,
@@ -2253,7 +2332,9 @@ class NativeReaderViewState extends State<NativeReaderView>
   List<_PageRun> _buildRuns(
     ChapterLayout layout,
     int start,
-    int end, {
+    int end,
+    double width,
+    double scale, {
     double stretch = 1,
   }) {
     final realEnd = math.min(end, layout.displayText.length);
@@ -2289,6 +2370,16 @@ class NativeReaderViewState extends State<NativeReaderView>
               paragraphs: [p],
             ),
           );
+        }
+        for (final cut in layout.forcedBreaks(p, from, to, width, scale)) {
+          runs.last.rangeEnd = cut;
+          runs.add(_PageRun(
+            start: cut,
+            rangeEnd: to,
+            align: p.align,
+            gapBefore: 0,
+            paragraphs: [p],
+          ));
         }
       }
       prev = p;
@@ -2406,9 +2497,48 @@ class NativeReaderViewState extends State<NativeReaderView>
         }
       }
     }
-    return stripes.isEmpty
-        ? result
-        : _MarkerStripe(ranges: stripes, child: result);
+    if (stripes.isNotEmpty) {
+      result = _MarkerStripe(ranges: stripes, child: result);
+    }
+    final bodyFontStyle = widget.settings.bodyFontStyle;
+    if (bodyFontStyle != BodyFontStyle.none) {
+      final lineRanges = <(int, int)>[];
+      for (final paragraph in layout.paragraphs) {
+        if (paragraph.isHeading) continue;
+        if (paragraph.displayEnd <= run.start ||
+            paragraph.displayStart >= run.rangeEnd) {
+          continue;
+        }
+        var start = math.max(paragraph.displayStart, run.start);
+        final end = math.min(paragraph.displayEnd, run.rangeEnd);
+        while (start < end &&
+            _isIndentChar(layout.displayText.codeUnitAt(start))) {
+          start++;
+        }
+        // 按图片占位符分段，避免图片下方出现正文字体下划线
+        var segStart = start;
+        for (var i = start; i < end; i++) {
+          if (layout.imageAt(i) != null) {
+            if (i > segStart) {
+              lineRanges.add((segStart - run.start, i - run.start));
+            }
+            segStart = i + 1;
+          }
+        }
+        if (end > segStart) {
+          lineRanges.add((segStart - run.start, end - run.start));
+        }
+      }
+      if (lineRanges.isNotEmpty) {
+        result = _BodyFontLine(
+          ranges: lineRanges,
+          style: bodyFontStyle,
+          color: widget.theme.foreground.withValues(alpha: 0.45),
+          child: result,
+        );
+      }
+    }
+    return result;
   }
 
   RenderBox? get _selectionBox =>
@@ -2890,7 +3020,12 @@ class NativeReaderViewState extends State<NativeReaderView>
           // 只补前 n-1 个字符：letterSpacing 在末字之后是「尾随间距」，
           // 是看不见的空白（右缘不会因此推进），补进去等于浪费；只补
           // 字与字之间的缝隙，末字的可见右缘才会正好顶到版心。
-          if (lineEnd - bumpStart >= 2) {
+          // 补偿区间也必须停在字素边界，不能把页尾或禁则断点前的
+          // 扩展汉字、组合音标或 emoji 切成两个带不同字距的 span。
+          final bumpEnd = bumpStart < lineEnd
+              ? lineEnd - text.substring(bumpStart, lineEnd).characters.last.length
+              : bumpStart;
+          if (bumpEnd > bumpStart) {
             // 自然行宽直接取未补偿排版的行宽：与真实渲染完全同口径
             // （justify 的标点/空白压缩、行尾字距都一致）。
             final natural = metrics[i].width;
@@ -2904,10 +3039,10 @@ class NativeReaderViewState extends State<NativeReaderView>
               // 且观感被拉得太散。
               final fontSize = layout.spec.bodyStyle.fontSize ?? 16;
               final delta = math.min(
-                leftover / (lineEnd - 1 - bumpStart),
+                leftover / (bumpEnd - bumpStart),
                 fontSize * 2,
               );
-              candidates.add((i, bumpStart, lineEnd - 1, delta));
+              candidates.add((i, bumpStart, bumpEnd, delta));
             }
           }
         }
@@ -3014,7 +3149,7 @@ class NativeReaderViewState extends State<NativeReaderView>
       }
     }
 
-    for (final m in widget.marks) {
+    for (final m in _interactiveMarks(chapterIdx)) {
       // 普通高亮与荧光笔都由 _MarkerStripe 按文字紧框绘制，不用行高撑满的 backgroundColor
       if (m.chapterIndex != chapterIdx || !m.underline) continue;
       addRange(
@@ -3057,7 +3192,7 @@ class NativeReaderViewState extends State<NativeReaderView>
 
     // 统一成互不重叠的扁平片段（段样式 × 高亮底色 / 下划线）。
     final parts =
-        <(int, int, TextStyle, Color?, (Color, TextDecorationStyle)?)>[];
+        <(int, int, TextStyle, Color?, (Color, TextDecorationStyle, double)?)>[];
     if (highlights.isEmpty &&
         underlines.isEmpty &&
         dashedLines.isEmpty &&
@@ -3096,12 +3231,12 @@ class NativeReaderViewState extends State<NativeReaderView>
           final wave = colorAt(wavyLines, mid);
           final dash = colorAt(dashedLines, mid);
           final solid = colorAt(underlines, mid);
-          final (Color, TextDecorationStyle)? line = wave != null
-              ? (wave, TextDecorationStyle.wavy)
+          final (Color, TextDecorationStyle, double)? line = wave != null
+              ? (wave, TextDecorationStyle.wavy, 1.6)
               : dash != null
-              ? (dash, TextDecorationStyle.dashed)
+              ? (dash, TextDecorationStyle.dashed, 1.6)
               : solid != null
-              ? (solid, TextDecorationStyle.solid)
+              ? (solid, TextDecorationStyle.solid, 1.6)
               : null;
           parts.add((s, e, style, colorAt(highlights, mid), line));
         }
@@ -3150,7 +3285,8 @@ class NativeReaderViewState extends State<NativeReaderView>
   /// 保证两边字距口径一致。
   List<InlineSpan> _spansWithJustify(
     String text,
-    List<(int, int, TextStyle, Color?, (Color, TextDecorationStyle)?)> parts,
+    List<(int, int, TextStyle, Color?, (Color, TextDecorationStyle, double)?)>
+        parts,
     List<_RunJustify> ranges,
     double baseSpacing,
   ) {
@@ -3164,7 +3300,7 @@ class NativeReaderViewState extends State<NativeReaderView>
             decoration: TextDecoration.underline,
             decorationColor: underline.$1,
             decorationStyle: underline.$2,
-            decorationThickness: 1.6,
+            decorationThickness: underline.$3,
           );
         }
         return next;
@@ -3689,12 +3825,24 @@ class NativeReaderViewState extends State<NativeReaderView>
     );
   }
 
+  Iterable<NativeMark> _interactiveMarks(int chapter) sync* {
+    for (final note in widget.chapters[chapter].footnotes) {
+      yield _FootnoteMark(note, chapter, widget.theme.accent);
+    }
+    yield* widget.marks;
+  }
+
   void _handleTap(Offset local, BoxConstraints c, Pagination pag) {
     if (_hasSelection) {
       _dismissTextSelection();
       return;
     }
     final mark = _markAt(local, pag);
+    if (mark is _FootnoteMark) {
+      final box = context.findRenderObject()! as RenderBox;
+      unawaited(_openFootnote(mark.note, box.localToGlobal(local)));
+      return;
+    }
     if (mark != null) {
       widget.onMarkTap?.call(mark);
       return;
@@ -3733,7 +3881,8 @@ class NativeReaderViewState extends State<NativeReaderView>
   /// 只在点击时算一次，不影响翻页性能。
   NativeMark? _markAt(Offset local, Pagination pag) {
     final layout = _layout;
-    if (widget.marks.isEmpty || layout == null || _layoutSize == Size.zero) {
+    if ((widget.marks.isEmpty && widget.chapters[_chapterIdx].footnotes.isEmpty) ||
+        layout == null || _layoutSize == Size.zero) {
       return null;
     }
     // 页面局部坐标：x 减去左留白；y 不减（页眉带从 y=0 开始）。正文文字
@@ -3769,7 +3918,14 @@ class NativeReaderViewState extends State<NativeReaderView>
       _layoutSize.height + lineHeight * 0.5,
       lineHeight,
     );
-    final runs = _buildRuns(layout, start, end, stretch: stretch);
+    final runs = _buildRuns(
+      layout,
+      start,
+      end,
+      columnWidth,
+      _layoutScale,
+      stretch: stretch,
+    );
     return _hitMarkInRuns(runs, x, top, columnWidth, layout, stretch: stretch);
   }
 
@@ -3810,7 +3966,10 @@ class NativeReaderViewState extends State<NativeReaderView>
           text,
           layout,
         );
-        if (hit != null) return hit;
+        if (hit != null) {
+          painter.dispose();
+          return hit;
+        }
       }
       painter.dispose();
       top += runHeight;
@@ -3829,7 +3988,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     // 手指点偏一点也能打开笔记（用户反馈「一个字的笔记点不动」）。
     NativeMark? nearest;
     var nearestDistance = double.infinity;
-    for (final m in widget.marks) {
+    for (final m in _interactiveMarks(_chapterIdx)) {
       if (m.chapterIndex != _chapterIdx) continue;
       final a = layout.displayOfChapter(m.start) - run.start;
       final b = layout.displayOfChapter(m.end) - run.start;
@@ -3847,6 +4006,10 @@ class NativeReaderViewState extends State<NativeReaderView>
       }
       for (final box in boxes) {
         final rect = box.toRect();
+        if (m is _FootnoteMark) {
+          if (rect.inflate(2).contains(local)) return m;
+          continue;
+        }
         if (rect.inflate(6).contains(local)) return m;
         final dx = local.dx < rect.left
             ? rect.left - local.dx
@@ -3966,6 +4129,139 @@ RenderParagraph? findRenderParagraph(RenderObject? object) {
     current = current.child;
   }
   return null;
+}
+
+/// 正文字体底部装饰线（虚线 / 实线 / 波浪线）：
+/// 自绘在文字紧框底部向下偏移 [kBodyUnderlineGap] 像素处，避免系统自带
+/// `TextDecoration.underline` 紧贴中文字形底部。
+const double kBodyUnderlineGap = 4.0;
+
+class _BodyFontLine extends SingleChildRenderObjectWidget {
+  const _BodyFontLine({
+    required this.ranges,
+    required this.style,
+    required this.color,
+    required super.child,
+  });
+
+  final List<(int, int)> ranges;
+  final BodyFontStyle style;
+  final Color color;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderBodyFontLine(ranges, style, color);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderBodyFontLine renderObject,
+  ) {
+    renderObject
+      ..ranges = ranges
+      ..style = style
+      ..color = color;
+  }
+}
+
+class _RenderBodyFontLine extends RenderProxyBox {
+  _RenderBodyFontLine(this._ranges, this._style, this._color);
+
+  List<(int, int)> _ranges;
+  BodyFontStyle _style;
+  Color _color;
+
+  set ranges(List<(int, int)> value) {
+    _ranges = value;
+    markNeedsPaint();
+  }
+
+  set style(BodyFontStyle value) {
+    if (_style == value) return;
+    _style = value;
+    markNeedsPaint();
+  }
+
+  set color(Color value) {
+    if (_color == value) return;
+    _color = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    super.paint(context, offset);
+    if (_style == BodyFontStyle.none || _ranges.isEmpty) return;
+    final paragraph = findRenderParagraph(child);
+    if (paragraph == null) return;
+
+    final canvas = context.canvas;
+    final paint = Paint()
+      ..color = _color
+      ..strokeWidth = 1.1
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    for (final (start, end) in _ranges) {
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: start, extentOffset: end),
+      );
+      if (boxes.isEmpty) continue;
+      // 合并同一行内相邻的文本框，使虚线/波浪线在一行内连续均匀。
+      final merged = <Rect>[];
+      for (final b in boxes) {
+        final r = b.toRect();
+        if (r.width <= 0.5) continue;
+        if (merged.isNotEmpty &&
+            (merged.last.bottom - r.bottom).abs() <= 2.0 &&
+            r.left >= merged.last.left - 1.0) {
+          final prev = merged.last;
+          merged[merged.length - 1] = Rect.fromLTRB(
+            math.min(prev.left, r.left),
+            math.min(prev.top, r.top),
+            math.max(prev.right, r.right),
+            math.max(prev.bottom, r.bottom),
+          );
+        } else {
+          merged.add(r);
+        }
+      }
+      for (final rect in merged) {
+        final left = offset.dx + rect.left;
+        final right = offset.dx + rect.right;
+        final y = offset.dy + rect.bottom + kBodyUnderlineGap;
+        switch (_style) {
+          case BodyFontStyle.solidUnderline:
+            canvas.drawLine(Offset(left, y), Offset(right, y), paint);
+          case BodyFontStyle.dashedUnderline:
+            const dash = 4.5;
+            const gap = 3.5;
+            var x = left;
+            while (x < right) {
+              final x2 = math.min(x + dash, right);
+              canvas.drawLine(Offset(x, y), Offset(x2, y), paint);
+              x += dash + gap;
+            }
+          case BodyFontStyle.wavyUnderline:
+            const halfWave = 3.5;
+            const amp = 1.4;
+            final path = Path()..moveTo(left, y);
+            var x = left;
+            var up = true;
+            while (x < right) {
+              final next = math.min(x + halfWave, right);
+              final mid = (x + next) * 0.5;
+              path.quadraticBezierTo(mid, up ? y - amp : y + amp, next, y);
+              x = next;
+              up = !up;
+            }
+            canvas.drawPath(path, paint);
+          case BodyFontStyle.none:
+            break;
+        }
+      }
+    }
+  }
 }
 
 /// 一个正文段（run）的图片绘制层：child（RichText）排完后，在本 run 的

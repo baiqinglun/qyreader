@@ -12,6 +12,8 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_search_field.dart';
 import '../../domain/entities/book.dart';
 import '../home/widgets/cover_thumb.dart';
 import '../shelf/shelf_controller.dart';
@@ -27,7 +29,14 @@ class AuthorsPage extends ConsumerStatefulWidget {
 }
 
 class _AuthorsPageState extends ConsumerState<AuthorsPage> {
-  String _query = '';
+  final _search = TextEditingController();
+  String get _query => _search.text.trim();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +44,8 @@ class _AuthorsPageState extends ConsumerState<AuthorsPage> {
     final scheme = theme.colorScheme;
     final items = ref.watch(shelfItemsProvider).valueOrNull ??
         const <ShelfItem>[];
-    final groups = filterAuthorGroups(groupBooksByAuthor(items), _query);
+    final allGroups = groupBooksByAuthor(items);
+    final groups = filterAuthorGroups(allGroups, _query);
 
     return Scaffold(
       appBar: AppBar(title: const Text('作者管理')),
@@ -43,21 +53,11 @@ class _AuthorsPageState extends ConsumerState<AuthorsPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: TextField(
-              key: const ValueKey('authors-search'),
-              decoration: InputDecoration(
-                hintText:
-                    groups.isEmpty ? '还没有书籍' : '搜索 ${groups.length} 位作者',
-                isDense: true,
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: () => setState(() => _query = ''),
-                      ),
-              ),
-              onChanged: (v) => setState(() => _query = v),
+            child: AppSearchField(
+              fieldKey: const ValueKey('authors-search'),
+              controller: _search,
+              hint: allGroups.isEmpty ? '搜索作者或书名' : '搜索 ${allGroups.length} 位作者',
+              onChanged: (_) => setState(() {}),
             ),
           ),
           Expanded(
@@ -182,22 +182,18 @@ class _AuthorCard extends StatelessWidget {
                 ),
               ),
               if (!group.isUnknown)
-                PopupMenuButton<String>(
+                AppPopupMenuButton<String>(
                   key: ValueKey('author-menu-${group.key}'),
                   tooltip: '作者操作',
                   padding: EdgeInsets.zero,
                   onSelected: (value) {
                     if (value == 'rename') unawaited(onRename());
                   },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem<String>(
+                  items: const [
+                    AppMenuOption<String>(
                       value: 'rename',
-                      child: ListTile(
-                        leading: Icon(Icons.drive_file_rename_outline),
-                        title: Text('重命名作者'),
-                        contentPadding: EdgeInsets.zero,
-                        dense: true,
-                      ),
+                      label: '重命名作者',
+                      icon: Icons.drive_file_rename_outline,
                     ),
                   ],
                 ),

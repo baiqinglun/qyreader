@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/app/providers.dart';
 import 'package:qy_reader/domain/entities/book.dart';
 import 'package:qy_reader/domain/entities/reading_stats.dart';
+import 'package:qy_reader/domain/entities/year_review.dart';
 import 'package:qy_reader/domain/repositories/stats_repository.dart';
 import 'package:qy_reader/features/home/home_page.dart';
 import 'package:qy_reader/features/home/recommendations_card.dart';
@@ -76,6 +77,10 @@ class _FakeStatsRepository implements StatsRepository {
   ) async => throw UnimplementedError();
 
   @override
+  Future<YearReviewStats> yearReview(int year) async =>
+      throw UnimplementedError();
+
+  @override
   Future<void> recordSession({
     required String bookId,
     required int startedAt,
@@ -125,6 +130,25 @@ Future<void> _pumpHome(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('卡片全部隐藏时提供直接恢复入口', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'home.cards.hidden': [
+        'overview',
+        'continue',
+        'recommendations',
+        'today',
+        'year',
+      ],
+    });
+    await _pumpHome(tester, [], []);
+    await tester.tap(find.text('管理首页卡片'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('累计阅读'));
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home-overview-card')), findsOneWidget);
+  });
 
   testWidgets('切回首页保留上次推荐，手动刷新才重新获取', (tester) async {
     tester.view.physicalSize = const Size(400, 1600);

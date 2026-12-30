@@ -36,6 +36,7 @@ class ReaderTypeSpec {
     required this.headingStyleKind,
     required this.headingAccent,
     this.preciseTypesetting = false,
+    this.bodyFontStyle = BodyFontStyle.none,
   });
 
   /// 从阅读设置生成。
@@ -86,6 +87,7 @@ class ReaderTypeSpec {
       headingStyleKind: s.headingStyle,
       headingAccent: theme.accent,
       preciseTypesetting: s.preciseTypesetting,
+      bodyFontStyle: s.bodyFontStyle,
     );
   }
 
@@ -122,39 +124,95 @@ class ReaderTypeSpec {
   /// 精排：优先采用原书段落的字号 / 行高 / 对齐 / 缩进 / 段距。
   final bool preciseTypesetting;
 
-  static final Map<TextStyle, (double, double)> _indentAdvanceCache = {};
+  /// 正文字体装饰样式（只影响绘制，不影响断行/分页）。
+  final BodyFontStyle bodyFontStyle;
 
-  /// 测量当前字体中汉字和不换行空格的实际步进。
-  static (double, double) _indentAdvances(TextStyle style) {
-    return _indentAdvanceCache.putIfAbsent(style, () {
-      double widthOf(String text) {
-        final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
-          textDirection: TextDirection.ltr,
-          textScaler: TextScaler.noScaling,
-        )..layout();
-        final width = painter.width;
-        painter.dispose();
-        return width;
+  static final Map<(TextStyle, int, double), double> _indentSpacingCache = {};
+
+  /// 新字体注册完成后清空缩进测量缓存，避免注册前的回退字体测量结果残留。
+  static void clearIndentCache() => _indentSpacingCache.clear();
+
+  /// 计算缩进 NBSP 所需字距，使「`\uFEFF` + `n` 个 `\u00A0`」的实际渲染起点
+  /// 精确等于 `n` 个正文字形（含正文字距）的宽度。
+  ///
+  /// 直接测量与真实渲染相同的三段 span（零宽锚 + `n` 个 NBSP + 样本汉字），
+  /// 通过 `L=0` 与 `L=10` 两点线性标定斜率，彻底避免部分中文字体（如 `ai楷`）
+  /// 对 NBSP 步进或字距缩放不一致导致的「设 2 字实缩 1.5 字」问题。
+  static double _calibratedIndentSpacing(
+    TextStyle style,
+    int chars,
+    double textScale,
+  ) {
+    final key = (style, chars, textScale);
+    return _indentSpacingCache.putIfAbsent(key, () {
+      final scaler = TextScaler.linear(textScale);
+      final prefixStyle = style.copyWith(letterSpacing: 0);
+
+      final measureStyle = style.copyWith(
+        letterSpacing: math.max(0.0, style.letterSpacing ?? 0.0),
+      );
+      double bodyCharAdvance() {
+        double widthOf(String text) {
+          final painter = TextPainter(
+            text: TextSpan(text: text, style: measureStyle),
+            textDirection: TextDirection.ltr,
+            textScaler: scaler,
+          )..layout();
+          final w = painter.width;
+          painter.dispose();
+          return w;
+        }
+
+        // 含当前字体真实汉字宽与正向字距的单字步进
+        return widthOf('国国') - widthOf('国');
       }
 
-      final chineseWidth = widthOf('国国') - widthOf('国');
-      final spaceWidth = widthOf('\u00A0\u00A0国') - widthOf('\u00A0国');
-      return (chineseWidth, spaceWidth);
+      double firstBodyLeft(double spacing) {
+        final painter = TextPainter(
+          text: TextSpan(
+            style: style,
+            children: [
+              TextSpan(text: '\uFEFF', style: prefixStyle),
+              TextSpan(
+                text: String.fromCharCode(0x00A0) * chars,
+                style: style.copyWith(letterSpacing: spacing),
+              ),
+              TextSpan(text: '国', style: style),
+            ],
+          ),
+          textDirection: TextDirection.ltr,
+          textScaler: scaler,
+        )..layout();
+        final boxes = painter.getBoxesForSelection(
+          TextSelection(baseOffset: 1 + chars, extentOffset: 2 + chars),
+        );
+        final left = boxes.isNotEmpty ? boxes.first.left : 0.0;
+        painter.dispose();
+        return left;
+      }
+
+      final target = bodyCharAdvance() * chars;
+      final x0 = firstBodyLeft(0);
+      final x10 = firstBodyLeft(10);
+      final slope = (x10 - x0) / 10.0;
+      if (slope <= 0.001) return 0.0;
+      return (target - x0) / slope;
     });
   }
 
   /// 首行缩进的每个空格使用当前字体实际的汉字宽度。
-  TextStyle indentStyleFor(double textScale) =>
-      indentStyleForStyle(bodyStyle, textScale);
+  TextStyle indentStyleFor(double textScale, {int chars = 2}) =>
+      indentStyleForStyle(bodyStyle, textScale, chars: chars);
 
   /// 精排段落使用该段落的字体和字号。
-  static TextStyle indentStyleForStyle(TextStyle style, double textScale) {
-    final bare = style.copyWith(letterSpacing: 0);
-    final (chineseWidth, spaceWidth) = _indentAdvances(bare);
-    return style.copyWith(
-      letterSpacing: (chineseWidth - spaceWidth) * textScale,
-    );
+  static TextStyle indentStyleForStyle(
+    TextStyle style,
+    double textScale, {
+    int chars = 2,
+  }) {
+    final safeChars = chars <= 0 ? 1 : chars;
+    final spacing = _calibratedIndentSpacing(style, safeChars, textScale);
+    return style.copyWith(letterSpacing: spacing);
   }
 
   /// 计算一段的最终文字样式（精排时套用原书字号 / 行高 / 粗细 / 斜体）。
@@ -229,6 +287,7 @@ class ReaderTypeSpec {
     headingStyleKind,
     headingAccent,
     preciseTypesetting,
+    bodyFontStyle,
   );
 
   /// 只包含「影响行数/行高」的签名，用作分页缓存键。
@@ -377,9 +436,15 @@ class LayoutParagraph {
   /// 段首缩进锚字符的样式（字距必须为 0）。
   TextStyle get indentPrefixStyle => style.copyWith(letterSpacing: 0);
 
-  /// 段首缩进补宽样式（按本段字号精确补到一个汉字宽）。
-  TextStyle indentStyleFor(double textScale) =>
-      ReaderTypeSpec.indentStyleForStyle(style, textScale);
+  /// 段首缩进补宽样式（按本段字号与缩进字数精确补足）。
+  TextStyle indentStyleFor(double textScale) {
+    final indentChars = math.max(1, displayStart - indentStart - 1);
+    return ReaderTypeSpec.indentStyleForStyle(
+      style,
+      textScale,
+      chars: indentChars,
+    );
+  }
 }
 
 /// 一章的排版结果：显示文本 + 每段样式区间 + 坐标映射。
@@ -594,10 +659,57 @@ class ChapterLayout {
     double width,
     double textScale,
   ) {
-    final painter = measurePainter(start, end, align, width, textScale);
-    final h = painter.height;
-    painter.dispose();
-    return h;
+    var height = 0.0;
+    var from = start;
+    void measureTo(int to) {
+      final painter = measurePainter(from, to, align, width, textScale);
+      height += painter.height;
+      painter.dispose();
+      from = to;
+    }
+
+    for (var i = _paragraphIndexAfter(start); i < paragraphs.length; i++) {
+      final p = paragraphs[i];
+      if (p.indentStart >= end) break;
+      for (final cut in forcedBreaks(p, start, end, width, textScale)) {
+        measureTo(cut);
+      }
+    }
+    measureTo(end);
+    return height;
+  }
+
+  // 只在原生断行违反禁则时切分 RichText，避免添加控制字符改变选区坐标。
+  final _plans = <(LayoutParagraph, double, double), ParagraphMeasurement>{};
+
+  ParagraphMeasurement _plan(LayoutParagraph p, double width, double scale) {
+    final key = (p, width, scale);
+    return _plans.putIfAbsent(
+      key,
+      () => ChapterMeasurement._measureParagraph(this, p, width, scale),
+    );
+  }
+
+  Iterable<int> forcedBreaks(
+    LayoutParagraph p,
+    int start,
+    int end,
+    double width,
+    double scale,
+  ) sync* {
+    final cuts = _plan(p, width, scale).forcedBreaks;
+    var lo = 0, hi = cuts.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (cuts[mid] <= start) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    while (lo < cuts.length && cuts[lo] < end) {
+      yield cuts[lo++];
+    }
   }
 
   LayoutImage? imageAt(int offset) {
@@ -1121,6 +1233,7 @@ class ParagraphMeasurement {
   ParagraphMeasurement({
     required this.lineStarts,
     required this.lineHeights,
+    this.forcedBreaks = const [],
     required this.height,
   });
 
@@ -1132,6 +1245,9 @@ class ParagraphMeasurement {
 
   /// 各行行高（和 = [height]）。
   final List<double> lineHeights;
+
+  /// 需在绘制时显式分组的断点（章显示坐标）。
+  final List<int> forcedBreaks;
 
   /// 整段高度。
   final double height;
@@ -1204,12 +1320,7 @@ class ChapterMeasurement {
   ParagraphMeasurement ensure(ChapterLayout layout, int index) {
     final cached = _items[index];
     if (cached != null) return cached;
-    final measured = _measureParagraph(
-      layout,
-      layout.paragraphs[index],
-      width,
-      textScale,
-    );
+    final measured = layout._plan(layout.paragraphs[index], width, textScale);
     _items[index] = measured;
     _measured++;
     return measured;
@@ -1483,66 +1594,122 @@ class ChapterMeasurement {
     // 的 from 规则）：只量 displayStart 之后正文的话，首行断行位置与渲染
     // 差一个字——测量把行尾字排进本行，渲染却把它挤成孤字行，页尾提前、
     // 页高对不上（2026-11-11 实测：页底忽大忽小的留白 + 孤字「前」）。
-    final text = layout.displayText.substring(
-      paragraph.indentStart,
-      paragraph.displayEnd,
-    );
-    if (text.isEmpty) {
+    if (paragraph.indentStart == paragraph.displayEnd) {
       return ParagraphMeasurement(
         lineStarts: const <int>[0],
         lineHeights: const <double>[0],
         height: 0,
       );
     }
-    // 缩进区（零宽锚 + 补宽 NBSP）与正文的样式分段直接复用 segmentsOf，
-    // 与渲染端同一份逻辑——「量出来的行」和「画出来的行」才不会分叉。
-    final painter = layout.measurePainter(
-      paragraph.indentStart,
-      paragraph.displayEnd,
-      paragraph.align,
-      width,
-      textScale,
-    );
-
-    final metrics = painter.computeLineMetrics();
     final starts = <int>[];
     final heights = <double>[];
-    var previous = 0;
-    for (final m in metrics) {
-      final top = m.baseline - m.ascent;
-      var start = painter.getPositionForOffset(Offset(0, top + 0.5)).offset;
-      if (start < previous) start = previous;
-      if (start > text.length) start = text.length;
-      starts.add(start);
-      heights.add(m.height);
-      previous = start;
-    }
-    final fullHeight = painter.height;
-    painter.dispose();
-
-    if (starts.isEmpty) {
-      return ParagraphMeasurement(
-        lineStarts: const <int>[0],
-        lineHeights: <double>[fullHeight],
-        height: fullHeight,
+    final cuts = <int>[];
+    final base = paragraph.indentStart;
+    var from = base;
+    var limit = paragraph.displayEnd;
+    while (from < paragraph.displayEnd) {
+      final painter = layout.measurePainter(
+        from,
+        limit,
+        paragraph.align,
+        width,
+        textScale,
       );
-    }
-    // 首行为 0（居中/右对齐时 getPositionForOffset 给的是首个字形位置）。
-    starts[0] = 0;
-    // 行高之和与整段高度对齐（消除逐行取整误差）。
-    var sum = 0.0;
-    for (final h in heights) {
-      sum += h;
-    }
-    if ((sum - fullHeight).abs() > 0.001) {
-      heights[heights.length - 1] += fullHeight - sum;
-      if (heights.last < 0) heights[heights.length - 1] = 0;
+      final metrics = painter.computeLineMetrics();
+      final last = limit == paragraph.displayEnd;
+      // 纠偏后按窗口重排余文。留两行做上下文，避免在临时窗口尾误断词。
+      if (!last && metrics.length <= 2) {
+        painter.dispose();
+        limit = math.min(paragraph.displayEnd, limit + (limit - from));
+        continue;
+      }
+      var next = limit;
+      var line = from;
+      for (var i = 0; i < metrics.length; i++) {
+        final m = metrics[i];
+        if (i > 0) {
+          final pos = painter.getPositionForOffset(
+            Offset(0, m.baseline - m.ascent + m.height / 2),
+          );
+          final natural = from + pos.offset;
+          if (natural <= line || natural >= limit) continue;
+          final cut = _retreat(
+            layout.displayText,
+            math.max(line, paragraph.displayStart),
+            natural,
+          );
+          if (cut < natural) {
+            cuts.add(cut);
+            next = cut;
+            break;
+          }
+          line = natural;
+          if (!last && i == metrics.length - 2) {
+            next = line;
+            break;
+          }
+        }
+        starts.add(line - base);
+        heights.add(m.height);
+      }
+      painter.dispose();
+      from = next;
+      limit = math.min(paragraph.displayEnd, from + 256);
+      if (limit < paragraph.displayEnd &&
+          TextPainter.isHighSurrogate(
+            layout.displayText.codeUnitAt(limit - 1),
+          )) {
+        limit++;
+      }
     }
     return ParagraphMeasurement(
       lineStarts: starts,
       lineHeights: heights,
-      height: fullHeight,
+      height: heights.fold<double>(0, (sum, h) => sum + h),
+      forcedBreaks: cuts,
     );
+  }
+
+  static const _opening = '“‘（〔【［｛〈《「『〖〘〚﹁﹃([{';
+  static const _closing = '，。！？、；：”’）〕】］｝〉》」』〗〙〛﹂﹄,.!?:;)]}％%';
+  static const _paired = '…—⸺⋯';
+  static final _latin = RegExp(r'[A-Za-z0-9_]');
+
+  static bool _blank(String s) =>
+      s == '\u200b' || s == ' ' || s == '\t' || s == '\u3000' || s == '\u00a0';
+
+  static bool _forbidden(String text, int at) {
+    var before = at - 1;
+    while (before > 0 && _blank(text[before])) {
+      before--;
+    }
+    final left = text[before], right = text[at];
+    return _opening.contains(left) ||
+        _closing.contains(right) ||
+        (left == right && _paired.contains(left));
+  }
+
+  static int _retreat(String text, int start, int natural) {
+    if (natural <= start ||
+        text[natural - 1] == '\n' ||
+        !_forbidden(text, natural)) {
+      return natural;
+    }
+    // 沿字素簇回退，不能拆开代理对、组合音标或 emoji 序列。
+    var at = natural;
+    var emergency = natural;
+    for (final cluster
+        in text.substring(start, natural).characters.toList().reversed) {
+      at -= cluster.length;
+      if (at <= start) break;
+      if (_blank(cluster) || _forbidden(text, at)) continue;
+      // 优先整词换行。超长英文词若占满一行，允许在词内回退一个字素。
+      if (emergency == natural) emergency = at;
+      if (_latin.hasMatch(text[at - 1]) && _latin.hasMatch(text[at])) continue;
+      return at;
+    }
+    // 整组比版心还宽时，保留引擎的应急断行，不强塞、不生成空行。
+    return emergency;
   }
 }
 
@@ -1880,27 +2047,15 @@ class NativePaginator {
         i = j + 1;
         continue;
       }
-      final painter = layout.measurePainter(
-        fragStart,
-        p.displayEnd,
-        TextAlign.left,
-        key.width,
-        key.textScale,
-      );
-      final metrics = painter.computeLineMetrics();
-      if (metrics.isEmpty) {
-        painter.dispose();
+      final plan = layout._plan(p, key.width, key.textScale);
+      final lineStarts = [
+        for (final offset in plan.lineStarts)
+          if (p.indentStart + offset >= fragStart) p.indentStart + offset,
+      ];
+      if (lineStarts.isEmpty) {
         i = j + 1;
         continue;
       }
-      final lineStarts = <int>[];
-      for (final m in metrics) {
-        final top = m.baseline - m.ascent;
-        lineStarts.add(
-          fragStart + painter.getPositionForOffset(Offset(0, top + 0.5)).offset,
-        );
-      }
-      painter.dispose();
 
       double measurePage(int end) =>
           layout.renderedHeight(pageStart, end, key.width, key.textScale);
@@ -1911,11 +2066,11 @@ class NativePaginator {
           : layout.paragraphGapBetween(prev, p);
       final remaining = maxHeight - used - gapBefore;
       var lo = 1;
-      var hi = metrics.length;
+      var hi = lineStarts.length;
       var best = 0;
       while (lo <= hi) {
         final mid = (lo + hi) >> 1;
-        final end = mid == metrics.length ? p.displayEnd : lineStarts[mid];
+        final end = mid == lineStarts.length ? p.displayEnd : lineStarts[mid];
         if (layout.measureRange(
               fragStart,
               end,
@@ -1942,7 +2097,7 @@ class NativePaginator {
             continue;
           }
         }
-        final end = metrics.length == 1 ? p.displayEnd : lineStarts[1];
+        final end = lineStarts.length == 1 ? p.displayEnd : lineStarts[1];
         if (end <= pageStart) {
           i = j + 1;
           continue;
@@ -1959,7 +2114,7 @@ class NativePaginator {
         continue;
       }
 
-      if (best >= metrics.length) {
+      if (best >= lineStarts.length) {
         // 逐段累加低估了页高（整段其实放得下）：本页走精确路径。
         if (applyExact(_exactPageEnd(layout, key, pageStart, i, maxHeight))) {
           break;
@@ -2004,7 +2159,7 @@ class NativePaginator {
     var j = fromIndex;
     while (j < paragraphs.length) {
       final p = paragraphs[j];
-      final fragStart = math.max(p.displayStart, pageStart);
+      final fragStart = math.max(p.indentStart, pageStart);
       if (fragStart >= p.displayEnd) {
         j++;
         continue;
@@ -2014,34 +2169,22 @@ class NativePaginator {
         continue;
       }
 
-      final painter = layout.measurePainter(
-        fragStart,
-        p.displayEnd,
-        TextAlign.left,
-        key.width,
-        key.textScale,
-      );
-      final metrics = painter.computeLineMetrics();
-      if (metrics.isEmpty) {
-        painter.dispose();
+      final plan = layout._plan(p, key.width, key.textScale);
+      final lineStarts = [
+        for (final offset in plan.lineStarts)
+          if (p.indentStart + offset >= fragStart) p.indentStart + offset,
+      ];
+      if (lineStarts.isEmpty) {
         j++;
         continue;
       }
-      final lineStarts = <int>[];
-      for (final m in metrics) {
-        final top = m.baseline - m.ascent;
-        lineStarts.add(
-          fragStart + painter.getPositionForOffset(Offset(0, top + 0.5)).offset,
-        );
-      }
-      painter.dispose();
 
       var lo = 1;
-      var hi = metrics.length;
+      var hi = lineStarts.length;
       var best = 0;
       while (lo <= hi) {
         final mid = (lo + hi) >> 1;
-        final end = mid == metrics.length ? p.displayEnd : lineStarts[mid];
+        final end = mid == lineStarts.length ? p.displayEnd : lineStarts[mid];
         if (measure(end) <= maxHeight) {
           best = mid;
           lo = mid + 1;
@@ -2059,14 +2202,14 @@ class NativePaginator {
             return (end: indentStart, nextIndex: j);
           }
         }
-        final end = metrics.length == 1 ? p.displayEnd : lineStarts[1];
+        final end = lineStarts.length == 1 ? p.displayEnd : lineStarts[1];
         if (end <= pageStart) {
           j++;
           continue;
         }
         return (end: end, nextIndex: end >= p.displayEnd ? j + 1 : j);
       }
-      if (best >= metrics.length) {
+      if (best >= lineStarts.length) {
         j++;
         continue;
       }

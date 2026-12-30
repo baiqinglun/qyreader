@@ -13,6 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_sheet.dart';
 import '../../app/providers.dart';
 import '../../app/theme/motion.dart';
 import '../../domain/entities/book.dart' show ShelfItem;
@@ -269,36 +271,81 @@ class _CategoryManagerPageState extends ConsumerState<CategoryManagerPage> {
   }
 
   Future<void> _showActions(BuildContext context, CategoryNode node) async {
-    final action = await showModalBottomSheet<String>(
+    final action = await showAppSheet<String>(
       context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('重命名'),
-              subtitle: Text(node.path),
-              onTap: () => Navigator.of(ctx).pop('rename'),
+      builder: (ctx) {
+        final palette = AppMenuPalette.of(ctx);
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                  child: SheetHeader(node.name, icon: Icons.folder_outlined),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(
+                      AppMenuTokens.itemRadius,
+                    ),
+                    onTap: () => Navigator.of(ctx).pop('rename'),
+                    child: AppMenuItemTile(
+                      label: '重命名',
+                      subtitle: node.path,
+                      icon: Icons.edit_outlined,
+                      palette: palette,
+                    ),
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(
+                      AppMenuTokens.itemRadius,
+                    ),
+                    onTap: () => Navigator.of(ctx).pop('addsub'),
+                    child: AppMenuItemTile(
+                      label: '添加子分类',
+                      icon: Icons.create_new_folder_outlined,
+                      palette: palette,
+                    ),
+                  ),
+                ),
+                Divider(
+                  height: 12,
+                  thickness: AppMenuTokens.borderWidth,
+                  indent: 10,
+                  endIndent: 10,
+                  color: palette.border,
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(
+                      AppMenuTokens.itemRadius,
+                    ),
+                    onTap: () => Navigator.of(ctx).pop('delete'),
+                    child: AppMenuItemTile(
+                      label: '删除分类',
+                      subtitle: node.totalCount > 0
+                          ? '将清空 ${node.totalCount} 本书的该分类（含子分类），书籍本身不删除'
+                          : '该分类下没有书',
+                      icon: Icons.delete_outline,
+                      destructive: true,
+                      palette: palette,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.create_new_folder_outlined),
-              title: const Text('添加子分类'),
-              onTap: () => Navigator.of(ctx).pop('addsub'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.delete_outline),
-              title: const Text('删除分类'),
-              subtitle: Text(
-                node.totalCount > 0
-                    ? '将清空 ${node.totalCount} 本书的该分类（含子分类），书籍本身不删除'
-                    : '该分类下没有书',
-              ),
-              onTap: () => Navigator.of(ctx).pop('delete'),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
     if (action == null || !context.mounted) return;
     if (action == 'rename') {

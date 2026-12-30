@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/motion.dart';
 import '../../../domain/entities/book.dart' show ShelfItem;
@@ -22,7 +23,7 @@ Future<void> manageCategory(
   required String category,
 }) async {
   final parent = parentCategoryOf(category);
-  final action = await showModalBottomSheet<String>(
+  final action = await showAppSheet<String>(
     context: context,
     builder: (ctx) => SafeArea(
       child: Column(
@@ -124,7 +125,7 @@ Future<void> _moveFlow(
       paths.where((p) => !categoryUnderPath(p, category)).toList()..sort();
   final currentParent = parentCategoryOf(category);
   if (!context.mounted) return;
-  final parent = await showModalBottomSheet<String>(
+  final parent = await showAppSheet<String>(
     context: context,
     builder: (ctx) => SafeArea(
       child: ListView(

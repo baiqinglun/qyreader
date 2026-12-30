@@ -103,15 +103,40 @@ void main() {
     expect(find.text('数据存储'), findsNothing);
   });
 
-  testWidgets('显示模式是单个切换开关，点亮即切到暗色', (tester) async {
+  testWidgets('显示模式可切换暗色、亮色并恢复跟随系统', (tester) async {
     await pumpSettings(tester);
     final container = ProviderScope.containerOf(
       tester.element(find.byType(SettingsPage)),
     );
 
     expect(find.byKey(const ValueKey('settings-theme-mode')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('settings-theme-mode')));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(container.read(appThemeModeControllerProvider).name, 'dark');
+    for (final mode in [
+      AppThemeMode.dark,
+      AppThemeMode.light,
+      AppThemeMode.system,
+    ]) {
+      await tester.tap(find.text(mode.label));
+      await tester.pumpAndSettle();
+      expect(container.read(appThemeModeControllerProvider), mode);
+    }
+  });
+
+  testWidgets('搜索设置支持分组、忽略大小写、清空和无结果', (tester) async {
+    await pumpSettings(tester);
+    final input = find.byKey(const ValueKey('settings-search'));
+    await tester.enterText(input, 'ai书架');
+    await tester.pump();
+    expect(find.text('AI 书架助手'), findsOneWidget);
+    expect(find.text('字体'), findsNothing);
+    await tester.enterText(input, '资源');
+    await tester.pump();
+    expect(find.text('字体'), findsOneWidget);
+    await tester.enterText(input, '无效关键词');
+    await tester.pump();
+    expect(find.textContaining('没有匹配的设置'), findsOneWidget);
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('显示模式'), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
   });
 }

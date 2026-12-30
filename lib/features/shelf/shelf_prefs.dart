@@ -17,7 +17,10 @@ enum ShelfViewMode {
   list('列表'),
 
   /// 封面：只显示封面图。
-  cover('封面');
+  cover('封面'),
+
+  /// 竖排书脊，按可用宽度自动换行。
+  spine('书脊');
 
   const ShelfViewMode(this.label);
 
@@ -91,12 +94,12 @@ enum ShelfPlankStyle {
 
 /// 书架外观偏好集合。
 ///
-/// 默认值与产品定义一致：圆角 20、自动列数、木纹架板；列表四项默认关闭，
+/// 默认值与产品定义一致：圆角 8、自动列数、无架板；列表四项默认关闭，
 /// 简介/书评各 2 行。
 class ShelfPrefs {
   /// 创建偏好。
   const ShelfPrefs({
-    this.coverRadius = 20,
+    this.coverRadius = 8,
     this.columns = ShelfColumnCount.auto,
     this.plankStyle = ShelfPlankStyle.none,
     this.sortField = ShelfSortField.lastOpened,
@@ -326,7 +329,7 @@ class ShelfPrefsController extends _$ShelfPrefsController {
   static const int maxCoverRadius = 24;
 
   /// 圆角默认值。
-  static const int defaultCoverRadius = 20;
+  static const int defaultCoverRadius = 8;
 
   /// 文字行数上限。
   static const int maxTextLines = 4;

@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/widgets/app_switch.dart';
+
 /// 阅读器键盘和鼠标翻页；快捷键在本机保存。
 class ReaderInput extends StatefulWidget {
   const ReaderInput({
@@ -113,7 +115,7 @@ class ReaderInputState extends State<ReaderInput> {
                   trailing: const Icon(Icons.edit),
                   onTap: () => record(false),
                 ),
-                SwitchListTile(
+                AppSwitchListTile(
                   title: const Text('鼠标滚轮翻页'),
                   value: wheel,
                   onChanged: (v) => setDialogState(() => wheel = v),

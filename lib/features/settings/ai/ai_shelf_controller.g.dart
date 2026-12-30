@@ -6,7 +6,7 @@ part of 'ai_shelf_controller.dart';
 // RiverpodGenerator
 // **************************************************************************
 
-String _$aiShelfControllerHash() => r'cb6b3b2c708d518f2c87eafe6aee195b39104c00';
+String _$aiShelfControllerHash() => r'0e75a7a4571c04b627dfcbb46e122ab7d44e6948';
 
 /// AI 书架助手控制器（keepAlive：退出页面流程不停）。
 ///

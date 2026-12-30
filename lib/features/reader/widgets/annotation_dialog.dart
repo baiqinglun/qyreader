@@ -4,6 +4,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../../core/widgets/app_sheet.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/theme/motion.dart';
@@ -50,7 +51,6 @@ Future<AnnotationEditResult?> showAnnotationEditDialog(
   return showDialog<AnnotationEditResult>(
     context: context,
     animationStyle: kSmoothSheetAnimation,
-    barrierColor: Colors.black.withValues(alpha: 0.42),
     // 不要在外层再叠 AnimatedPadding(viewInsets)：Dialog 自己会把
     // MediaQuery.viewInsets 加进 insetPadding，外层再叠一次会让可用高度
     // 被键盘扣两遍，键盘升起后弹窗只剩标题+原文一条缝。
@@ -158,180 +158,193 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
       backgroundColor: theme.chromeSurface,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Text(
-                    '编辑标注',
-                    style: TextStyle(
-                      color: fg,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: '关闭',
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close, size: 20, color: fg),
-                  ),
-                ],
-              ),
-              if (quote.isNotEmpty) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color:
-                        (kAnnotationColors[_color] ?? const Color(0xFFF7D774))
-                            .withValues(alpha: 0.22),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    quote,
-                    maxLines: 4,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: fg, height: 1.5),
-                  ),
-                ),
-                const SizedBox(height: 14),
-              ],
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  for (final choice in const [
-                    (AnnotationType.highlight, '高亮'),
-                    (AnnotationType.underline, '划线'),
-                    (AnnotationType.dashed, '虚线'),
-                    (AnnotationType.wavy, '波浪线'),
-                    (AnnotationType.marker, '荧光笔'),
-                  ])
-                    ChoiceChip(
-                      label: Text(choice.$2),
-                      selected: _style == choice.$1,
-                      onSelected: (_) => setState(() => _style = choice.$1),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                '颜色',
-                style: TextStyle(
-                  color: fg.withValues(alpha: 0.7),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
+              SheetHeader(
+                '编辑标注',
+                icon: Icons.edit_outlined,
+                foreground: fg,
+                accent: theme.accent,
+                trailing: IconButton(
+                  tooltip: '关闭',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: Icon(Icons.close, size: 20, color: fg),
                 ),
               ),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 4,
-                runSpacing: 8,
-                children: [
-                  for (final color in AnnotationColor.values)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 12),
-                      child: Semantics(
-                        selected: _color == color,
-                        button: true,
-                        label: '标注颜色 ${kAnnotationColorNames[color]}',
-                        child: InkWell(
-                          key: ValueKey('annotation-color-${color.name}'),
-                          customBorder: const CircleBorder(),
-                          onTap: () => setState(() => _color = color),
-                          child: Container(
-                            width: 34,
-                            height: 34,
-                            decoration: BoxDecoration(
-                              color: kAnnotationColors[color],
-                              shape: BoxShape.circle,
-                              border: _color == color
-                                  ? Border.all(color: theme.accent, width: 2.5)
-                                  : null,
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (quote.isNotEmpty) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color:
+                                (kAnnotationColors[_color] ??
+                                        const Color(0xFFF7D774))
+                                    .withValues(alpha: 0.22),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Text(
+                            quote,
+                            maxLines: 4,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: fg, height: 1.5),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        children: [
+                          for (final choice in const [
+                            (AnnotationType.highlight, '高亮'),
+                            (AnnotationType.underline, '划线'),
+                            (AnnotationType.dashed, '虚线'),
+                            (AnnotationType.wavy, '波浪线'),
+                            (AnnotationType.marker, '荧光笔'),
+                          ])
+                            ChoiceChip(
+                              label: Text(choice.$2),
+                              selected: _style == choice.$1,
+                              onSelected: (_) =>
+                                  setState(() => _style = choice.$1),
                             ),
-                            child: _color == color
-                                ? Icon(
-                                    Icons.check,
-                                    size: 17,
-                                    color: fg.withValues(alpha: 0.7),
-                                  )
-                                : null,
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        '颜色',
+                        style: TextStyle(
+                          color: fg.withValues(alpha: 0.7),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 4,
+                        runSpacing: 8,
+                        children: [
+                          for (final color in AnnotationColor.values)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 12),
+                              child: Semantics(
+                                selected: _color == color,
+                                button: true,
+                                label: '标注颜色 ${kAnnotationColorNames[color]}',
+                                child: InkWell(
+                                  key: ValueKey('annotation-color-${color.name}'),
+                                  customBorder: const CircleBorder(),
+                                  onTap: () => setState(() => _color = color),
+                                  child: Container(
+                                    width: 34,
+                                    height: 34,
+                                    decoration: BoxDecoration(
+                                      color: kAnnotationColors[color],
+                                      shape: BoxShape.circle,
+                                      border: _color == color
+                                          ? Border.all(
+                                              color: theme.accent,
+                                              width: 2.5,
+                                            )
+                                          : null,
+                                    ),
+                                    child: _color == color
+                                        ? Icon(
+                                            Icons.check,
+                                            size: 17,
+                                            color: fg.withValues(alpha: 0.7),
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          _EditAction(
+                            key: const ValueKey('annotation-copy'),
+                            icon: Icons.copy_rounded,
+                            label: '复制',
+                            color: fg,
+                            onTap: _copy,
+                          ),
+                          const SizedBox(width: 8),
+                          _EditAction(
+                            key: const ValueKey('annotation-delete'),
+                            icon: Icons.auto_fix_normal,
+                            label: '擦除',
+                            color: const Color(0xFFD05A4E),
+                            onTap: _delete,
+                          ),
+                          const SizedBox(width: 8),
+                          _EditAction(
+                            key: const ValueKey('annotation-add-note'),
+                            icon: Icons.edit_note_rounded,
+                            label: '添加笔记',
+                            color: fg,
+                            onTap: () => _noteFocus.requestFocus(),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        '想法',
+                        style: TextStyle(
+                          color: fg.withValues(alpha: 0.7),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextField(
+                        key: const ValueKey('annotation-note-field'),
+                        controller: _note,
+                        focusNode: _noteFocus,
+                        minLines: 4,
+                        maxLines: 8,
+                        autofocus: widget.focusNote,
+                        keyboardType: TextInputType.multiline,
+                        textInputAction: TextInputAction.newline,
+                        style: TextStyle(color: fg, height: 1.45),
+                        decoration: InputDecoration(
+                          hintText: '写点笔记吧~',
+                          hintStyle: TextStyle(color: hint),
+                          filled: true,
+                          fillColor: fg.withValues(alpha: 0.04),
+                          contentPadding: const EdgeInsets.all(12),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: fg.withValues(alpha: 0.18),
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide(
+                              color: theme.accent,
+                              width: 1.4,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  _EditAction(
-                    key: const ValueKey('annotation-copy'),
-                    icon: Icons.copy_rounded,
-                    label: '复制',
-                    color: fg,
-                    onTap: _copy,
-                  ),
-                  const SizedBox(width: 8),
-                  _EditAction(
-                    key: const ValueKey('annotation-delete'),
-                    icon: Icons.auto_fix_normal,
-                    label: '擦除',
-                    color: const Color(0xFFD05A4E),
-                    onTap: _delete,
-                  ),
-                  const SizedBox(width: 8),
-                  _EditAction(
-                    key: const ValueKey('annotation-add-note'),
-                    icon: Icons.edit_note_rounded,
-                    label: '添加笔记',
-                    color: fg,
-                    onTap: () => _noteFocus.requestFocus(),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                '想法',
-                style: TextStyle(
-                  color: fg.withValues(alpha: 0.7),
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const ValueKey('annotation-note-field'),
-                controller: _note,
-                focusNode: _noteFocus,
-                minLines: 4,
-                maxLines: 8,
-                autofocus: widget.focusNote,
-                keyboardType: TextInputType.multiline,
-                textInputAction: TextInputAction.newline,
-                style: TextStyle(color: fg, height: 1.45),
-                decoration: InputDecoration(
-                  hintText: '写点笔记吧~',
-                  hintStyle: TextStyle(color: hint),
-                  filled: true,
-                  fillColor: fg.withValues(alpha: 0.04),
-                  contentPadding: const EdgeInsets.all(12),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: fg.withValues(alpha: 0.18)),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide(color: theme.accent, width: 1.4),
+                    ],
                   ),
                 ),
               ),

@@ -9,8 +9,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_sheet.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
+import '../../core/widgets/app_search_field.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/entities/reading_stats.dart';
 import '../../domain/repositories/stats_repository.dart';
@@ -50,8 +53,6 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final items =
         ref.watch(shelfItemsProvider).valueOrNull ?? const <ShelfItem>[];
     final totalsAsync = ref.watch(myReadingTotalsProvider);
@@ -85,7 +86,7 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
             onPressed: _pickFilter,
             icon: const Icon(Icons.filter_list),
           ),
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             tooltip: '更多',
             onSelected: (value) {
               if (value == 'share') {
@@ -94,13 +95,18 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
                 ref.invalidate(myReadingTotalsProvider);
               }
             },
-            itemBuilder: (_) => [
-              PopupMenuItem(
+            items: [
+              AppMenuOption<String>(
                 value: 'share',
+                label: '分享当前列表',
+                icon: Icons.share_outlined,
                 enabled: entries.isNotEmpty,
-                child: const Text('分享当前列表'),
               ),
-              const PopupMenuItem(value: 'refresh', child: Text('刷新阅读数据')),
+              const AppMenuOption<String>(
+                value: 'refresh',
+                label: '刷新阅读数据',
+                icon: Icons.refresh_rounded,
+              ),
             ],
           ),
         ],
@@ -114,23 +120,11 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: TextField(
-              key: const ValueKey('my-reading-search'),
+            child: AppSearchField(
+              fieldKey: const ValueKey('my-reading-search'),
               controller: _search,
+              hint: '搜索 ${base.length} 本书',
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: '搜索 ${base.length} 本书',
-                prefixIcon: const Icon(Icons.search),
-                filled: true,
-                fillColor: theme.brightness == Brightness.dark
-                    ? scheme.surfaceContainerHigh
-                    : const Color(0xFFE9EBF1),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(22),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 4),
-              ),
             ),
           ),
           Expanded(
@@ -152,33 +146,42 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
   }
 
   Future<void> _pickFilter() async {
-    final picked = await showModalBottomSheet<MyReadingFilter>(
+    final picked = await showAppSheet<MyReadingFilter>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: Text(
-                '阅读状态',
-                style: TextStyle(fontWeight: FontWeight.w600),
-              ),
-            ),
-            for (final filter in MyReadingFilter.values)
-              ListTile(
-                leading: Icon(
-                  filter == _filter
-                      ? Icons.radio_button_checked
-                      : Icons.radio_button_unchecked,
+      builder: (context) {
+        final palette = AppMenuPalette.of(context);
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(6, 0, 6, 8),
+                  child: SheetHeader('阅读状态', icon: Icons.filter_list_rounded),
                 ),
-                title: Text(filter.label),
-                onTap: () => Navigator.of(context).pop(filter),
-              ),
-          ],
-        ),
-      ),
+                for (final filter in MyReadingFilter.values)
+                  Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(
+                        AppMenuTokens.itemRadius,
+                      ),
+                      onTap: () => Navigator.of(context).pop(filter),
+                      child: AppMenuItemTile(
+                        label: filter.label,
+                        selected: filter == _filter,
+                        palette: palette,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
     if (picked != null && mounted) setState(() => _filter = picked);
   }

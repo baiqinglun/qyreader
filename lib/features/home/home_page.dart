@@ -12,12 +12,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/widgets/app_menu.dart';
+
+import '../../core/widgets/app_progress.dart';
+import '../../core/widgets/app_switch.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart';
 import '../../app/theme/layout.dart';
 import '../../app/theme/motion.dart';
 import '../../core/stats_revision.dart';
 import '../../core/widgets/pressable_scale.dart';
+import '../../core/widgets/empty_state.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/entities/reading_stats.dart';
 import '../shelf/shelf_controller.dart';
@@ -90,7 +95,7 @@ class _HomePageState extends ConsumerState<HomePage> {
               }),
               itemBuilder: (context, index) {
                 final id = order[index];
-                return SwitchListTile(
+                return AppSwitchListTile(
                   key: ValueKey(id),
                   title: Text(_cardLabels[id]!),
                   value: !hidden.contains(id),
@@ -331,7 +336,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                   )
                 : const Icon(Icons.refresh),
           ),
-          PopupMenuButton<_HomeMenu>(
+          AppPopupMenuButton<_HomeMenu>(
             key: const ValueKey('home-more'),
             tooltip: '更多',
             icon: const Icon(Icons.more_horiz),
@@ -344,16 +349,37 @@ class _HomePageState extends ConsumerState<HomePage> {
                 unawaited(_editYearlyGoal());
               }
             },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: _HomeMenu.cards, child: Text('管理首页卡片')),
-              PopupMenuItem(value: _HomeMenu.dailyGoal, child: Text('设置今日目标')),
-              PopupMenuItem(value: _HomeMenu.yearlyGoal, child: Text('设置年度目标')),
+            items: const [
+              AppMenuOption(
+                value: _HomeMenu.cards,
+                label: '管理首页卡片',
+                icon: Icons.dashboard_customize_outlined,
+              ),
+              AppMenuOption(
+                value: _HomeMenu.dailyGoal,
+                label: '设置今日目标',
+                icon: Icons.flag_outlined,
+              ),
+              AppMenuOption(
+                value: _HomeMenu.yearlyGoal,
+                label: '设置年度目标',
+                icon: Icons.emoji_events_outlined,
+              ),
             ],
           ),
           const SizedBox(width: 4),
         ],
       ),
-      body: stats == null
+      body: visibleCards.isEmpty
+          ? EmptyState(
+              icon: Icons.dashboard_customize_outlined,
+              title: '首页卡片已全部隐藏',
+              message: '选择想看的内容，随时都能调整顺序。',
+              actionLabel: '管理首页卡片',
+              actionIcon: Icons.tune_rounded,
+              onAction: _editCards,
+            )
+          : stats == null
           ? (_error == null
                 ? Center(
                     child: CircularProgressIndicator(
@@ -381,7 +407,7 @@ class _HomePageState extends ConsumerState<HomePage> {
                       final id = visibleCards[index];
                       return Padding(
                         key: ValueKey(id),
-                        padding: const EdgeInsets.only(bottom: 18),
+                        padding: const EdgeInsets.only(bottom: 14),
                         child: switch (id) {
                           'overview' => _OverviewCard(
                             stats: stats,
@@ -430,12 +456,7 @@ enum _HomeMenu { cards, dailyGoal, yearlyGoal }
 // 卡片
 // ---------------------------------------------------------------------------
 
-/// 卡片底色：亮色纯白、暗色低层 surface（与书架 / 统计同款）。
-Color _cardColor(ThemeData theme) => theme.brightness == Brightness.dark
-    ? theme.colorScheme.surfaceContainerLow
-    : Colors.white;
-
-/// 累计阅读：头像 + 累计时长 + 已读完本数，点一下去统计页。
+/// 累计阅读：时长、天数和读完本数，点一下去统计页。
 class _OverviewCard extends StatelessWidget {
   const _OverviewCard({
     required this.stats,
@@ -451,87 +472,107 @@ class _OverviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final muted = scheme.onSurfaceVariant;
+    final ink = scheme.onPrimaryContainer;
     return PressableScale(
       onTap: onTap,
       child: Container(
         key: const ValueKey('home-overview-card'),
-        padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+        clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(
-          color: _cardColor(theme),
+          color: scheme.primaryContainer,
           borderRadius: BorderRadius.circular(20),
         ),
-        child: Row(
-          children: [
-            _ReadingAvatar(scheme: scheme),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '累计阅读',
+        child: CustomPaint(
+          painter: _Hills(scheme.primary),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 16, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.auto_stories_rounded, color: ink, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '累计阅读',
+                        style: TextStyle(
+                          color: ink,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: ink),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    formatTotalReadingDuration(stats.totalDurationMs),
                     style: TextStyle(
-                      color: scheme.onSurface,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
+                      color: ink,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${formatTotalReadingDuration(stats.totalDurationMs)} · '
-                    '$finishedCount 本',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: muted, fontSize: 13.5),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '共阅读 ${stats.totalDays} 天   ·   读完 $finishedCount 本',
+                  style: TextStyle(color: ink, fontSize: 13),
+                ),
+              ],
             ),
-            Icon(Icons.chevron_right, color: muted.withValues(alpha: 0.7)),
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// 累计阅读左侧的圆形头像（没有用户头像，用品牌渐变 + 书图标）。
-class _ReadingAvatar extends StatelessWidget {
-  const _ReadingAvatar({required this.scheme});
-
-  final ColorScheme scheme;
+/// 山峦只占右侧，左侧留出数据区，颜色随主题切换。
+class _Hills extends CustomPainter {
+  const _Hills(this.color);
+  final Color color;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 54,
-      height: 54,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            scheme.primary,
-            Color.lerp(scheme.primary, Colors.black, 0.28) ?? scheme.primary,
-          ],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: scheme.primary.withValues(alpha: 0.28),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
-      child: const Icon(
-        Icons.auto_stories_rounded,
-        color: Colors.white,
-        size: 26,
-      ),
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final span = math.min(w * 0.5, 260.0);
+    final paint = Paint();
+    canvas.drawCircle(
+      Offset(w - span * .32, h * .39),
+      16,
+      paint..color = color.withValues(alpha: .18),
     );
+    for (var i = 0; i < 3; i++) {
+      final y = h * (.48 + .16 * i);
+      final path = Path()
+        ..moveTo(w - span * (1 - i * .14), h)
+        ..cubicTo(
+          w - span * .68,
+          h * .95,
+          w - span * .58,
+          y - 12,
+          w - span * .35,
+          y + 10,
+        )
+        ..quadraticBezierTo(w - span * .22, y + 18, w, y - 14)
+        ..lineTo(w, h)
+        ..close();
+      canvas.drawPath(
+        path,
+        paint..color = color.withValues(alpha: .09 + i * .04),
+      );
+    }
   }
+
+  @override
+  bool shouldRepaint(_Hills oldDelegate) => oldDelegate.color != color;
 }
 
 /// 继续阅读：横向卡片流（封面 + 书名 + 作者 + 进度）。
@@ -554,44 +595,41 @@ class _ContinueCard extends StatelessWidget {
       key: const ValueKey('home-continue-card'),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       decoration: BoxDecoration(
-        color: _cardColor(theme),
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            onTap: onViewAll,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '继续阅读',
-                    style: TextStyle(
-                      color: scheme.onSurface,
-                      fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                    ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '继续阅读',
+                  style: TextStyle(
+                    color: scheme.onSurface,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
                   ),
-                  const SizedBox(width: 4),
-                  Icon(
-                    Icons.chevron_right,
-                    size: 20,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ],
+                ),
               ),
-            ),
+              TextButton.icon(
+                onPressed: onViewAll,
+                iconAlignment: IconAlignment.end,
+                label: const Text('去书架'),
+                icon: const Icon(Icons.chevron_right_rounded, size: 18),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
           if (items.isEmpty)
             const _EmptyRow(icon: Icons.auto_stories_outlined, text: '还没有正在读的书')
           else
             SizedBox(
-              height: 100,
+              height: math.max(
+                108,
+                18 + MediaQuery.textScalerOf(context).scale(14) * 6,
+              ),
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: EdgeInsets.zero,
@@ -625,11 +663,12 @@ class _ContinueTile extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       child: SizedBox(
-        width: 252,
+        width: math.min(280, MediaQuery.sizeOf(context).width - 64),
         child: Row(
           children: [
             CoverThumb(
               path: book.coverPath,
+              title: book.title,
               width: 68,
               height: 100,
               radius: 10,
@@ -650,7 +689,7 @@ class _ContinueTile extends StatelessWidget {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(height: 4),
                   Text(
                     author.isEmpty ? '未知作者' : author,
                     maxLines: 1,
@@ -660,15 +699,28 @@ class _ContinueTile extends StatelessWidget {
                       fontSize: 12,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    formatPercent(item.percent),
-                    style: TextStyle(
-                      color: scheme.primary,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
+                  const Spacer(),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppProgressBar(
+                          value: item.percent.clamp(0.0, 1.0),
+                          backgroundColor: scheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(4),
+                          minHeight: 5,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        formatPercent(item.percent),
+                        style: TextStyle(
+                          color: scheme.primary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -704,7 +756,7 @@ class _TodayGoalCard extends StatelessWidget {
       key: const ValueKey('home-goal-card'),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
       decoration: BoxDecoration(
-        color: _cardColor(theme),
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -761,56 +813,64 @@ class _TodayGoalCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '今日阅读进度',
-                          style: TextStyle(
-                            color: scheme.onSurfaceVariant,
-                            fontSize: 13,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          formatReadingClock(stats.todayDurationMs),
-                          style: TextStyle(
-                            color: scheme.onSurface,
-                            fontSize: 42,
-                            height: 1.05,
-                            fontWeight: FontWeight.w800,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        InkWell(
-                          onTap: onEditGoal,
-                          borderRadius: BorderRadius.circular(6),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
+                    FractionallySizedBox(
+                      widthFactor: 0.78,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '今日阅读进度',
+                              style: TextStyle(
+                                color: scheme.onSurfaceVariant,
+                                fontSize: 13,
+                              ),
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  goalText,
-                                  style: TextStyle(
-                                    color: scheme.onSurfaceVariant,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                Icon(
-                                  Icons.chevron_right,
-                                  size: 16,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ],
+                            const SizedBox(height: 6),
+                            Text(
+                              formatReadingClock(stats.todayDurationMs),
+                              style: TextStyle(
+                                color: scheme.onSurface,
+                                fontSize: 42,
+                                height: 1.05,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                             ),
-                          ),
+                            const SizedBox(height: 6),
+                            InkWell(
+                              onTap: onEditGoal,
+                              borderRadius: BorderRadius.circular(6),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      goalText,
+                                      style: TextStyle(
+                                        color: scheme.onSurfaceVariant,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.chevron_right,
+                                      size: 16,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
@@ -829,8 +889,8 @@ class _TodayGoalCard extends StatelessWidget {
                   key: const ValueKey('home-start-reading'),
                   onPressed: onStart,
                   style: FilledButton.styleFrom(
-                    backgroundColor: scheme.onSurface,
-                    foregroundColor: scheme.surface,
+                    backgroundColor: scheme.primary,
+                    foregroundColor: scheme.onPrimary,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(16),
                     ),
@@ -930,7 +990,7 @@ class _YearFinishedCard extends StatelessWidget {
       key: const ValueKey('home-year-card'),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       decoration: BoxDecoration(
-        color: _cardColor(theme),
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
       ),
       child: Column(
@@ -938,12 +998,14 @@ class _YearFinishedCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                '今年读完的书',
-                style: TextStyle(
-                  color: scheme.onSurface,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Text(
+                  '今年读完的书',
+                  style: TextStyle(
+                    color: scheme.onSurface,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -967,7 +1029,6 @@ class _YearFinishedCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const Spacer(),
               IconButton(
                 tooltip: '查看年度统计',
                 visualDensity: VisualDensity.compact,
@@ -1018,6 +1079,7 @@ class _YearFinishedCard extends StatelessWidget {
                               onTap: () => onOpen(item),
                               child: CoverThumb(
                                 path: item.book.coverPath,
+                                title: item.book.title,
                                 width: coverWidth,
                                 height: 122,
                                 radius: 10,
@@ -1060,16 +1122,18 @@ class _EmptyRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      height: 64,
+      constraints: const BoxConstraints(minHeight: 64),
       alignment: Alignment.centerLeft,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: 18, color: scheme.onSurfaceVariant),
           const SizedBox(width: 8),
-          Text(
-            text,
-            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+          Flexible(
+            child: Text(
+              text,
+              style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+            ),
           ),
         ],
       ),

@@ -11,6 +11,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/app_menu.dart';
+
 import '../reader_settings.dart';
 
 /// 边距直调覆盖层。
@@ -435,6 +437,10 @@ class _MarginEditorOverlayState extends State<MarginEditorOverlay> {
       decoration: BoxDecoration(
         color: surface,
         borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: fg.withValues(alpha: 0.12),
+          width: AppMenuTokens.borderWidth,
+        ),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.14),
@@ -446,25 +452,25 @@ class _MarginEditorOverlayState extends State<MarginEditorOverlay> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          DropdownButtonHideUnderline(
-            child: DropdownButton<MarginGroup>(
-              key: const ValueKey('margin-group'),
-              value: _group,
-              isDense: true,
-              borderRadius: BorderRadius.circular(12),
-              dropdownColor: surface,
-              icon: Icon(Icons.expand_more, size: 18, color: fg),
-              style: TextStyle(
-                color: fg,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-              items: [
-                for (final g in MarginGroup.values)
-                  DropdownMenuItem(value: g, child: Text(g.title)),
-              ],
-              onChanged: _switchGroup,
+          AppDropdown<MarginGroup>(
+            key: const ValueKey('margin-group'),
+            value: _group,
+            isExpanded: false,
+            isDense: true,
+            triggerStyle: AppDropdownTriggerStyle.inline,
+            surfaceColor: surface,
+            foregroundColor: fg,
+            accentColor: accent,
+            semanticLabel: '边距分组',
+            textStyle: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
             ),
+            options: [
+              for (final g in MarginGroup.values)
+                AppMenuOption<MarginGroup>(value: g, label: g.title),
+            ],
+            onChanged: _switchGroup,
           ),
           Container(
             width: 1,

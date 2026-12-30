@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
+import '../../../app/theme/layout.dart';
 import '../../../app/theme/reading_theme.dart';
 import '../../../domain/repositories/search_repository.dart';
 import '../reader_settings.dart';
@@ -25,6 +26,17 @@ class _BookSearchPageState extends ConsumerState<BookSearchPage> {
   List<BookSearchHit>? _results;
   bool _searching = false;
   String _error = '';
+  int _request = 0;
+
+  void _resetResults() {
+    // 输入变化即废弃旧请求，避免慢查询覆盖新结果。
+    setState(() {
+      _request++;
+      _results = null;
+      _searching = false;
+      _error = '';
+    });
+  }
 
   @override
   void dispose() {
@@ -35,20 +47,23 @@ class _BookSearchPageState extends ConsumerState<BookSearchPage> {
   Future<void> _doSearch() async {
     final query = _controller.text.trim();
     if (query.isEmpty || _searching) return;
+    FocusScope.of(context).unfocus();
+    final request = ++_request;
     setState(() {
       _searching = true;
       _error = '';
     });
     try {
       final repo = await ref.read(searchRepositoryProvider.future);
+      if (!mounted || request != _request) return;
       final hits = await repo.search(bookId: widget.bookId, query: query);
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
         _results = hits;
         _searching = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || request != _request) return;
       setState(() {
         _error = '检索失败：$e';
         _searching = false;
@@ -64,28 +79,65 @@ class _BookSearchPageState extends ConsumerState<BookSearchPage> {
       appBar: AppBar(
         backgroundColor: theme.chromeSurface,
         foregroundColor: theme.chromeForeground,
+        titleSpacing: 0,
         title: TextField(
+          cursorColor: theme.accent,
+          onChanged: (_) => _resetResults(),
           controller: _controller,
           autofocus: true,
           textInputAction: TextInputAction.search,
           onSubmitted: (_) => _doSearch(),
           style: TextStyle(color: theme.chromeForeground),
           decoration: InputDecoration(
-            hintText: '搜索本书内容…',
-            hintStyle: TextStyle(
-              color: theme.chromeForeground.withValues(alpha: 0.4),
+            hintText: '搜索本书内容',
+            filled: true,
+            fillColor: theme.chromeForeground.withValues(alpha: .06),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
             ),
-            border: InputBorder.none,
+            isDense: true,
+            suffixIcon: _controller.text.isEmpty
+                ? null
+                : IconButton(
+                    tooltip: '清空搜索',
+                    icon: Icon(
+                      Icons.close_rounded,
+                      color: theme.chromeForeground,
+                      size: 19,
+                    ),
+                    onPressed: () {
+                      _controller.clear();
+                      _resetResults();
+                    },
+                  ),
+            hintStyle: TextStyle(
+              color: theme.chromeForeground.withValues(alpha: 0.7),
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(16),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
         actions: [
           IconButton(
-            icon: Icon(Icons.search, color: theme.chromeForeground),
-            onPressed: _doSearch,
+            tooltip: '搜索',
+            icon: const Icon(Icons.search_rounded),
+            color: theme.accent,
+            disabledColor: theme.chromeForeground.withValues(alpha: .42),
+            onPressed: _controller.text.trim().isEmpty || _searching
+                ? null
+                : _doSearch,
           ),
         ],
       ),
-      body: _buildBody(theme),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: kContentMaxWidth),
+          child: _buildBody(theme),
+        ),
+      ),
     );
   }
 
@@ -95,7 +147,20 @@ class _BookSearchPageState extends ConsumerState<BookSearchPage> {
     }
     if (_error.isNotEmpty) {
       return Center(
-        child: Text(_error, style: TextStyle(color: theme.chromeForeground)),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(_error, style: TextStyle(color: theme.chromeForeground)),
+              TextButton(
+                onPressed: _doSearch,
+                style: TextButton.styleFrom(foregroundColor: theme.accent),
+                child: const Text('重试'),
+              ),
+            ],
+          ),
+        ),
       );
     }
     final results = _results;
@@ -104,7 +169,7 @@ class _BookSearchPageState extends ConsumerState<BookSearchPage> {
         child: Text(
           '输入关键词检索全书',
           style: TextStyle(
-            color: theme.chromeForeground.withValues(alpha: 0.5),
+            color: theme.chromeForeground.withValues(alpha: 0.7),
           ),
         ),
       );
@@ -114,17 +179,28 @@ class _BookSearchPageState extends ConsumerState<BookSearchPage> {
         child: Text(
           '没有找到匹配内容',
           style: TextStyle(
-            color: theme.chromeForeground.withValues(alpha: 0.5),
+            color: theme.chromeForeground.withValues(alpha: 0.7),
           ),
         ),
       );
     }
     return ListView.separated(
-      padding: const EdgeInsets.all(12),
-      itemCount: results.length,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      itemCount: results.length + 1,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (context, index) {
-        final hit = results[index];
+        if (index == 0) {
+          return Text(
+            '显示 ${results.length} 条结果',
+            style: TextStyle(
+              color: theme.chromeForeground,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          );
+        }
+        final hit = results[index - 1];
         return _HitTile(
           hit: hit,
           theme: theme,
@@ -145,10 +221,13 @@ class _HitTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: theme.chromeSurface,
-      borderRadius: BorderRadius.circular(10),
+      color: Color.alphaBlend(
+        theme.chromeForeground.withValues(alpha: .045),
+        theme.chromeSurface,
+      ),
+      borderRadius: BorderRadius.circular(16),
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(16),
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -189,7 +268,7 @@ class _SnippetText extends StatelessWidget {
     var rest = snippet;
     while (true) {
       final start = rest.indexOf('【');
-      final end = rest.indexOf('】', start);
+      final end = start < 0 ? -1 : rest.indexOf('】', start + 1);
       if (start < 0 || end <= start) {
         if (rest.isNotEmpty) {
           spans.add(TextSpan(text: rest));

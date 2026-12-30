@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/router.dart';
+import '../../core/widgets/app_search_field.dart';
 import '../../domain/entities/book.dart';
 import '../../features/home/widgets/cover_thumb.dart';
 import '../../features/shelf/shelf_controller.dart';
@@ -19,7 +20,14 @@ class BookReviewsPage extends ConsumerStatefulWidget {
 }
 
 class _BookReviewsPageState extends ConsumerState<BookReviewsPage> {
-  String _query = '';
+  final _search = TextEditingController();
+  String get _query => _search.text.trim();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -48,21 +56,11 @@ class _BookReviewsPageState extends ConsumerState<BookReviewsPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: TextField(
-              key: const ValueKey('book-reviews-search'),
-              decoration: InputDecoration(
-                hintText:
-                    reviewed.isEmpty ? '还没有书评' : '搜索 ${reviewed.length} 条书评',
-                isDense: true,
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        onPressed: () => setState(() => _query = ''),
-                      ),
-              ),
-              onChanged: (v) => setState(() => _query = v),
+            child: AppSearchField(
+              fieldKey: const ValueKey('book-reviews-search'),
+              controller: _search,
+              hint: '搜索书名、作者或书评',
+              onChanged: (_) => setState(() {}),
             ),
           ),
           Expanded(

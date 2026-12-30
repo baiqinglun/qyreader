@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/theme/motion.dart';
 import '../../tags/tag_library.dart';
 
@@ -32,17 +33,10 @@ Future<bool> confirmDeleteAllDanger(
     context: context,
     animationStyle: kSmoothSheetAnimation,
     builder: (ctx) => AlertDialog(
-      icon: Icon(
-        Icons.warning_amber_rounded,
-        color: scheme.error,
-        size: 40,
-      ),
+      icon: Icon(Icons.warning_amber_rounded, color: scheme.error, size: 40),
       title: Text(
         '危险操作',
-        style: TextStyle(
-          color: scheme.error,
-          fontWeight: FontWeight.w700,
-        ),
+        style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700),
       ),
       content: Text(
         '$message\n\n'
@@ -120,14 +114,9 @@ Future<List<String>?> showBatchTagSheet(
   required int count,
   required List<String> knownTags,
 }) {
-  return showModalBottomSheet<List<String>>(
+  return showAppSheet<List<String>>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
     builder: (_) => _BatchTagSheet(count: count, knownTags: knownTags),
   );
 }
@@ -180,12 +169,10 @@ class _BatchTagSheetState extends State<_BatchTagSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
-                child: Text(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: SheetHeader(
                   '给 ${widget.count} 本书加标签',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  icon: Icons.sell_outlined,
                 ),
               ),
               Flexible(
@@ -276,14 +263,9 @@ Future<String?> showBatchShelfSheet(
   required int count,
   required List<String> shelves,
 }) {
-  return showModalBottomSheet<String>(
+  return showAppSheet<String>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
     builder: (_) => _BatchShelfSheet(count: count, shelves: shelves),
   );
 }
@@ -331,12 +313,10 @@ class _BatchShelfSheetState extends State<_BatchShelfSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
-                child: Text(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: SheetHeader(
                   '把 ${widget.count} 本书添加到分组',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  icon: Icons.folder_outlined,
                 ),
               ),
               Padding(

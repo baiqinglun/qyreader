@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qy_reader/core/widgets/app_switch.dart';
 import 'package:qy_reader/domain/entities/book.dart';
 import 'package:qy_reader/features/shelf/shelf_controller.dart';
 import 'package:qy_reader/features/shelf/shelf_prefs.dart';
@@ -87,19 +88,24 @@ void main() {
       );
       expect(find.text('最近阅读'), findsOneWidget);
       expect(find.text('降序'), findsOneWidget);
+      expect(tester.getSize(find.text('显示阅读进度')).width, greaterThan(100));
       expect(
         tester
-            .widget<Switch>(find.byKey(const ValueKey('shelf-show-progress')))
+            .widget<AppSwitch>(
+              find.byKey(const ValueKey('shelf-show-progress')),
+            )
             .value,
         isTrue,
       );
       expect(
         tester
-            .widget<Switch>(find.byKey(const ValueKey('shelf-show-grid-title')))
+            .widget<AppSwitch>(
+              find.byKey(const ValueKey('shelf-show-grid-title')),
+            )
             .value,
         isTrue,
       );
-      expect(find.text('20'), findsOneWidget); // 默认圆角
+      expect(find.text('8'), findsOneWidget); // 默认圆角
       expect(tester.takeException(), isNull);
     });
 
@@ -113,7 +119,9 @@ void main() {
       );
       expect(
         tester
-            .widget<Switch>(find.byKey(const ValueKey('shelf-show-grid-title')))
+            .widget<AppSwitch>(
+              find.byKey(const ValueKey('shelf-show-grid-title')),
+            )
             .value,
         isFalse,
       );
@@ -167,7 +175,10 @@ void main() {
         'shelf-show-description',
         'shelf-show-review',
       ]) {
-        expect(tester.widget<Switch>(find.byKey(ValueKey(key))).value, isFalse);
+        expect(
+          tester.widget<AppSwitch>(find.byKey(ValueKey(key))).value,
+          isFalse,
+        );
       }
       expect(tester.takeException(), isNull);
     });
@@ -196,6 +207,24 @@ void main() {
       expect(find.byKey(const ValueKey('shelf-show-rating')), findsNothing);
     });
 
+    testWidgets('书脊模式写入偏好，新容器恢复并可切回网格', (tester) async {
+      final first = await pumpSheet(tester);
+      await tester.tap(find.text('书脊'));
+      await tester.pumpAndSettle();
+      expect(first.read(shelfViewModeControllerProvider), ShelfViewMode.spine);
+      expect(
+        (await SharedPreferences.getInstance()).getString('shelf.viewMode'),
+        'spine',
+      );
+      await tester.pumpWidget(const SizedBox());
+      final second = await pumpSheet(tester);
+      expect(second.read(shelfViewModeControllerProvider), ShelfViewMode.spine);
+      expect(find.byKey(const ValueKey('spine-plank-style')), findsOneWidget);
+      await tester.tap(find.text('网格'));
+      await tester.pumpAndSettle();
+      expect(second.read(shelfViewModeControllerProvider), ShelfViewMode.grid);
+    });
+
     testWidgets('书架已在列表模式时，弹窗默认停在列表页', (tester) async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
@@ -211,7 +240,7 @@ void main() {
     testWidgets('改圆角/列数/开关会即时生效并落盘', (tester) async {
       final container = await pumpSheet(tester);
 
-      // 圆角滑杆：从 20 往左拖，值变小。
+      // 圆角滑杆：从 8 往左拖，值变小。
       await tester.drag(
         find.byKey(const ValueKey('shelf-cover-radius')),
         const Offset(-300, 0),
@@ -219,7 +248,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         container.read(shelfPrefsControllerProvider).coverRadius,
-        lessThan(20),
+        lessThan(8),
       );
 
       // 单行数量下拉选 5。

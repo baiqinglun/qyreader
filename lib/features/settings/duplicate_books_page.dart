@@ -13,6 +13,9 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
+import '../../core/widgets/app_menu.dart';
+import '../../core/widgets/app_sheet.dart';
+import '../../core/widgets/app_switch.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart' show bookDetailPath;
 import '../../domain/entities/book.dart';
@@ -136,26 +139,30 @@ class _DuplicateBooksPageState extends ConsumerState<DuplicateBooksPage> {
                 : () => unawaited(_deleteSelected()),
             icon: const Icon(Icons.delete_outline),
           ),
-          PopupMenuButton<String>(
+          AppPopupMenuButton<String>(
             key: const ValueKey('duplicate-more'),
             tooltip: '更多',
             icon: const Icon(Icons.more_horiz),
             onSelected: _onMore,
-            itemBuilder: (context) => [
-              PopupMenuItem(
+            items: [
+              AppMenuOption<String>(
                 value: 'select-all',
+                label: '全选每组保留一本',
+                icon: Icons.done_all_rounded,
                 enabled: groups.isNotEmpty && !_deleting,
-                child: const Text('全选每组保留一本'),
               ),
-              PopupMenuItem(
+              AppMenuOption<String>(
                 value: 'clear',
+                label: '清除选择',
+                icon: Icons.deselect_outlined,
                 enabled: _selected.isNotEmpty,
-                child: const Text('清除选择'),
               ),
               if (_ignored.isNotEmpty)
-                PopupMenuItem(
+                AppMenuOption<String>(
                   value: 'restore',
-                  child: Text('恢复已忽略（${_ignored.length}）'),
+                  label: '恢复已忽略（${_ignored.length}）',
+                  icon: Icons.restore_rounded,
+                  dividerBefore: true,
                 ),
             ],
           ),
@@ -348,9 +355,8 @@ class _DuplicateBooksPageState extends ConsumerState<DuplicateBooksPage> {
   }
 
   Future<void> _pickDetect() async {
-    final value = await showModalBottomSheet<DuplicateDetectType>(
+    final value = await showAppSheet<DuplicateDetectType>(
       context: context,
-      showDragHandle: true,
       builder: (context) => _OptionSheet<DuplicateDetectType>(
         title: '检测类型',
         options: [
@@ -375,9 +381,8 @@ class _DuplicateBooksPageState extends ConsumerState<DuplicateBooksPage> {
   }
 
   Future<void> _pickScope() async {
-    final value = await showModalBottomSheet<DuplicateMatchScope>(
+    final value = await showAppSheet<DuplicateMatchScope>(
       context: context,
-      showDragHandle: true,
       builder: (context) => _OptionSheet<DuplicateMatchScope>(
         title: '匹配范围',
         options: [
@@ -404,10 +409,9 @@ class _DuplicateBooksPageState extends ConsumerState<DuplicateBooksPage> {
       for (final book in _books)
         if ((book.category ?? '').trim().isNotEmpty) book.category!.trim(),
     }.toList()..sort();
-    final result = await showModalBottomSheet<_FilterSelection>(
+    final result = await showAppSheet<_FilterSelection>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
       builder: (context) => _FilterSheet(
         categories: categories,
         statuses: _statuses,
@@ -507,8 +511,9 @@ class _ConfigCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Switch.adaptive(
+                  AppSwitch(
                     key: const ValueKey('duplicate-match-author'),
+                    semanticLabel: '匹配作者',
                     value: matchAuthor,
                     onChanged: onMatchAuthor,
                   ),
@@ -1096,42 +1101,36 @@ class _OptionSheet<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final palette = AppMenuPalette.of(context);
     return SafeArea(
+      top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                title,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+              child: SheetHeader(title),
+            ),
+            for (var i = 0; i < options.length; i++) ...[
+              if (i > 0) const SizedBox(height: 2),
+              Material(
+                type: MaterialType.transparency,
+                child: InkWell(
+                  key: ValueKey('duplicate-option-${options[i].title}'),
+                  borderRadius: BorderRadius.circular(AppMenuTokens.itemRadius),
+                  onTap: () => Navigator.of(context).pop(options[i].value),
+                  child: AppMenuItemTile(
+                    label: options[i].title,
+                    subtitle: options[i].subtitle,
+                    selected: options[i].selected,
+                    palette: palette,
+                  ),
                 ),
               ),
-            ),
-            Card(
-              elevation: 0,
-              child: Column(
-                children: [
-                  for (var i = 0; i < options.length; i++) ...[
-                    if (i > 0) const Divider(height: 1),
-                    ListTile(
-                      key: ValueKey('duplicate-option-${options[i].title}'),
-                      title: Text(options[i].title),
-                      subtitle: Text(options[i].subtitle),
-                      trailing: options[i].selected
-                          ? const Icon(Icons.check)
-                          : null,
-                      onTap: () => Navigator.of(context).pop(options[i].value),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            ],
           ],
         ),
       ),

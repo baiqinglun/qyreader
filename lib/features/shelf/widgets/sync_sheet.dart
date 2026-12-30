@@ -6,9 +6,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_progress.dart';
 import '../../../app/providers.dart';
-import '../../../app/theme/motion.dart';
-import '../../../app/theme/reading_theme.dart';
 import '../../../domain/sync/sync_status.dart';
 import '../../reader/fonts/reader_fonts.dart';
 import '../../reader/reader_themes.dart';
@@ -17,10 +17,9 @@ import 'sync_backend_settings.dart';
 
 /// 弹出同步面板。
 Future<void> showSyncSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
     builder: (_) => const _SyncSheet(),
   );
 }
@@ -118,11 +117,8 @@ class _SyncSheetState extends ConsumerState<_SyncSheet> {
 
   @override
   Widget build(BuildContext context) {
-    // 书架用系统主题；同步面板跟随亮暗取阅读主题配色
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final reading = dark ? ReadingTheme.night : ReadingTheme.paper;
-    final fg = reading.chromeForeground;
-    final surface = reading.chromeSurface;
+    final scheme = Theme.of(context).colorScheme;
+    final fg = scheme.onSurface;
     final status = _status;
     return SafeArea(
       child: ConstrainedBox(
@@ -130,42 +126,40 @@ class _SyncSheetState extends ConsumerState<_SyncSheet> {
           maxHeight: MediaQuery.sizeOf(context).height * 0.7,
         ),
         child: Material(
-          color: surface,
+          color: Colors.transparent,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.cloud_sync_outlined, color: reading.accent),
-                    const SizedBox(width: 8),
-                    Text(
-                      '同步',
-                      style: TextStyle(
-                        color: fg,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+                SheetHeader(
+                  '同步',
+                  icon: Icons.cloud_sync_outlined,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '空间：${status?.spaceId ?? '…'}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: scheme.onSurfaceVariant,
+                            fontSize: 12,
+                          ),
+                        ),
                       ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '空间：${status?.spaceId ?? '…'}',
-                      style: TextStyle(
-                        color: fg.withValues(alpha: 0.6),
-                        fontSize: 12,
+                      IconButton(
+                        tooltip: '同步设置',
+                        onPressed: () async {
+                          await showSyncBackendSettings(context);
+                          await _refreshAfterSettings();
+                        },
+                        icon: Icon(Icons.settings_outlined, color: fg),
                       ),
-                    ),
-                    IconButton(
-                      tooltip: '同步设置',
-                      onPressed: () async {
-                        await showSyncBackendSettings(context);
-                        await _refreshAfterSettings();
-                      },
-                      icon: Icon(Icons.settings_outlined, color: fg),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 16),
                 if (status == null)
@@ -221,7 +215,7 @@ class _SyncSheetState extends ConsumerState<_SyncSheet> {
                         : '同步失败：${_lastResult!.error}',
                     style: TextStyle(
                       color: _lastResult!.ok
-                          ? reading.accent
+                          ? scheme.primary
                           : Colors.redAccent,
                       fontSize: 12,
                     ),
@@ -233,19 +227,17 @@ class _SyncSheetState extends ConsumerState<_SyncSheet> {
                     '待同步  本书：'
                     '',
                     style: TextStyle(
-                      color: reading.chromeForeground.withValues(alpha: 0.6),
+                      color: fg.withValues(alpha: 0.6),
                       fontSize: 12,
                     ),
                   ),
                 ],
                 if (_running) ...[
                   const SizedBox(height: 10),
-                  LinearProgressIndicator(
+                  AppProgressBar(
                     value: _progress?.fraction,
-                    color: reading.accent,
-                    backgroundColor: reading.chromeForeground.withValues(
-                      alpha: 0.12,
-                    ),
+                    color: scheme.primary,
+                    backgroundColor: fg.withValues(alpha: 0.12),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -258,7 +250,7 @@ class _SyncSheetState extends ConsumerState<_SyncSheet> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: reading.chromeForeground.withValues(alpha: 0.6),
+                      color: fg.withValues(alpha: 0.6),
                       fontSize: 11,
                     ),
                   ),
@@ -266,7 +258,7 @@ class _SyncSheetState extends ConsumerState<_SyncSheet> {
                 const SizedBox(height: 16),
                 FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: reading.accent,
+                    backgroundColor: scheme.primary,
                     minimumSize: const Size.fromHeight(46),
                   ),
                   onPressed: _running ? null : _syncNow,

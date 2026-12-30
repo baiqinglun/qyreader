@@ -20,6 +20,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/widgets/app_sheet.dart';
+
 /// 卡片内容（笔记 / 划线 / 高亮 / 书签通用）。
 class AnnotationCardData {
   /// 构造。
@@ -60,10 +62,9 @@ Future<void> showAnnotationShareSheet(
   BuildContext context,
   AnnotationCardData data,
 ) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: Colors.transparent,
     builder: (_) => AnnotationShareSheet(data: data),
   );
 }
@@ -91,26 +92,13 @@ class _AnnotationShareSheetState extends State<AnnotationShareSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final height = MediaQuery.sizeOf(context).height * 0.9;
-    return Container(
+    return SizedBox(
       height: height,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-      ),
       child: SafeArea(
         top: false,
         child: Column(
           children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.onSurface.withValues(alpha: 0.2),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 4),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 28),

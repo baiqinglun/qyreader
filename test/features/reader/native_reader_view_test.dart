@@ -152,6 +152,83 @@ void main() {
     }
   });
 
+  testWidgets('正文字体样式为底部虚线时仅装饰正文非缩进文字且即时切换生效', (tester) async {
+    final chapter = NativeChapter.fromBlocks(
+      idx: 0,
+      title: '标题',
+      href: 'c',
+      blocks: const [
+        ParsedBlock(text: '第一章 虚线测试', level: 1),
+        ParsedBlock(text: '这是一段正文内容用于验证底部虚线样式。'),
+      ],
+      fallbackText: '',
+    );
+    Finder findBodyLine() => find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_BodyFontLine',
+        );
+
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [chapter],
+          settings: const ReadingSettings(
+            bodyFontStyle: BodyFontStyle.dashedUnderline,
+          ),
+          theme: ReadingTheme.paper,
+          padding: const EdgeInsets.all(16),
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // 仅有正文 run 挂载了 _BodyFontLine（标题 run 不挂载），且与字体底部留有间距
+    expect(findBodyLine(), findsOneWidget);
+    expect(kBodyUnderlineGap, greaterThanOrEqualTo(3.0));
+    expect(tester.takeException(), isNull);
+
+    // 切换回默认样式后也应立即生效（无需退出重进）
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [chapter],
+          settings: const ReadingSettings(bodyFontStyle: BodyFontStyle.none),
+          theme: ReadingTheme.paper,
+          padding: const EdgeInsets.all(16),
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(findBodyLine(), findsNothing);
+
+    // 再次从默认切换到虚线样式时应立即显示
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [chapter],
+          settings: const ReadingSettings(
+            bodyFontStyle: BodyFontStyle.dashedUnderline,
+          ),
+          theme: ReadingTheme.paper,
+          padding: const EdgeInsets.all(16),
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(findBodyLine(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('恢复章节内偏移时显示对应页面', (tester) async {
     final positions = <NativePosition>[];
     await tester.pumpWidget(

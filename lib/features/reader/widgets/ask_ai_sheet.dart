@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../app/theme/motion.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../app/theme/reading_theme.dart';
 import '../../settings/ai/ai_markdown_body.dart';
 import '../../settings/ai/ai_model_client.dart';
@@ -33,14 +33,10 @@ Future<void> showAskAiSheet(
   required String selectedText,
   AskAiSendFn? sendOverride,
 }) {
-  return showModalBottomSheet<void>(
+  return showAppSheet<void>(
     context: context,
     isScrollControlled: true,
-    sheetAnimationStyle: kSmoothSheetAnimation,
     backgroundColor: theme.chromeSurface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-    ),
     builder: (_) => AskAiSheet(
       theme: theme,
       bookTitle: bookTitle,
@@ -124,9 +120,9 @@ class _AskAiSheetState extends State<AskAiSheet> {
   }
 
   Future<void> _openSettings() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const AiShelfPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AiShelfPage()));
     if (mounted) await _loadConfig();
   }
 
@@ -204,34 +200,27 @@ class _AskAiSheetState extends State<AskAiSheet> {
             maxHeight: MediaQuery.sizeOf(context).height * 0.78,
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Icon(Icons.auto_awesome_outlined, size: 20, color: accent),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '问 AI',
-                        style: TextStyle(
-                          color: fg,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    if (!_loadingConfig && _hasConfig)
-                      Text(
-                        _model,
-                        style: TextStyle(
-                          color: fg.withValues(alpha: 0.55),
-                          fontSize: 12,
-                        ),
-                      ),
-                  ],
+                SheetHeader(
+                  '问 AI',
+                  icon: Icons.auto_awesome_outlined,
+                  foreground: fg,
+                  accent: accent,
+                  trailing: !_loadingConfig && _hasConfig
+                      ? Text(
+                          _model,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: fg.withValues(alpha: .55),
+                            fontSize: 12,
+                          ),
+                        )
+                      : null,
                 ),
                 const SizedBox(height: 10),
                 Container(

@@ -14,8 +14,8 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/widgets/app_sheet.dart';
 import '../../app/providers.dart';
-import '../../app/theme/motion.dart';
 import '../../domain/entities/annotation.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/entities/bookmark.dart';
@@ -413,14 +413,9 @@ Future<List<Book>?> showReadingDataBookPicker(
   BuildContext context,
   List<Book> books,
 ) {
-  return showModalBottomSheet<List<Book>>(
+  return showAppSheet<List<Book>>(
     context: context,
-    sheetAnimationStyle: kSmoothSheetAnimation,
     isScrollControlled: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-    ),
     builder: (_) => _ReadingDataBookPickerSheet(books: books),
   );
 }
@@ -479,7 +474,8 @@ class _ReadingDataBookPickerSheetState
   }
 
   bool _matches(Book b, String q) {
-    if (_categoryFilter != null && (b.category?.trim() ?? '') != _categoryFilter) {
+    if (_categoryFilter != null &&
+        (b.category?.trim() ?? '') != _categoryFilter) {
       return false;
     }
     if (_tagFilter != null && !b.tags.any((t) => t.trim() == _tagFilter)) {
@@ -507,8 +503,7 @@ class _ReadingDataBookPickerSheetState
         _categoryFilter != null ||
         _tagFilter != null;
     final allVisibleSelected =
-        filtered.isNotEmpty &&
-        filtered.every((b) => _selected.contains(b.id));
+        filtered.isNotEmpty && filtered.every((b) => _selected.contains(b.id));
 
     return SafeArea(
       child: Padding(
@@ -524,35 +519,27 @@ class _ReadingDataBookPickerSheetState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '选择要导出的书籍',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    TextButton(
-                      key: const ValueKey('reading-data-pick-toggle-all'),
-                      onPressed: filtered.isEmpty
-                          ? null
-                          : () => setState(() {
-                              if (allVisibleSelected) {
-                                for (final b in filtered) {
-                                  _selected.remove(b.id);
-                                }
-                              } else {
-                                for (final b in filtered) {
-                                  _selected.add(b.id);
-                                }
+                padding: const EdgeInsets.fromLTRB(20, 4, 12, 4),
+                child: SheetHeader(
+                  '选择要导出的书籍',
+                  icon: Icons.file_upload_outlined,
+                  trailing: TextButton(
+                    key: const ValueKey('reading-data-pick-toggle-all'),
+                    onPressed: filtered.isEmpty
+                        ? null
+                        : () => setState(() {
+                            if (allVisibleSelected) {
+                              for (final b in filtered) {
+                                _selected.remove(b.id);
                               }
-                            }),
-                      child: Text(allVisibleSelected ? '全不选' : '全选'),
-                    ),
-                  ],
+                            } else {
+                              for (final b in filtered) {
+                                _selected.add(b.id);
+                              }
+                            }
+                          }),
+                    child: Text(allVisibleSelected ? '全不选' : '全选'),
+                  ),
                 ),
               ),
               Padding(

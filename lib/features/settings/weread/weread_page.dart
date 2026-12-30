@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/app_progress.dart';
 import '../../../domain/entities/book.dart';
 import 'weread_compare.dart';
 import 'weread_login.dart';
@@ -427,7 +428,7 @@ class _WeReadPageState extends ConsumerState<WeReadPage> {
               )
             else ...<Widget>[
               if (_loading) ...<Widget>[
-                const LinearProgressIndicator(),
+                const AppProgressBar(),
                 const SizedBox(height: 8),
                 Text(_progress ?? '正在获取…', style: theme.textTheme.bodySmall),
                 const SizedBox(height: 12),
@@ -803,7 +804,7 @@ class _SummaryCard extends StatelessWidget {
             ),
             if (applying) ...<Widget>[
               const SizedBox(height: 10),
-              const LinearProgressIndicator(),
+              const AppProgressBar(),
               const SizedBox(height: 6),
               Text(
                 applyProgress ?? '正在写入本机…',

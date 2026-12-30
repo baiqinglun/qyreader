@@ -4,6 +4,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:qy_reader/core/widgets/app_progress.dart';
 import 'package:qy_reader/domain/entities/book.dart';
 import 'package:qy_reader/features/shelf/shelf_prefs.dart';
 import 'package:qy_reader/features/shelf/widgets/book_card.dart';
@@ -172,7 +173,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(BookProgressBadge), findsNothing);
-      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byType(AppProgressBar), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
 
@@ -184,8 +185,8 @@ void main() {
       )));
       await tester.pumpAndSettle();
 
-      final bar = tester.widget<LinearProgressIndicator>(
-        find.byType(LinearProgressIndicator),
+      final bar = tester.widget<AppProgressBar>(
+        find.byType(AppProgressBar),
       );
       expect(bar.value, 0);
       expect(find.text('未读'), findsOneWidget);

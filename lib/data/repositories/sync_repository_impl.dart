@@ -1,15 +1,17 @@
-/// 同步引擎：日志复制式多设备同步（M4，LocalObjectStore 打底）。
+/// 同步引擎：纯「一本书一个文件」分片合并式多设备同步。
 ///
-/// 推送：sync_ops 中未上传的操作 → 对象 `ops/{opId}.json`；书籍操作额外
-///       把书源文件传到 `books/{sha256}.epub`（内容寻址，天然去重）。
-/// 拉取：列举 ops/ 下全部对象 → opId 已在本地 sync_ops 的跳过（幂等）→
-///       按实体规则合并 → 拉到的操作也写入 sync_ops（标记已上传，不再回推）。
+/// 云端结构：
+/// - `shards/<bookId>.json`：每本书唯一的数据文件（书目、目录、进度、标注、
+///   书签、阅读会话），不再产生零散的 `ops/*.json` 小文件；
+/// - `spaces/<spaceId>/tombstones.json`：单文件记录已删除书籍的墓碑；
+/// - `spaces/<spaceId>/books/<sha256>.epub` & `covers/<bookId>.jpg`：按需下载的书源与封面；
+/// - `spaces/<spaceId>/fonts|backgrounds|music|themes|goals`：资源与设置同步。
 ///
-/// 合并规则（与设计文档一致）：
-/// - book：LWW（HLC 字符串比较）更新元数据；本地无此书则从桶拷回书源文件、
-///   重新解析章节与检索索引；删除为墓碑 LWW。
-/// - progress：locator/percent LWW；furthestPercent 取 max 永不回退。
-/// - annotation / bookmark：整行 LWW；删除墓碑参与 LWW。
+/// 合并规则（见 [BookShard.merge]）：
+/// - book：按 HLC LWW；同时间戳但 sha 变化时自动修复书源；
+/// - progress：locator/percent LWW；furthestPercent 取 max 永不回退；
+/// - annotation / bookmark：按行 id 逐条 HLC LWW（含软删墓碑）；
+/// - reading_sessions：按会话 id 并集去重，并同步更新 daily_stats。
 library;
 
 import 'dart:convert';
@@ -23,19 +25,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/db/app_database.dart';
 import '../../core/hlc.dart';
 import '../../core/stats_revision.dart';
-import '../../domain/entities/book.dart';
 import '../../domain/repositories/sync_repository.dart';
 import '../../domain/sync/object_store.dart';
-import '../sync/book_shard.dart';
+import '../../domain/sync/sync_status.dart';
 import '../sync/audio_sync.dart';
 import '../sync/background_sync.dart';
+import '../sync/book_shard.dart';
 import '../sync/font_sync.dart';
 import '../sync/goal_sync.dart';
 import '../sync/s3_object_store.dart' show describeStoreError;
 import '../sync/theme_sync.dart';
-import '../../domain/sync/sync_status.dart';
 
-/// 同步引擎实现。
+/// 同步引擎实现（纯分片合并模式）。
 class SyncRepositoryImpl implements SyncRepository {
   /// 构造。
   SyncRepositoryImpl({
@@ -49,43 +50,40 @@ class SyncRepositoryImpl implements SyncRepository {
        _store = store,
        _spaceId = spaceId,
        _deviceId = deviceId,
-       _libraryDir = libraryDir,
-       _hlcClock = hlcClock;
+       _libraryDir = libraryDir;
 
   final AppDatabase _db;
   final ObjectStore _store;
   final String _spaceId;
   final String _deviceId;
   final Directory _libraryDir;
-  final HlcClock _hlcClock;
 
   static const String _kLastSyncAt = 'sync.lastAt';
   static const String _kLastError = 'sync.lastError';
 
-  /// 历史会话补传置位（v2.46.0 升级前的会话没有 op，首次同步补齐一次）。
+  /// 历史会话补传置位（旧版本升级前的会话没有 sync_ops，首次同步补传其分片一次）。
   static const String _kSessionsBackfilled = 'sync.sessionsBackfilled';
 
-  /// 上次拉取到的对象修改时间（服务端时间；增量拉取的水位线）。
-  static const String _kLastPullAt = 'sync.lastPullAt';
+  /// 并发拉取云端对象的批量大小。
+  static const int _kPullConcurrency = 12;
 
-  /// 上次拉取分片的时间（分片也走增量，避免每次把所有书的进度都拉一遍）。
+  /// 并发上传分片的批量大小。
+  static const int _kPushConcurrency = 8;
+
+  /// 上次拉取分片的时间（服务端修改时间水位线）。
   static const String _kLastShardPullAt = 'sync.lastShardPullAt';
   static const String _kContentRepair = 'sync.contentRepairV1';
 
-  /// 水位线回看窗口：设备/服务端时钟有偏差时，宁可多拉几条也不能漏。
+  /// 水位线回看窗口：兜底设备/服务端时钟偏差。
   static const int _pullLookbackMs = 10 * 60 * 1000;
 
-  String get _opsPrefix => 'spaces/$_spaceId/ops/';
+  String get _tombstonesKey => 'spaces/$_spaceId/tombstones.json';
   String get _booksPrefix => 'spaces/$_spaceId/books/';
   String get _coversPrefix => 'spaces/$_spaceId/covers/';
 
   /// 分片位置：`<配置前缀>/shards/<bookId>.json`。
   String get _shardsPrefix => 'shards/';
 
-  /// 上传 sqlite3 数据库快照与封面目录（`spaces/<id>/web/`）。
-  ///
-  /// 用 `VACUUM INTO` 生成一致快照（WAL 里未落盘的内容也包含），
-  /// 传完立刻删临时文件。备份失败只跳过，不影响增量同步。
   @override
   Future<List<String>> pendingShardBooks() async {
     try {
@@ -120,12 +118,10 @@ class SyncRepositoryImpl implements SyncRepository {
     return ids;
   }
 
-  /// 单条待上传 op 涉及的书 id（book op 用 entityId，其它实体读 payload.bookId）。
+  /// 单条待上传 op 涉及的书 id（含 session，确保阅读会话也随该书分片同步）。
   String? _bookIdOfOp(SyncOpRow op) {
-    // 会话不属于分片数据（进度/笔记/书签），别触发分片重传
-    if (op.entity == 'session') return null;
-    if (op.entity == 'book') {
-      return op.entityId.isEmpty ? null : op.entityId;
+    if (op.entity == 'book' || op.entity == 'session') {
+      if (op.entityId.isNotEmpty) return op.entityId;
     }
     try {
       final payload = jsonDecode(op.payload);
@@ -135,249 +131,6 @@ class SyncRepositoryImpl implements SyncRepository {
       }
     } catch (_) {}
     return null;
-  }
-
-  Future<({int books, int bytes, String? error})> _uploadShards(
-    Set<String> touched, {
-    void Function(SyncProgress progress)? onProgress,
-  }) async {
-    var bytes = 0;
-    var done = 0;
-    for (final id in touched) {
-      done++;
-      onProgress?.call(
-        SyncProgress(
-          '正在上传《${await _bookTitle(id)}》的阅读数据',
-          done,
-          touched.length,
-        ),
-      );
-      try {
-        // 已删除的书（只剩墓碑 op）不再生成空分片，否则刚清掉的云端分片
-        // 又会被传回来。
-        if (await _db.bookDao.getById(id) == null) continue;
-        final shard = await BookShard.export(_db, id);
-        final data = BookShard.encode(shard);
-        await _store.put('$_shardsPrefix$id.json', data);
-        bytes += data.length;
-      } catch (_) {
-        // 单本失败不影响其他书
-      }
-    }
-    return (books: touched.length, bytes: bytes, error: null);
-  }
-
-  /// 补齐本地有、云端没有的书源文件与封面。
-  ///
-  /// 先列举云端 `books/`、`covers/` 的 key，再逐本比对；文件缺失（本地已清
-  /// 缓存）就跳过。书源按 sha256 内容寻址去重，封面按书 id 存放（导入即定，
-  /// 不会变）。一次同步最多列举两个前缀，不做逐本 HEAD。
-  Future<({int files, int bytes, String? error})> _backupLocalBlobs({
-    void Function(SyncProgress progress)? onProgress,
-  }) async {
-    var files = 0;
-    var bytes = 0;
-    String? error;
-    try {
-      final existingBooks = (await _store.list(_booksPrefix)).toSet();
-      final existingCovers = (await _store.list(_coversPrefix)).toSet();
-      final rows = await _db
-          .customSelect(
-            'SELECT id, file_path, file_sha256, cover_path FROM books '
-            'WHERE deleted_at IS NULL',
-          )
-          .get();
-      var done = 0;
-      for (final row in rows) {
-        final id = row.data['id'] as String? ?? '';
-        if (id.isEmpty) continue;
-        done++;
-        // 书源文件（内容寻址）
-        final sha = row.data['file_sha256'] as String? ?? '';
-        if (sha.isNotEmpty) {
-          final key = _bookBlobKey(sha);
-          if (!existingBooks.contains(key)) {
-            onProgress?.call(
-              SyncProgress(
-                '正在上传《${await _bookTitle(id)}》的书籍',
-                done,
-                rows.length,
-              ),
-            );
-            try {
-              final data = await _readFileIfExists(
-                row.data['file_path'] as String?,
-              );
-              if (data != null) {
-                await _store.put(key, data);
-                files++;
-                bytes += data.length;
-              }
-            } catch (e) {
-              error ??= describeStoreError(e);
-            }
-          }
-        }
-        // 封面（每本固定 `<id>.jpg`）
-        final coverKey = _coverBlobKey(id);
-        if (!existingCovers.contains(coverKey)) {
-          onProgress?.call(
-            SyncProgress('正在上传《${await _bookTitle(id)}》的封面', done, rows.length),
-          );
-          try {
-            final data = await _readFileIfExists(
-              row.data['cover_path'] as String?,
-            );
-            if (data != null) {
-              await _store.put(coverKey, data);
-              files++;
-              bytes += data.length;
-            }
-          } catch (e) {
-            error ??= describeStoreError(e);
-          }
-        }
-      }
-    } catch (e) {
-      return (files: files, bytes: bytes, error: describeStoreError(e));
-    }
-    return (files: files, bytes: bytes, error: error);
-  }
-
-  /// 读本地文件；路径为空或文件不存在返回 null。
-  Future<List<int>?> _readFileIfExists(String? path) async {
-    if (path == null || path.isEmpty) return null;
-    final file = File(path);
-    if (!await file.exists()) return null;
-    return file.readAsBytes();
-  }
-
-  /// 拉取云端分片：**增量**——只下载上次拉取之后被改写的分片，且只有云端
-  /// 比本地新（`books.updated_at` 更大）才覆盖该书。
-  ///
-  /// 旧实现每次列举并下载 `shards/` 下所有分片，导致「只读了一本书，其他书
-  /// 的进度也一起同步」，同步面板还会逐本刷「正在同步《某书》」（v2.34.0）。
-  Future<int> _pullShards({
-    void Function(SyncProgress progress)? onProgress,
-  }) async {
-    var applied = 0;
-    try {
-      final entries = await _store.listDetailed(_shardsPrefix);
-      final watermarkRaw = await _stateOf(_kLastShardPullAt);
-      final watermark = int.tryParse(watermarkRaw ?? '') ?? 0;
-      final repairing = await _stateOf(_kContentRepair) != '1';
-      final cutoff = watermark - _pullLookbackMs;
-      final candidates = [
-        for (final entry in entries)
-          if (entry.key.endsWith('.json') &&
-              (repairing ||
-                  entry.modifiedAtMs == 0 ||
-                  entry.modifiedAtMs > cutoff))
-            entry,
-      ];
-      var maxSeen = watermark;
-      var done = 0;
-      var repairComplete = true;
-      for (final entry in candidates) {
-        final bytes = await _store.get(entry.key);
-        if (bytes == null) {
-          repairComplete = false;
-          continue;
-        }
-        if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
-        final shard = BookShard.decode(bytes);
-        if (shard == null) {
-          repairComplete = false;
-          continue;
-        }
-        final id = shard['bookId'] as String?;
-        if (id == null || id.isEmpty) continue;
-        final remoteRows = shard['books'];
-        final remoteUpdated = remoteRows is List && remoteRows.isNotEmpty
-            ? (remoteRows.first is Map
-                  ? (remoteRows.first as Map)['updated_at'] as int? ?? 0
-                  : 0)
-            : 0;
-        final local = await _db
-            .customSelect(
-              'SELECT updated_at, file_sha256 FROM books WHERE id = ?',
-              variables: [Variable.withString(id)],
-            )
-            .getSingleOrNull();
-        if (local != null &&
-            (local.data['updated_at'] as int? ?? 0) >= remoteUpdated) {
-          final bookRow =
-              remoteRows is List &&
-                  remoteRows.isNotEmpty &&
-                  remoteRows.first is Map
-              ? Map<String, dynamic>.from(remoteRows.first as Map)
-              : null;
-          if ((local.data['updated_at'] as int? ?? 0) == remoteUpdated &&
-              bookRow != null &&
-              await _repairShardContent(
-                id,
-                local.data['file_sha256'] as String? ?? '',
-                bookRow,
-              )) {
-            await BookShard.applyChapters(_db, shard);
-          }
-          // 元数据已是最新。按需下载的新设备这里本地没有章节行——
-          // 分片里的目录元数据补上，书详情的目录/章数才不是空的。
-          final chapterCount = await _db
-              .customSelect(
-                'SELECT COUNT(*) AS n FROM chapters WHERE book_id = ?',
-                variables: [Variable.withString(id)],
-              )
-              .getSingleOrNull();
-          if ((chapterCount?.data['n'] as int? ?? 0) == 0) {
-            await BookShard.applyChapters(_db, shard);
-          }
-          continue;
-        }
-        done++;
-        // 只给真正会写入本地的书报进度，别把没变化的书也刷一遍。
-        onProgress?.call(
-          SyncProgress(
-            '正在同步《${await _bookTitle(id)}》的阅读数据',
-            done,
-            candidates.length,
-          ),
-        );
-        await BookShard.apply(_db, shard);
-        await _ensureCoverForBook(id);
-        applied++;
-      }
-      if (maxSeen > watermark) {
-        await _setState(_kLastShardPullAt, '$maxSeen');
-      }
-      if (repairing && repairComplete) await _setState(_kContentRepair, '1');
-    } catch (_) {
-      // 列分片失败按没有处理
-    }
-    return applied;
-  }
-
-  /// 修复旧版已合并元数据但遗漏书源字段的记录。
-  Future<bool> _repairShardContent(
-    String id,
-    String localSha,
-    Map<String, dynamic> row,
-  ) async {
-    final sha = row['file_sha256'] as String? ?? '';
-    if (sha == localSha || !RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha)) {
-      return false;
-    }
-    await (_db.update(_db.books)..where((b) => b.id.equals(id))).write(
-      BooksCompanion(
-        fileSha256: Value(sha),
-        filePath: Value(_plannedBookPath(id, sha)),
-        fileSize: Value((row['file_size'] as num?)?.toInt() ?? 0),
-        format: Value(row['format'] as String? ?? 'epub'),
-        chapterCount: Value((row['chapter_count'] as num?)?.toInt() ?? 0),
-        wordCount: Value((row['word_count'] as num?)?.toInt() ?? 0),
-      ),
-    );
-    return true;
   }
 
   @override
@@ -417,55 +170,153 @@ class SyncRepositoryImpl implements SyncRepository {
   }) async {
     try {
       await _ensureDirs();
-      final pendingOps = (await _pendingOps()).length;
-      final pendingBooks = (await pendingShardBooks()).length;
-      final total = pendingOps + pendingBooks;
+      final pendingOps = await _pendingOps();
+      final dirtyBookIds = <String>{};
+      final bookBlobIds = <String>{};
+      final localDeletes = <String, _BookTombstone>{};
+
+      for (final op in pendingOps) {
+        if (op.entity == 'book' && op.op == 'delete') {
+          String? sha;
+          int deletedAt = op.createdAt;
+          try {
+            final payload = jsonDecode(op.payload);
+            if (payload is Map) {
+              sha = payload['fileSha256'] as String?;
+              deletedAt = (payload['deletedAt'] as num?)?.toInt() ?? deletedAt;
+            }
+          } catch (_) {}
+          if (op.entityId.isNotEmpty) {
+            localDeletes[op.entityId] = _BookTombstone(
+              deletedAt: deletedAt,
+              hlc: op.hlc,
+              fileSha256: sha,
+            );
+          }
+          continue;
+        }
+        final bookId = _bookIdOfOp(op);
+        if (bookId != null) {
+          dirtyBookIds.add(bookId);
+          if (op.entity == 'book') bookBlobIds.add(bookId);
+        }
+      }
+
+      // 旧版本升级前记录的会话可能没有 sync_ops：首次同步把相关书纳入待传分片。
+      final legacyBooks = await _collectLegacySessionBooks();
+      dirtyBookIds.addAll(legacyBooks);
+
+      final total = dirtyBookIds.length + localDeletes.length;
       onProgress?.call(SyncProgress('正在准备同步', 0, total));
-      // 升级前的历史会话没有 op：首次同步补齐一次（幂等，见 _backfillSessionOps）
-      await _backfillSessionOps();
-      final push = await _push(onProgress: onProgress);
-      // 云端 -> 本地：先拉操作日志，再按书同步分片
-      final pull = await _pull(onProgress: onProgress);
-      final pulledShards = await _pullShards(onProgress: onProgress);
-      // 分片/远端带来的 file_path 是别的设备的路径：归一化成本机计划路径
-      // （书籍按需下载，首次打开时才拉书源文件）。
+
+      // 1) 同步删除墓碑清单（spaces/<spaceId>/tombstones.json，仅 1 个小文件）
+      final tombstoneRes = await _syncTombstones(localDeletes);
+
+      // 2) 拉取并合并云端分片（增量 + 12 路并发；本地有改动的书先拉再合再传，避免覆盖）
+      final pullRes = await _pullShards(
+        tombstones: tombstoneRes.tombstones,
+        forceMergeBooks: dirtyBookIds,
+        onProgress: onProgress,
+      );
+
+      // 3) 上传本次有改动的书籍分片（先保底传书源 blob，再 8 路并发传 shards/<id>.json）
+      final liveDirtyBooks = dirtyBookIds
+          .where((id) => !localDeletes.containsKey(id))
+          .toSet();
+      if (bookBlobIds.isNotEmpty) {
+        final liveBlobs = bookBlobIds
+            .where((id) => !localDeletes.containsKey(id))
+            .toList(growable: false);
+        for (var i = 0; i < liveBlobs.length; i += _kPushConcurrency) {
+          final chunk = liveBlobs.sublist(
+            i,
+            i + _kPushConcurrency > liveBlobs.length
+                ? liveBlobs.length
+                : i + _kPushConcurrency,
+          );
+          await Future.wait(chunk.map(_uploadBookBlob));
+        }
+      }
+      final uploadRes = await _uploadShards(
+        liveDirtyBooks,
+        onProgress: onProgress,
+      );
+
+      // 标记本机待同步 op 已上传（本地表仅作脏标记队列，不再上传 ops/*.json）
+      if (pendingOps.isNotEmpty) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        await _db.transaction(() async {
+          for (final op in pendingOps) {
+            await (_db.update(_db.syncOps)..where((r) => r.seq.equals(op.seq)))
+                .write(SyncOpsCompanion(uploadedAt: Value(nowMs)));
+          }
+        });
+      }
+      if (legacyBooks.isNotEmpty) {
+        await _setState(_kSessionsBackfilled, '1');
+      }
+
+      // 4) 路径归一化 & 封面补拉（列举一次 covers/，消除无效 404，12 路并发）
       await _normalizeCloudBookPaths();
-      // 云端有封面、本地文件缺失（旧版本拉取 / 清过缓存）：补回本地
-      await _restoreLocalCovers(onProgress: onProgress);
-      onProgress?.call(SyncProgress('正在核对云端数据', total, total));
-      // 本地 -> 云端：只传本次 push 的书，**只认本机发出的 op**。
-      // 不能按 uploaded_at 时间窗取：拉回来的远端 op 也会被标记 uploaded_at，
-      // 那样会把远端改动过的书全部重新导出、上传一遍分片（同步越用越慢）。
-      final backup = await _uploadShards(push.books, onProgress: onProgress);
-      // 本地有、云端没有的书源与封面：补齐上传（含之前同步失败/换桶的情况）
+      Set<String>? cloudCovers;
+      try {
+        cloudCovers = (await _store.list(_coversPrefix)).toSet();
+      } catch (_) {
+        cloudCovers = null;
+      }
+      await _restoreLocalCovers(
+        existingCovers: cloudCovers,
+        onProgress: onProgress,
+      );
+
+      // 5) 补齐云端缺失的书源与封面（含换桶/此前上传失败的情况）
       onProgress?.call(SyncProgress('正在补齐本地文件', total, total));
-      final files = await _backupLocalBlobs(onProgress: onProgress);
-      // 自定义字体也走同步：文件按 sha256 上传，清单拉回来补进本机字体库
-      onProgress?.call(SyncProgress('正在同步字体', total, total));
-      final fonts = await _syncFonts(onProgress: onProgress);
-      onProgress?.call(SyncProgress('正在同步背景', total, total));
-      final backgrounds = await _syncBackgrounds(onProgress: onProgress);
-      onProgress?.call(SyncProgress('正在同步音频', total, total));
-      final audios = await _syncAudios(onProgress: onProgress);
-      // 主题清单最后同步：背景图先到位，主题里的文件名才能还原成本机路径。
-      onProgress?.call(SyncProgress('正在同步主题', total, total));
-      final themes = await _syncThemes();
-      onProgress?.call(SyncProgress('正在同步阅读目标', total, total));
-      await GoalSync(
-        store: _store,
-        spaceId: _spaceId,
-        deviceId: _deviceId,
-        prefs: await SharedPreferences.getInstance(),
-      ).run();
+      final files = await _backupLocalBlobs(
+        existingCovers: cloudCovers,
+        onProgress: onProgress,
+      );
+
+      // 6) 资源与阅读目标并行同步（字体 / 背景+主题 / 音频 / 阅读目标）
+      onProgress?.call(SyncProgress('正在同步资源与设置', total, total));
+      final prefs = await SharedPreferences.getInstance();
+      late FontSyncResult fonts;
+      late BackgroundSyncResult backgrounds;
+      late AudioSyncResult audios;
+      late ThemeSyncResult themes;
+      await Future.wait<void>([
+        () async {
+          fonts = await _syncFonts(onProgress: onProgress);
+        }(),
+        () async {
+          backgrounds = await _syncBackgrounds(onProgress: onProgress);
+          themes = await _syncThemes();
+        }(),
+        () async {
+          audios = await _syncAudios(onProgress: onProgress);
+        }(),
+        () async {
+          await GoalSync(
+            store: _store,
+            spaceId: _spaceId,
+            deviceId: _deviceId,
+            prefs: prefs,
+          ).run();
+        }(),
+      ]);
+
       await _setState(_kLastSyncAt, '${DateTime.now().millisecondsSinceEpoch}');
       await _setState(_kLastError, '');
+
+      final pushedCount =
+          pendingOps.length +
+          (pendingOps.isEmpty && legacyBooks.isNotEmpty ? legacyBooks.length : 0);
       return SyncResult(
-        pushed: push.pushed,
-        pulled: pull.pulled,
-        applied: pull.applied + pulledShards,
-        skipped: pull.skipped,
-        dbBytes: backup.bytes,
-        dbError: backup.error,
+        pushed: pushedCount,
+        pulled: pullRes.pulled,
+        applied: pullRes.applied + tombstoneRes.deletedLocal,
+        skipped: pullRes.skipped,
+        dbBytes: uploadRes.bytes,
+        dbError: uploadRes.error,
         backedUpFiles: files.files,
         backedUpBytes: files.bytes,
         backupError: files.error,
@@ -481,176 +332,351 @@ class SyncRepositoryImpl implements SyncRepository {
     }
   }
 
-  // ---- 推送 ----
-
-  /// 历史会话补传：v2.46.0 之前记录的会话没有 session op，换设备看不到
-  /// 那些时长。首次同步把**本机记录**的会话按 `opId='ses-<id>'` 补写 op
-  /// （与 recordSession 同一规则，已推过的跳过），状态表置位后不再跑。
-  /// 只认 deviceId 是本机的会话：从远端合并来的会话由对方设备补传，
-  /// 别在这里回传（回声）。补传被中断也没关系：对端按会话 id 幂等合并，
-  /// 重复应用不会重复计数。
-  Future<void> _backfillSessionOps() async {
-    if (await _stateOf(_kSessionsBackfilled) == '1') return;
-    final rows = await (_db.select(
-      _db.readingSessions,
-    )..where((r) => r.deviceId.equals(_deviceId))).get();
-    if (rows.isNotEmpty) {
-      final existingOps = await (_db.select(
-        _db.syncOps,
-      )..where((r) => r.entity.equals('session'))).get();
-      final hasOp = existingOps.map((e) => e.opId).toSet();
-      for (final s in rows) {
-        final opId = 'ses-${s.id}';
-        if (hasOp.contains(opId)) continue;
-        final hlc = _hlcClock.tick().encode();
-        await _db
-            .into(_db.syncOps)
-            .insert(
-              SyncOpsCompanion.insert(
-                opId: opId,
-                entity: 'session',
-                entityId: s.bookId,
-                op: 'upsert',
-                payload: jsonEncode(<String, dynamic>{
-                  'id': s.id,
-                  'bookId': s.bookId,
-                  'startedAt': s.startedAt,
-                  'endedAt': s.endedAt,
-                  'durationMs': s.durationMs,
-                  'charsRead': s.charsRead,
-                  'deviceId': s.deviceId,
-                  'hlc': hlc,
-                }),
-                hlc: hlc,
-                createdAt: s.endedAt,
-              ),
-            );
-      }
+  /// 旧版本遗留会话（无 sync_ops）对应的书籍 id，首次同步补传一次。
+  Future<Set<String>> _collectLegacySessionBooks() async {
+    if (await _stateOf(_kSessionsBackfilled) == '1') return const <String>{};
+    final rows = await _db
+        .customSelect(
+          'SELECT DISTINCT book_id FROM reading_sessions WHERE device_id = ?',
+          variables: [Variable.withString(_deviceId)],
+        )
+        .get();
+    final ids = <String>{
+      for (final r in rows)
+        if (r.data['book_id'] is String &&
+            (r.data['book_id'] as String).isNotEmpty)
+          r.data['book_id'] as String,
+    };
+    if (ids.isEmpty) {
+      await _setState(_kSessionsBackfilled, '1');
     }
-    await _setState(_kSessionsBackfilled, '1');
+    return ids;
   }
 
-  Future<({int pushed, Set<String> books})> _push({
+  // ---- 删除墓碑同步（单文件 tombstones.json） ----
+
+  Future<({Map<String, _BookTombstone> tombstones, int deletedLocal})>
+  _syncTombstones(Map<String, _BookTombstone> localDeletes) async {
+    final merged = <String, _BookTombstone>{};
+    try {
+      final raw = await _store.get(_tombstonesKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(utf8.decode(raw));
+        if (decoded is Map && decoded['books'] is Map) {
+          final books = decoded['books'] as Map;
+          for (final entry in books.entries) {
+            final id = entry.key;
+            final val = entry.value;
+            if (id is! String || id.isEmpty || val is! Map) continue;
+            merged[id] = _BookTombstone(
+              deletedAt: (val['deletedAt'] as num?)?.toInt() ?? 0,
+              hlc: val['hlc'] as String? ?? '',
+              fileSha256: val['fileSha256'] as String?,
+            );
+          }
+        }
+      }
+    } catch (_) {
+      // 墓碑文件不存在或损坏：按空处理
+    }
+
+    var cloudDirty = false;
+    for (final entry in localDeletes.entries) {
+      final existing = merged[entry.key];
+      if (existing == null || _isNewer(entry.value.hlc, existing.hlc)) {
+        merged[entry.key] = entry.value;
+        cloudDirty = true;
+      }
+      // 清理云端书源、封面和分片
+      await deleteCloudBook(entry.key, fileSha256: entry.value.fileSha256);
+    }
+
+    // 应用远端墓碑：若本地还存在该书且墓碑 HLC 更新，则移除本地书籍与关联数据。
+    var deletedLocal = 0;
+    for (final entry in merged.entries) {
+      final bookId = entry.key;
+      final tomb = entry.value;
+      final local = await _db.bookDao.getById(bookId);
+      if (local == null || !_isNewer(tomb.hlc, local.hlc)) continue;
+      await _deleteLocalBook(local);
+      deletedLocal++;
+    }
+
+    if (cloudDirty) {
+      final encoded = jsonEncode(<String, dynamic>{
+        'v': 1,
+        'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        'books': {
+          for (final e in merged.entries)
+            e.key: <String, dynamic>{
+              'deletedAt': e.value.deletedAt,
+              'hlc': e.value.hlc,
+              if (e.value.fileSha256 != null && e.value.fileSha256!.isNotEmpty)
+                'fileSha256': e.value.fileSha256,
+            },
+        },
+      });
+      await _store.put(_tombstonesKey, utf8.encode(encoded));
+    }
+
+    return (tombstones: merged, deletedLocal: deletedLocal);
+  }
+
+  Future<void> _deleteLocalBook(BookRow local) async {
+    await _db.transaction(() async {
+      await (_db.delete(
+        _db.readingProgress,
+      )..where((t) => t.bookId.equals(local.id))).go();
+      await _db.deleteBookSessions(local.id);
+      await (_db.delete(
+        _db.chapters,
+      )..where((t) => t.bookId.equals(local.id))).go();
+      await (_db.delete(
+        _db.annotations,
+      )..where((t) => t.bookId.equals(local.id))).go();
+      await (_db.delete(
+        _db.bookmarks,
+      )..where((t) => t.bookId.equals(local.id))).go();
+      await (_db.delete(_db.books)..where((t) => t.id.equals(local.id))).go();
+      try {
+        await _db.customStatement('DELETE FROM book_fts WHERE book_id = ?', [
+          local.id,
+        ]);
+      } catch (_) {}
+    });
+    try {
+      final f = File(local.filePath);
+      if (await f.exists()) await f.delete();
+    } catch (_) {}
+    try {
+      final c = local.coverPath;
+      if (c != null && c.isNotEmpty) {
+        final f = File(c);
+        if (await f.exists()) await f.delete();
+      }
+    } catch (_) {}
+    bumpStatsRevision();
+  }
+
+  // ---- 分片拉取与合并（每本书唯一文件） ----
+
+  String? _bookIdFromShardKey(String key) {
+    final name = key.split('/').last;
+    if (!name.endsWith('.json')) return null;
+    return name.substring(0, name.length - '.json'.length);
+  }
+
+  Future<({int pulled, int applied, int skipped})> _pullShards({
+    required Map<String, _BookTombstone> tombstones,
+    required Set<String> forceMergeBooks,
     void Function(SyncProgress progress)? onProgress,
   }) async {
-    final ops = await _pendingOps();
-    final touched = <String>{};
-    var pushed = 0;
-    for (final op in ops) {
-      final title = await _bookTitleOfOp(op);
-      final what = _entityLabel(op.entity);
-      onProgress?.call(
-        SyncProgress(
-          title.isEmpty ? '正在上传本机改动' : '正在上传《$title》的$what',
-          pushed,
-          ops.length,
-        ),
-      );
-      // 书籍操作先把书源文件传到桶（内容寻址；已存在则跳过）
-      if (op.entity == 'book') {
-        await _uploadBookBlob(op.entityId);
+    var pulled = 0;
+    var applied = 0;
+    var skipped = 0;
+    var sessionsAdded = false;
+    try {
+      final entries = await _store.listDetailed(_shardsPrefix);
+      final watermarkRaw = await _stateOf(_kLastShardPullAt);
+      final watermark = int.tryParse(watermarkRaw ?? '') ?? 0;
+      final repairing = await _stateOf(_kContentRepair) != '1';
+      final cutoff = watermark - _pullLookbackMs;
+
+      final candidates = <({String key, int modifiedAtMs})>[];
+      for (final entry in entries) {
+        final bookId = _bookIdFromShardKey(entry.key);
+        if (bookId == null || bookId.isEmpty) continue;
+        final mustPull =
+            repairing ||
+            forceMergeBooks.contains(bookId) ||
+            entry.modifiedAtMs == 0 ||
+            entry.modifiedAtMs > cutoff;
+        if (!mustPull) {
+          skipped++;
+          continue;
+        }
+        candidates.add(entry);
       }
-      final wrapper = jsonEncode(<String, dynamic>{
-        'opId': op.opId,
-        'entity': op.entity,
-        'entityId': op.entityId,
-        'op': op.op,
-        'payload': op.payload,
-        'hlc': op.hlc,
-        'deviceId': _deviceId,
-        'createdAt': op.createdAt,
-      });
-      await _store.put('$_opsPrefix${op.opId}.json', utf8.encode(wrapper));
-      await (_db.update(_db.syncOps)..where((r) => r.seq.equals(op.seq))).write(
-        SyncOpsCompanion(
-          uploadedAt: Value(DateTime.now().millisecondsSinceEpoch),
-        ),
-      );
-      // 墓碑推上去后再清云端书源/封面/分片；失败下次同步重试。
-      if (op.entity == 'book' && op.op == 'delete') {
-        String? sha;
-        try {
-          final payload = jsonDecode(op.payload);
-          if (payload is Map) sha = payload['fileSha256'] as String?;
-        } catch (_) {}
-        await deleteCloudBook(op.entityId, fileSha256: sha);
+
+      var maxSeen = watermark;
+      var repairComplete = true;
+      final coverQueue = <String>[];
+
+      for (var i = 0; i < candidates.length; i += _kPullConcurrency) {
+        final chunk = candidates.sublist(
+          i,
+          i + _kPullConcurrency > candidates.length
+              ? candidates.length
+              : i + _kPullConcurrency,
+        );
+        final downloaded = await Future.wait(
+          chunk.map((entry) async => (entry, await _store.get(entry.key))),
+        );
+        for (final (entry, bytes) in downloaded) {
+          if (bytes == null) {
+            repairComplete = false;
+            continue;
+          }
+          pulled++;
+          if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
+          final shard = BookShard.decode(bytes);
+          if (shard == null) {
+            repairComplete = false;
+            continue;
+          }
+          final id = shard['bookId'] as String?;
+          if (id == null || id.isEmpty) continue;
+
+          // 若该书已被更新的墓碑删除，跳过残留分片，避免已删书籍复活。
+          final tomb = tombstones[id];
+          if (tomb != null) {
+            final booksRaw = shard['books'];
+            final shardHlc =
+                (booksRaw is List &&
+                    booksRaw.isNotEmpty &&
+                    booksRaw.first is Map)
+                ? (booksRaw.first as Map)['hlc'] as String? ?? ''
+                : '';
+            if (!_isNewer(shardHlc, tomb.hlc)) {
+              skipped++;
+              continue;
+            }
+          }
+
+          // 若本地已有旧书源文件，先记住旧路径以便内容替换时清理旧缓存。
+          final beforeRow = await _db
+              .customSelect(
+                'SELECT file_path, file_sha256 FROM books WHERE id = ?',
+                variables: [Variable.withString(id)],
+              )
+              .getSingleOrNull();
+          final oldPath = beforeRow?.data['file_path'] as String?;
+          final oldSha = beforeRow?.data['file_sha256'] as String? ?? '';
+
+          final res = await BookShard.merge(_db, shard);
+          if (res.sessionsAdded) sessionsAdded = true;
+          if (res.changed) {
+            applied++;
+            onProgress?.call(
+              SyncProgress(
+                '正在同步《${await _bookTitle(id)}》的阅读数据',
+                applied,
+                candidates.length,
+              ),
+            );
+            if (res.contentChanged && !res.isNewBook) {
+              await _resetLocalFileOnContentChange(id, oldPath, oldSha);
+            }
+            if (res.isNewBook) {
+              coverQueue.add(id);
+            }
+          } else {
+            skipped++;
+          }
+        }
       }
-      final bookId = _bookIdOfOp(op);
-      if (bookId != null) touched.add(bookId);
-      pushed++;
+
+      // 新书封面 12 路并发拉取
+      for (var i = 0; i < coverQueue.length; i += _kPullConcurrency) {
+        final chunk = coverQueue.sublist(
+          i,
+          i + _kPullConcurrency > coverQueue.length
+              ? coverQueue.length
+              : i + _kPullConcurrency,
+        );
+        await Future.wait(chunk.map(_ensureCoverForBook));
+      }
+
+      if (sessionsAdded) bumpStatsRevision();
+      if (maxSeen > watermark) {
+        await _setState(_kLastShardPullAt, '$maxSeen');
+      }
+      if (repairing && repairComplete) {
+        await _setState(_kContentRepair, '1');
+      }
+    } catch (_) {
+      // 分片拉取失败不阻塞其余同步阶段
     }
-    return (pushed: pushed, books: touched);
+    return (pulled: pulled, applied: applied, skipped: skipped);
   }
+
+  /// 覆盖导入导致 `file_sha256` 变化时，清掉旧书源路径并指向新计划路径，
+  /// 下次打开时按需下载新版书源。
+  Future<void> _resetLocalFileOnContentChange(
+    String bookId,
+    String? oldPath,
+    String oldSha,
+  ) async {
+    final row = await _db.bookDao.getById(bookId);
+    if (row == null || row.fileSha256 == oldSha) return;
+    final planned = _plannedBookPath(
+      bookId,
+      RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(row.fileSha256)
+          ? row.fileSha256
+          : null,
+    );
+    if (row.filePath != planned) {
+      await (_db.update(_db.books)..where((b) => b.id.equals(bookId))).write(
+        BooksCompanion(filePath: Value(planned)),
+      );
+    }
+    if (oldPath != null && oldPath.isNotEmpty && oldPath != planned) {
+      try {
+        final oldFile = File(oldPath);
+        if (await oldFile.exists()) await oldFile.delete();
+      } catch (_) {}
+    }
+  }
+
+  // ---- 分片上传（每本书唯一文件，8 路并发） ----
+
+  Future<({int books, int bytes, String? error})> _uploadShards(
+    Set<String> touched, {
+    void Function(SyncProgress progress)? onProgress,
+  }) async {
+    if (touched.isEmpty) return (books: 0, bytes: 0, error: null);
+    final list = touched.toList(growable: false);
+    var bytes = 0;
+    var done = 0;
+    for (var i = 0; i < list.length; i += _kPushConcurrency) {
+      final chunk = list.sublist(
+        i,
+        i + _kPushConcurrency > list.length
+            ? list.length
+            : i + _kPushConcurrency,
+      );
+      await Future.wait(
+        chunk.map((id) async {
+          try {
+            if (await _db.bookDao.getById(id) == null) return;
+            final shard = await BookShard.export(_db, id);
+            final data = BookShard.encode(shard);
+            await _store.put('$_shardsPrefix$id.json', data);
+            bytes += data.length;
+            done++;
+            onProgress?.call(
+              SyncProgress(
+                '正在上传《${await _bookTitle(id)}》的阅读数据',
+                done,
+                list.length,
+              ),
+            );
+          } catch (_) {
+            // 单本失败不影响其他书
+          }
+        }),
+      );
+    }
+    return (books: list.length, bytes: bytes, error: null);
+  }
+
+  // ---- 书源与封面 Blob ----
 
   /// 书源文件的桶 key（内容寻址；扩展名固定 .epub 仅为历史惯例）。
   String _bookBlobKey(String fileSha256) => '$_booksPrefix$fileSha256.epub';
 
   /// 封面的桶 key（按书 id；导入时写一次，之后不变）。
   String _coverBlobKey(String bookId) => '$_coversPrefix$bookId.jpg';
-
-  /// 把云端的封面拉到本地标准路径；本地已有或云端没有时返回 null/路径。
-  Future<String?> _downloadCover(String bookId) async {
-    final path = p.join(_libraryDir.path, 'covers', '$bookId.jpg');
-    final file = File(path);
-    if (await file.exists()) return path;
-    try {
-      final blob = await _store.get(_coverBlobKey(bookId));
-      if (blob == null) return null;
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(blob, flush: true);
-      return path;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// 分片应用后确保本地有封面（并把行里的 cover_path 指到本地文件）。
-  Future<void> _ensureCoverForBook(String bookId) async {
-    final row = await _db
-        .customSelect(
-          'SELECT cover_path FROM books WHERE id = ?',
-          variables: [Variable.withString(bookId)],
-        )
-        .getSingleOrNull();
-    if (row == null) return;
-    final current = row.data['cover_path'] as String?;
-    final local = await _downloadCover(bookId);
-    if (local == null || local == current) return;
-    await (_db.update(_db.books)..where((b) => b.id.equals(bookId))).write(
-      BooksCompanion(coverPath: Value(local)),
-    );
-  }
-
-  /// 本地有书、封面文件却不在时，从云端补回（旧版本拉取 / 清过缓存）。
-  Future<void> _restoreLocalCovers({
-    void Function(SyncProgress progress)? onProgress,
-  }) async {
-    try {
-      final rows = await _db
-          .customSelect(
-            'SELECT id, cover_path FROM books WHERE deleted_at IS NULL',
-          )
-          .get();
-      var done = 0;
-      for (final row in rows) {
-        final id = row.data['id'] as String? ?? '';
-        if (id.isEmpty) continue;
-        done++;
-        final current = row.data['cover_path'] as String?;
-        if (current != null &&
-            current.isNotEmpty &&
-            await File(current).exists()) {
-          continue;
-        }
-        onProgress?.call(
-          SyncProgress('正在同步《${await _bookTitle(id)}》的封面', done, rows.length),
-        );
-        await _ensureCoverForBook(id);
-      }
-    } catch (_) {
-      // 封面补拉失败不阻塞同步
-    }
-  }
 
   /// 上传书源文件（按 sha256 内容寻址）。
   Future<void> _uploadBookBlob(String bookId) async {
@@ -698,11 +724,10 @@ class SyncRepositoryImpl implements SyncRepository {
       if (fileSha256 != null && fileSha256.isNotEmpty) {
         await _store.delete(_bookBlobKey(fileSha256));
       }
-      // 封面与分片都按书 id 存放。
       await _store.delete(_coverBlobKey(bookId));
       await _store.delete('$_shardsPrefix$bookId.json');
     } catch (_) {
-      // 云端删除失败不影响本地删除；下次同步推送墓碑时会再次尝试
+      // 云端删除失败不影响本地删除
     }
   }
 
@@ -723,339 +748,179 @@ class SyncRepositoryImpl implements SyncRepository {
     }
   }
 
-  // ---- 拉取 ----
+  Future<String?> _downloadCover(String bookId) async {
+    final path = p.join(_libraryDir.path, 'covers', '$bookId.jpg');
+    final file = File(path);
+    if (await file.exists()) return path;
+    try {
+      final blob = await _store.get(_coverBlobKey(bookId));
+      if (blob == null) return null;
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(blob, flush: true);
+      return path;
+    } catch (_) {
+      return null;
+    }
+  }
 
-  /// 拉取云端 ops：**增量**——按对象的服务端修改时间过滤，只处理比上次
-  /// 拉取新的 op。已知 op 直接按对象 key（`ops/<opId>.json`）跳过，连下载
-  /// 都不做；只有真正要应用的 op 才报「正在同步《书名》」，避免看起来像
-  /// 「所有书都同步了一遍」。
-  ///
-  /// 水位线存 `sync.lastPullAt`（取已成功下载对象的最大修改时间），
-  /// 并回看 10 分钟兜底设备时钟偏差；opId 幂等比对改为一次性读出
-  /// 本地全部 opId（原来一条 op 一次 DB 查询）。
-  Future<({int pulled, int applied, int skipped})> _pull({
+  Future<void> _ensureCoverForBook(String bookId) async {
+    final row = await _db
+        .customSelect(
+          'SELECT cover_path FROM books WHERE id = ?',
+          variables: [Variable.withString(bookId)],
+        )
+        .getSingleOrNull();
+    if (row == null) return;
+    final current = row.data['cover_path'] as String?;
+    final local = await _downloadCover(bookId);
+    if (local == null || local == current) return;
+    await (_db.update(_db.books)..where((b) => b.id.equals(bookId))).write(
+      BooksCompanion(coverPath: Value(local)),
+    );
+  }
+
+  Future<void> _restoreLocalCovers({
+    Set<String>? existingCovers,
     void Function(SyncProgress progress)? onProgress,
   }) async {
-    final entries = await _store.listDetailed(_opsPrefix);
-    var pulled = 0;
-    var applied = 0;
-    var skipped = 0;
-    final watermarkRaw = await _stateOf(_kLastPullAt);
-    final watermark = int.tryParse(watermarkRaw ?? '') ?? 0;
-    final cutoff = watermark - _pullLookbackMs;
-    final known = await _knownOpIds();
-    var maxSeen = watermark;
-    for (final entry in entries) {
-      if (!entry.key.endsWith('.json')) continue;
-      // 修改时间取不到（0）时按「可能更新」处理，宁可多拉。
-      final isSession = _opIdFromKey(entry.key)?.startsWith('ses-') ?? false;
-      if (!isSession &&
-          entry.modifiedAtMs > 0 &&
-          entry.modifiedAtMs <= cutoff) {
-        continue;
+    try {
+      final rows = await _db
+          .customSelect(
+            'SELECT id, title, cover_path FROM books WHERE deleted_at IS NULL',
+          )
+          .get();
+      final missing = <(String id, String title)>[];
+      for (final row in rows) {
+        final id = row.data['id'] as String? ?? '';
+        if (id.isEmpty) continue;
+        final current = row.data['cover_path'] as String?;
+        if (current != null &&
+            current.isNotEmpty &&
+            await File(current).exists()) {
+          continue;
+        }
+        if (existingCovers != null &&
+            !existingCovers.contains(_coverBlobKey(id))) {
+          continue;
+        }
+        final title = row.data['title'] as String? ?? '';
+        missing.add((id, title));
       }
-      // 对象名就是 opId：已知 op 直接按 key 跳过，连下载都不做。
-      final keyOpId = _opIdFromKey(entry.key);
-      if (keyOpId != null && known.contains(keyOpId)) {
-        skipped++;
-        if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
-        continue;
+      var done = 0;
+      for (var i = 0; i < missing.length; i += _kPullConcurrency) {
+        final chunk = missing.sublist(
+          i,
+          i + _kPullConcurrency > missing.length
+              ? missing.length
+              : i + _kPullConcurrency,
+        );
+        await Future.wait(
+          chunk.map((item) async {
+            await _ensureCoverForBook(item.$1);
+            done++;
+            onProgress?.call(
+              SyncProgress(
+                item.$2.isEmpty ? '正在同步封面' : '正在同步《${item.$2}》的封面',
+                done,
+                missing.length,
+              ),
+            );
+          }),
+        );
       }
-      final bytes = await _store.get(entry.key);
-      if (bytes == null) continue; // 下载失败：不推进水位线，下次重试
-      pulled++;
-      if (entry.modifiedAtMs > maxSeen) maxSeen = entry.modifiedAtMs;
-      Map<String, dynamic> op;
-      try {
-        op = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-      } catch (_) {
-        continue; // 坏对象跳过，不阻塞其它操作
-      }
-      final opId = op['opId'] as String?;
-      if (opId == null) continue;
-      if (known.contains(opId)) {
-        skipped++;
-        continue;
-      }
-      final entityId = op['entityId'] as String? ?? '';
-      // 只给真正要应用的 op 报书名；已知 op 连标题都不查（以前每条都报，
-      // 看起来像「所有书都同步了一遍」）。
-      onProgress?.call(
-        SyncProgress(
-          entityId.isEmpty
-              ? '正在同步云端数据'
-              : '正在同步《${await _titleOfRemoteOp(op, entityId)}》'
-                    '的${_entityLabel(op['entity'] as String? ?? '')}',
-          pulled,
-          entries.length,
-        ),
-      );
-      await _applyRemoteOp(op);
-      await _db
-          .into(_db.syncOps)
-          .insert(
-            SyncOpsCompanion.insert(
-              opId: opId,
-              entity: op['entity'] as String? ?? 'unknown',
-              entityId: op['entityId'] as String? ?? '',
-              op: op['op'] as String? ?? 'upsert',
-              payload: op['payload'] as String? ?? '{}',
-              hlc: op['hlc'] as String? ?? _hlcClock.tick().encode(),
-              createdAt:
-                  (op['createdAt'] as num?)?.toInt() ??
-                  DateTime.now().millisecondsSinceEpoch,
-              // 远端来的 op 不是本机改动：用 0 标记，别再当成待上传/待传分片。
-              uploadedAt: const Value(0),
-            ),
-            mode: InsertMode.insertOrIgnore,
+    } catch (_) {
+      // 封面补拉失败不阻塞同步
+    }
+  }
+
+  Future<({int files, int bytes, String? error})> _backupLocalBlobs({
+    Set<String>? existingCovers,
+    void Function(SyncProgress progress)? onProgress,
+  }) async {
+    var files = 0;
+    var bytes = 0;
+    String? error;
+    try {
+      final existingBooks = (await _store.list(_booksPrefix)).toSet();
+      final covers =
+          existingCovers ?? (await _store.list(_coversPrefix)).toSet();
+      final rows = await _db
+          .customSelect(
+            'SELECT id, file_path, file_sha256, cover_path FROM books '
+            'WHERE deleted_at IS NULL',
+          )
+          .get();
+      var done = 0;
+      for (final row in rows) {
+        final id = row.data['id'] as String? ?? '';
+        if (id.isEmpty) continue;
+        done++;
+        final sha = row.data['file_sha256'] as String? ?? '';
+        if (sha.isNotEmpty) {
+          final key = _bookBlobKey(sha);
+          if (!existingBooks.contains(key)) {
+            onProgress?.call(
+              SyncProgress(
+                '正在上传《${await _bookTitle(id)}》的书籍',
+                done,
+                rows.length,
+              ),
+            );
+            try {
+              final data = await _readFileIfExists(
+                row.data['file_path'] as String?,
+              );
+              if (data != null) {
+                await _store.put(key, data);
+                existingBooks.add(key);
+                files++;
+                bytes += data.length;
+              }
+            } catch (e) {
+              error ??= describeStoreError(e);
+            }
+          }
+        }
+        final coverKey = _coverBlobKey(id);
+        if (!covers.contains(coverKey)) {
+          onProgress?.call(
+            SyncProgress('正在上传《${await _bookTitle(id)}》的封面', done, rows.length),
           );
-      known.add(opId);
-      applied++;
-    }
-    if (maxSeen > watermark) {
-      await _setState(_kLastPullAt, '$maxSeen');
-    }
-    return (pulled: pulled, applied: applied, skipped: skipped);
-  }
-
-  /// 本地 sync_ops 里已见过的全部 opId（一次查询，替代逐条 `_hasOp`）。
-  Future<Set<String>> _knownOpIds() async {
-    final rows = await _db.select(_db.syncOps).get();
-    return {
-      for (final row in rows)
-        if (row.opId.isNotEmpty) row.opId,
-    };
-  }
-
-  /// 从对象 key 取 opId（写入时固定为 `ops/<opId>.json`）。
-  String? _opIdFromKey(String key) {
-    final name = key.split('/').last;
-    if (!name.endsWith('.json')) return null;
-    return name.substring(0, name.length - '.json'.length);
-  }
-
-  /// 合并一条远端操作（整次调用包一层事务，实体级原子）。
-  Future<void> _applyRemoteOp(Map<String, dynamic> op) async {
-    final entity = op['entity'] as String? ?? '';
-    final payloadRaw = op['payload'] as String? ?? '{}';
-    final Map<String, dynamic> payload;
-    try {
-      payload = jsonDecode(payloadRaw) as Map<String, dynamic>;
-    } catch (_) {
-      return;
-    }
-    final remoteHlc = payload['hlc'] as String? ?? op['hlc'] as String? ?? '';
-    await _db.transaction(() async {
-      switch (entity) {
-        case 'book':
-          await _mergeBook(payload, remoteHlc);
-        case 'progress':
-          await _mergeProgress(payload, remoteHlc);
-        case 'annotation':
-          await _mergeAnnotation(payload, remoteHlc);
-        case 'bookmark':
-          await _mergeBookmark(payload, remoteHlc);
-        case 'session':
-          await _mergeSession(payload);
-        default:
-          break; // 未知实体（未来版本）静默跳过，向前兼容
-      }
-    });
-  }
-
-  /// 按会话 id 去重，在同一事务更新明细和按日统计。
-  Future<void> _mergeSession(Map<String, dynamic> payload) async {
-    final id = payload['id'] as String? ?? '';
-    final bookId = payload['bookId'] as String? ?? '';
-    final startedAt = (payload['startedAt'] as num?)?.toInt() ?? 0;
-    final endedAt = (payload['endedAt'] as num?)?.toInt() ?? 0;
-    final durationMs = (payload['durationMs'] as num?)?.toInt() ?? 0;
-    final charsRead = (payload['charsRead'] as num?)?.toInt() ?? 0;
-    final deviceId = payload['deviceId'] as String? ?? '';
-    if (id.isEmpty ||
-        durationMs <= 0 ||
-        startedAt <= 0 ||
-        endedAt <= startedAt) {
-      return;
-    }
-    final existing = await (_db.select(
-      _db.readingSessions,
-    )..where((r) => r.id.equals(id))).getSingleOrNull();
-    if (existing != null) return; // 幂等：同一会话只算一次
-    await _db.insertSessionWithStats(
-      ReadingSessionRow(
-        id: id,
-        bookId: bookId,
-        startedAt: startedAt,
-        endedAt: endedAt,
-        durationMs: durationMs,
-        charsRead: charsRead < 0 ? 0 : charsRead,
-        deviceId: deviceId,
-      ),
-    );
-    // 远端会话合并进当日聚合：通知可见的首页/统计页重拉
-    bumpStatsRevision();
-  }
-
-  // ---- 实体合并 ----
-
-  Future<void> _mergeBook(
-    Map<String, dynamic> payload,
-    String remoteHlc,
-  ) async {
-    // 删除墓碑：payload 只有 id/deletedAt/fileSha256（没有完整书籍字段），
-    // 不能走 bookFromJson。按 HLC 判断后删除本地整本书及关联数据。
-    final tombstoneId = payload['id'] as String?;
-    final deletedAt = (payload['deletedAt'] as num?)?.toInt();
-    if (tombstoneId != null && deletedAt != null && payload['title'] == null) {
-      final local = await _db.bookDao.getById(tombstoneId);
-      if (local == null || !_isNewer(remoteHlc, local.hlc)) return;
-      await (_db.delete(
-        _db.readingProgress,
-      )..where((t) => t.bookId.equals(tombstoneId))).go();
-      await _db.deleteBookSessions(tombstoneId);
-      await (_db.delete(
-        _db.chapters,
-      )..where((t) => t.bookId.equals(tombstoneId))).go();
-      await (_db.delete(
-        _db.annotations,
-      )..where((t) => t.bookId.equals(tombstoneId))).go();
-      await (_db.delete(
-        _db.bookmarks,
-      )..where((t) => t.bookId.equals(tombstoneId))).go();
-      await (_db.delete(
-        _db.books,
-      )..where((t) => t.id.equals(tombstoneId))).go();
-      try {
-        await _db.customStatement('DELETE FROM book_fts WHERE book_id = ?', [
-          tombstoneId,
-        ]);
-      } catch (_) {
-        // FTS 是派生表，删不掉不影响主流程
-      }
-      try {
-        final f = File(local.filePath);
-        if (await f.exists()) await f.delete();
-      } catch (_) {}
-      try {
-        final c = local.coverPath;
-        if (c != null && c.isNotEmpty) {
-          final f = File(c);
-          if (await f.exists()) await f.delete();
+          try {
+            final data = await _readFileIfExists(
+              row.data['cover_path'] as String?,
+            );
+            if (data != null) {
+              await _store.put(coverKey, data);
+              covers.add(coverKey);
+              files++;
+              bytes += data.length;
+            }
+          } catch (e) {
+            error ??= describeStoreError(e);
+          }
         }
-      } catch (_) {}
-      return;
-    }
-    final Book remote;
-    try {
-      remote = bookFromJson(payload);
-    } catch (_) {
-      return;
-    }
-    final local = await _db.bookDao.getById(remote.id);
-    if (local != null) {
-      // LWW：远端更新才覆盖元数据（书源文件保留本地路径）
-      if (_isNewer(remoteHlc, local.hlc)) {
-        final contentChanged =
-            remote.fileSha256 != local.fileSha256 &&
-            RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(remote.fileSha256);
-        if (contentChanged) {
-          await (_db.delete(
-            _db.chapters,
-          )..where((c) => c.bookId.equals(remote.id))).go();
-        }
-        await (_db.update(
-          _db.books,
-        )..where((r) => r.id.equals(remote.id))).write(
-          BooksCompanion(
-            fileSha256: Value(
-              contentChanged ? remote.fileSha256 : local.fileSha256,
-            ),
-            filePath: Value(
-              contentChanged
-                  ? _plannedBookPath(remote.id, remote.fileSha256)
-                  : local.filePath,
-            ),
-            fileSize: Value(contentChanged ? remote.fileSize : local.fileSize),
-            format: Value(contentChanged ? remote.format.name : local.format),
-            chapterCount: Value(
-              contentChanged ? remote.chapterCount : local.chapterCount,
-            ),
-            wordCount: Value(
-              contentChanged ? remote.wordCount : local.wordCount,
-            ),
-            title: Value(remote.title),
-            author: Value(remote.author),
-            language: Value(remote.language),
-            description: Value(remote.description),
-            updatedAt: Value(remote.updatedAt),
-            lastOpenedAt: Value(remote.lastOpenedAt),
-            finishedAt: Value(remote.finishedAt),
-            isFinished: Value(remote.isFinished),
-            readStatus: Value(remote.readStatus.name),
-            isArchived: Value(remote.isArchived),
-            rating: Value(remote.rating),
-            review: Value(remote.review),
-            tags: Value(remote.tags.isEmpty ? null : jsonEncode(remote.tags)),
-            category: Value(remote.category),
-            pinnedAt: Value(remote.pinnedAt),
-            // 旧设备不包含收藏字段，不应清掉本地收藏。
-            isFavorite: Value(
-              payload.containsKey('isFavorite')
-                  ? remote.isFavorite
-                  : local.isFavorite,
-            ),
-            // 同理：旧版本（v3.12.0 及以前）不带精排字段，不能把本机按书
-            // 打开的精排同步成关。
-            preciseTypesetting: Value(
-              payload.containsKey('preciseTypesetting')
-                  ? remote.preciseTypesetting
-                  : local.preciseTypesetting,
-            ),
-            deletedAt: Value(remote.deletedAt),
-            hlc: Value(remote.hlc),
-            deviceId: Value(remote.deviceId),
-          ),
-        );
       }
-      if (remote.deletedAt == null) await _ensureCoverForBook(remote.id);
-      return;
+    } catch (e) {
+      return (files: files, bytes: bytes, error: describeStoreError(e));
     }
-    // 本地没有：**按需下载**——同步只落书籍元数据（含封面），书源文件
-    // 留在云端；首次打开时由 `ensureBookFileLocal` 拉回。新设备同步
-    // 不再把所有书源文件一口气下载到本地（v2.30.0）。
-    if (remote.deletedAt != null) return; // 墓碑且本地无实体，无需处理
-    final bookPath = _plannedBookPath(remote.id);
-
-    // 封面：优先从桶拉（小文件，书架展示需要）；旧版本同步的远端路径
-    // 若在本机存在则兜底。
-    final downloadedCover = await _downloadCover(remote.id);
-    final remoteCover = remote.coverPath;
-    final coverPath =
-        downloadedCover ??
-        (remoteCover != null &&
-                remoteCover.isNotEmpty &&
-                await File(remoteCover).exists()
-            ? remoteCover
-            : null);
-
-    await _db
-        .into(_db.books)
-        .insert(
-          _bookRowCompanion(remote, bookPath, coverPath: coverPath),
-          mode: InsertMode.insertOrIgnore,
-        );
+    return (files: files, bytes: bytes, error: error);
   }
 
-  /// 本地书源文件的计划路径（按需下载时落在这里）。
-  String _plannedBookPath(String bookId, [String? sha]) => p.join(
-    _libraryDir.path,
-    'books',
-    sha == null ? '$bookId.epub' : '${bookId}_$sha.epub',
-  );
+  Future<Uint8List?> _readFileIfExists(String? path) async {
+    if (path == null || path.isEmpty) return null;
+    final file = File(path);
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
 
-  /// 归一化云端书籍的本地路径：分片/远端带来的 `file_path` 是别的设备
-  /// 上的路径，本机文件不在时改写为本机计划路径，按需下载才落对地方。
+  String _plannedBookPath(String bookId, [String? sha]) {
+    final name = sha != null && sha.isNotEmpty ? '${bookId}_$sha.epub' : '$bookId.epub';
+    return p.join(_libraryDir.path, 'books', name);
+  }
+
+  /// 归一化云端书籍的本地路径：分片带来的 `file_path` 是别的设备路径，
+  /// 本机文件不在时改写为本机计划路径，按需下载才落对地方。
   Future<void> _normalizeCloudBookPaths() async {
     try {
       final rows = await _db
@@ -1067,216 +932,29 @@ class SyncRepositoryImpl implements SyncRepository {
         final id = row.data['id'] as String? ?? '';
         if (id.isEmpty) continue;
         final path = row.data['file_path'] as String? ?? '';
-        if (path.isEmpty) {
-          await (_db.update(_db.books)..where((b) => b.id.equals(id))).write(
-            BooksCompanion(filePath: Value(_plannedBookPath(id))),
-          );
-          continue;
-        }
-        if (await File(path).exists()) continue;
         final sha = row.data['file_sha256'] as String? ?? '';
         final planned = _plannedBookPath(
           id,
           RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(sha) ? sha : null,
         );
+        if (path.isEmpty) {
+          await (_db.update(_db.books)..where((b) => b.id.equals(id))).write(
+            BooksCompanion(filePath: Value(planned)),
+          );
+          continue;
+        }
+        final insideLibrary = p.isWithin(_libraryDir.path, path);
+        if (insideLibrary && await File(path).exists()) continue;
         if (path == planned) continue;
         await (_db.update(_db.books)..where((b) => b.id.equals(id))).write(
           BooksCompanion(filePath: Value(planned)),
         );
       }
-    } catch (_) {
-      // 归一化失败不阻塞同步（下次同步再试）
-    }
+    } catch (_) {}
   }
 
-  BooksCompanion _bookRowCompanion(
-    Book b,
-    String filePath, {
-    String? coverPath,
-  }) => BooksCompanion.insert(
-    id: b.id,
-    title: b.title,
-    author: Value(b.author),
-    series: Value(b.series),
-    seriesIndex: Value(b.seriesIndex),
-    language: Value(b.language),
-    description: Value(b.description),
-    format: b.format.name,
-    filePath: filePath,
-    fileSha256: b.fileSha256,
-    fileSize: b.fileSize,
-    coverPath: Value(coverPath),
-    chapterCount: Value(b.chapterCount),
-    wordCount: Value(b.wordCount),
-    addedAt: b.addedAt,
-    updatedAt: b.updatedAt,
-    lastOpenedAt: Value(b.lastOpenedAt),
-    finishedAt: Value(b.finishedAt),
-    isFinished: Value(b.isFinished),
-    readStatus: Value(b.readStatus.name),
-    isArchived: Value(b.isArchived),
-    rating: Value(b.rating),
-    review: Value(b.review),
-    tags: Value(b.tags.isEmpty ? null : jsonEncode(b.tags)),
-    category: Value(b.category),
-    pinnedAt: Value(b.pinnedAt),
-    isFavorite: Value(b.isFavorite),
-    preciseTypesetting: Value(b.preciseTypesetting),
-    deletedAt: Value(b.deletedAt),
-    metaJson: Value(b.metaJson),
-    hlc: b.hlc,
-    deviceId: b.deviceId,
-  );
+  // ---- 资源与设置同步 ----
 
-  Future<void> _mergeProgress(
-    Map<String, dynamic> payload,
-    String remoteHlc,
-  ) async {
-    final bookId = payload['bookId'] as String?;
-    if (bookId == null) return;
-    final remotePercent = (payload['percent'] as num?)?.toDouble() ?? 0;
-    final remoteFurthest =
-        (payload['furthestPercent'] as num?)?.toDouble() ?? 0;
-    final local = await _db.progressDao.getForBook(bookId);
-
-    if (local == null) {
-      await _db.progressDao.upsert(
-        ReadingProgressRow(
-          bookId: bookId,
-          locator: payload['locator'] as String? ?? '{}',
-          percent: remotePercent,
-          furthestLocator: payload['furthestLocator'] as String?,
-          furthestPercent: remoteFurthest,
-          updatedAt:
-              (payload['createdAt'] as num?)?.toInt() ??
-              DateTime.now().millisecondsSinceEpoch,
-          hlc: remoteHlc,
-          deviceId: payload['deviceId'] as String? ?? '',
-        ),
-      );
-      return;
-    }
-
-    // 当前进度 LWW
-    final lww = _isNewer(remoteHlc, local.hlc);
-    // 最远进度取 max，永不回退
-    final takeFurthest = remoteFurthest > local.furthestPercent;
-    if (!lww && !takeFurthest) return;
-    await _db.progressDao.upsert(
-      local.copyWith(
-        locator: lww
-            ? (payload['locator'] as String? ?? local.locator)
-            : local.locator,
-        percent: lww ? remotePercent : local.percent,
-        furthestLocator: Value(
-          takeFurthest
-              ? (payload['furthestLocator'] as String? ?? local.furthestLocator)
-              : local.furthestLocator,
-        ),
-        furthestPercent: takeFurthest ? remoteFurthest : local.furthestPercent,
-        hlc: lww ? remoteHlc : local.hlc,
-        deviceId: lww
-            ? (payload['deviceId'] as String? ?? local.deviceId)
-            : local.deviceId,
-      ),
-    );
-  }
-
-  Future<void> _mergeAnnotation(
-    Map<String, dynamic> payload,
-    String remoteHlc,
-  ) async {
-    final id = payload['id'] as String?;
-    final bookId = payload['bookId'] as String?;
-    if (id == null || bookId == null) return;
-    final existing = await _annotationById(id);
-    if (existing != null && !_isNewer(remoteHlc, existing.hlc)) return;
-    final deleted = payload['deletedAt'] as num?;
-    await _db
-        .into(_db.annotations)
-        .insertOnConflictUpdate(
-          AnnotationRow(
-            id: id,
-            bookId: bookId,
-            type: payload['type'] as String? ?? 'highlight',
-            color: payload['color'] as String? ?? 'yellow',
-            locatorStart: payload['locatorStart'] as String? ?? '{}',
-            locatorEnd: payload['locatorEnd'] as String? ?? '{}',
-            quotedText: payload['quotedText'] as String?,
-            note: payload['note'] as String?,
-            createdAt:
-                (payload['createdAt'] as num?)?.toInt() ??
-                DateTime.now().millisecondsSinceEpoch,
-            updatedAt:
-                (payload['createdAt'] as num?)?.toInt() ??
-                DateTime.now().millisecondsSinceEpoch,
-            deletedAt: deleted?.toInt(),
-            hlc: remoteHlc,
-            deviceId: payload['deviceId'] as String? ?? '',
-          ),
-        );
-  }
-
-  Future<void> _mergeBookmark(
-    Map<String, dynamic> payload,
-    String remoteHlc,
-  ) async {
-    final id = payload['id'] as String?;
-    final bookId = payload['bookId'] as String?;
-    if (id == null || bookId == null) return;
-    final existing = await _bookmarkById(id);
-    if (existing != null && !_isNewer(remoteHlc, existing.hlc)) return;
-    final deleted = payload['deletedAt'] as num?;
-    await _db
-        .into(_db.bookmarks)
-        .insertOnConflictUpdate(
-          BookmarkRow(
-            id: id,
-            bookId: bookId,
-            locator: payload['locator'] as String? ?? '{}',
-            label: payload['label'] as String?,
-            createdAt:
-                (payload['createdAt'] as num?)?.toInt() ??
-                DateTime.now().millisecondsSinceEpoch,
-            deletedAt: deleted?.toInt(),
-            hlc: remoteHlc,
-            deviceId: payload['deviceId'] as String? ?? '',
-          ),
-        );
-  }
-
-  // ---- 内部工具 ----
-
-  Future<List<SyncOpRow>> _pendingOps() =>
-      (_db.select(_db.syncOps)
-            ..where((r) => r.uploadedAt.isNull())
-            ..orderBy([(r) => OrderingTerm.asc(r.seq)]))
-          .get();
-
-  Future<AnnotationRow?> _annotationById(String id) => (_db.select(
-    _db.annotations,
-  )..where((r) => r.id.equals(id))).getSingleOrNull();
-
-  Future<BookmarkRow?> _bookmarkById(String id) => (_db.select(
-    _db.bookmarks,
-  )..where((r) => r.id.equals(id))).getSingleOrNull();
-
-  /// 同步进度里的「在同步什么」：书籍信息 / 阅读进度 / 笔记 / 书签 /
-  /// 阅读时长。
-  String _entityLabel(String entity) => switch (entity) {
-    'book' => '书籍信息',
-    'progress' => '阅读进度',
-    'annotation' => '笔记',
-    'bookmark' => '书签',
-    'session' => '阅读时长',
-    _ => '阅读数据',
-  };
-
-  /// 同步自定义阅读字体（字体文件 + 清单）。
-  ///
-  /// 字体不是书籍数据，不进 `sync_ops`：上传按 sha256 内容寻址，清单放在
-  /// `spaces/<空间>/fonts/manifest.json`；拉取侧补进本机字体目录与 prefs
-  /// `reader.fonts`，`ReaderFontsController` 同步后刷新即可选到。
   Future<FontSyncResult> _syncFonts({
     void Function(SyncProgress progress)? onProgress,
   }) async {
@@ -1295,7 +973,6 @@ class SyncRepositoryImpl implements SyncRepository {
     }
   }
 
-  /// 背景图也走同步：spaces/<空间>/backgrounds/* + manifest。
   Future<BackgroundSyncResult> _syncBackgrounds({
     void Function(SyncProgress progress)? onProgress,
   }) async {
@@ -1312,10 +989,6 @@ class SyncRepositoryImpl implements SyncRepository {
     }
   }
 
-  /// 背景音乐（导入音频）也走同步：spaces/<空间>/music/* + manifest。
-  ///
-  /// 音频落在应用支持目录 `music/`，与 `AudioLibraryController` 同目录同
-  /// prefs 清单；内置曲目在 APK 里，不参与同步。
   Future<AudioSyncResult> _syncAudios({
     void Function(SyncProgress progress)? onProgress,
   }) async {
@@ -1334,9 +1007,6 @@ class SyncRepositoryImpl implements SyncRepository {
     }
   }
 
-  /// 自定义阅读主题清单也走同步（`spaces/<空间>/themes.json`）。
-  ///
-  /// 背景图必须已经同步过：主题里只存图片文件名，本机路径在这里还原。
   Future<ThemeSyncResult> _syncThemes() async {
     try {
       final docs = await getApplicationDocumentsDirectory();
@@ -1353,10 +1023,16 @@ class SyncRepositoryImpl implements SyncRepository {
     }
   }
 
-  /// 书名缓存（同步进度文案用；一次同步内同一本书只查一次）。
+  // ---- 内部工具 ----
+
+  Future<List<SyncOpRow>> _pendingOps() =>
+      (_db.select(_db.syncOps)
+            ..where((r) => r.uploadedAt.isNull())
+            ..orderBy([(r) => OrderingTerm.asc(r.seq)]))
+          .get();
+
   final Map<String, String> _titleCache = <String, String>{};
 
-  /// 取书名；查不到回退成 id 前 6 位，保证进度文案不空白。
   Future<String> _bookTitle(String id) async {
     if (id.isEmpty) return '';
     final cached = _titleCache[id];
@@ -1370,9 +1046,7 @@ class SyncRepositoryImpl implements SyncRepository {
           )
           .getSingleOrNull();
       title = row?.data['title'] as String? ?? '';
-    } catch (_) {
-      // 查不到就用 id
-    }
+    } catch (_) {}
     if (title.isEmpty) {
       title = id.length > 6 ? id.substring(0, 6) : id;
     }
@@ -1380,42 +1054,6 @@ class SyncRepositoryImpl implements SyncRepository {
     return title;
   }
 
-  /// 一条同步 op 涉及的书名（书籍操作直接用 entityId，其它取 payload.bookId）。
-  Future<String> _bookTitleOfOp(SyncOpRow op) async {
-    if (op.entity == 'book') return _bookTitle(op.entityId);
-    try {
-      final payload = jsonDecode(op.payload);
-      final id = payload is Map ? payload['bookId'] as String? : null;
-      if (id != null && id.isNotEmpty) return _bookTitle(id);
-    } catch (_) {
-      // payload 不是 JSON：没有书名
-    }
-    return '';
-  }
-
-  /// 远端 op 的书名：op 里带标题就用它（本地还没建书时也能显示）。
-  Future<String> _titleOfRemoteOp(
-    Map<String, dynamic> op,
-    String entityId,
-  ) async {
-    if (op['entity'] == 'book') {
-      final raw = op['payload'];
-      if (raw is String) {
-        try {
-          final payload = jsonDecode(raw);
-          if (payload is Map && payload['title'] is String) {
-            final title = (payload['title'] as String).trim();
-            if (title.isNotEmpty) return title;
-          }
-        } catch (_) {
-          // 坏 payload：退回查库
-        }
-      }
-    }
-    return _bookTitle(entityId);
-  }
-
-  /// HLC 字符串定宽可排序：比较即时间序。
   bool _isNewer(String remote, String local) =>
       remote.isNotEmpty && remote.compareTo(local) > 0;
 
@@ -1435,4 +1073,16 @@ class SyncRepositoryImpl implements SyncRepository {
   Future<void> _ensureDirs() async {
     await Directory(p.join(_libraryDir.path, 'books')).create(recursive: true);
   }
+}
+
+class _BookTombstone {
+  const _BookTombstone({
+    required this.deletedAt,
+    required this.hlc,
+    this.fileSha256,
+  });
+
+  final int deletedAt;
+  final String hlc;
+  final String? fileSha256;
 }

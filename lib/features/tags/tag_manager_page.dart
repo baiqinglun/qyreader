@@ -7,6 +7,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/widgets/app_progress.dart';
 import '../../app/providers.dart';
 import '../../app/theme/motion.dart';
 import '../shelf/widgets/tag_capsule.dart';
@@ -242,7 +243,7 @@ class _TagManagerPageState extends ConsumerState<TagManagerPage> {
       ),
       body: Column(
         children: [
-          if (_busy) const LinearProgressIndicator(minHeight: 2),
+          if (_busy) const AppProgressBar(minHeight: 2),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: SizedBox(

@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/features/reader/tts/tts_page.dart';
 import 'package:qy_reader/features/reader/tts/tts_playback.dart';
 import 'package:qy_reader/features/reader/tts/tts_settings.dart';
+import 'package:qy_reader/features/shelf/shelf_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 伪造「正在朗读」的全局控制器状态（真实控制器需要平台通道）。
@@ -45,12 +46,42 @@ void main() {
   }) async {
     await tester.pumpWidget(
       ProviderScope(
-        overrides: overrides,
+        overrides: [
+          shelfItemsProvider.overrideWith((ref) => Stream.value([])),
+          ...overrides,
+        ],
         child: MaterialApp(home: TtsPage(bookId: 'b1')),
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
   }
+
+  testWidgets('竖屏和短横屏保留封面、文稿及播放控制', (tester) async {
+    addTearDown(tester.view.reset);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    await pumpPage(
+      tester,
+      overrides: [ttsPlaybackProvider.overrideWith(_FakePlayingTts.new)],
+    );
+    for (final size in [
+      const Size(320, 640),
+      const Size(640, 320),
+      const Size(568, 320),
+    ]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      if (size.width != 568) {
+        expect(find.byKey(const ValueKey('tts-cover')), findsOneWidget);
+      }
+      expect(
+        find.byKey(const ValueKey('tts-page-play')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.text('第二句话。'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+  });
 
   testWidgets('空闲态：空文稿提示 + 播放键 + 无回到书籍按钮', (tester) async {
     await pumpPage(tester);
@@ -79,6 +110,7 @@ void main() {
       overrides: [ttsPlaybackProvider.overrideWith(_FakePlayingTts.new)],
     );
 
+    expect(find.byKey(const ValueKey('tts-cover')), findsOneWidget);
     expect(find.text('测试的书'), findsWidgets); // 页头
     expect(find.text('第一句话。'), findsOneWidget);
     expect(find.text('第二句话。'), findsOneWidget);
