@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../app/open_with.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart' show kShelfPath, readerPath, pageRouteObserver;
+import '../../app/system_ui.dart';
 import 'home_page.dart';
 import 'home_tabs.dart';
 import 'widgets/floating_nav_bar.dart';
@@ -48,6 +49,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with RouteAware {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    AppSystemUi.updateAppBrightness(Theme.of(context).brightness);
     final route = ModalRoute.of(context);
     if (route is PageRoute<dynamic>) pageRouteObserver.subscribe(this, route);
   }
@@ -55,6 +57,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with RouteAware {
   @override
   void didPopNext() {
     setState(() => _shownTick++);
+    if (!AppSystemUi.isImmersive) {
+      AppSystemUi.restoreNormal(brightness: Theme.of(context).brightness);
+    }
   }
 
   @override
@@ -204,16 +209,10 @@ class AdaptiveHomeNavigation extends StatelessWidget {
               child: FloatingNavBar(index: index, onSelect: onSelect),
             ),
     );
-    // 仅覆盖主框架下沿，阅读、听书等独立路由自行控制系统栏。
+    // 主框架显式声明完整系统栏样式（状态栏 + 导航栏），
+    // 防止从沉浸式阅读页返回时顶部状态栏样式或亮度未恢复。
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarDividerColor: Colors.transparent,
-        systemNavigationBarContrastEnforced: false,
-        systemNavigationBarIconBrightness: scheme.brightness == Brightness.dark
-            ? Brightness.light
-            : Brightness.dark,
-      ),
+      value: AppSystemUi.normalOverlayStyle(scheme.brightness),
       child: scaffold,
     );
   }

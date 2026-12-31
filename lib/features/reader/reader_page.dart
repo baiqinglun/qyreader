@@ -20,7 +20,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
-    show Clipboard, ClipboardData, MethodChannel, SystemChrome, SystemUiMode;
+    show Clipboard, ClipboardData, MethodChannel;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -32,6 +32,7 @@ import '../../core/widgets/app_sheet.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart'
     show readerSearchPath, readerTtsPath, routeObserver;
+import '../../app/system_ui.dart';
 import '../../app/theme/reading_theme.dart';
 import '../../core/locator.dart';
 import '../../domain/entities/annotation.dart';
@@ -428,7 +429,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     // （dispose 时清除，主动退出不会误恢复）。
     unawaited(markReaderActive(widget.bookId));
     // 沉浸式 + 常亮（阅读页）
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    AppSystemUi.enterImmersive(this);
     unawaited(
       _screenChannel.invokeMethod<void>('keepAwake', true).catchError((_) {}),
     );
@@ -603,7 +604,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     liveReaderMarginPreview.value = null;
     ref.read(liveReaderMarginsProvider.notifier).state = null;
     WidgetsBinding.instance.removeObserver(this);
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    AppSystemUi.exitImmersive(this);
     unawaited(
       _screenChannel.invokeMethod<void>('keepAwake', false).catchError((_) {}),
     );
@@ -1832,6 +1833,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   Future<void> _onBack() async {
     if (_exiting) return;
     _exiting = true;
+    // 退出动作开始时立即恢复系统栏，避免 900ms 退场动画期间仍停留在沉浸式。
+    AppSystemUi.exitImmersive(this);
     liveReaderTypesetPreview.value = null;
     // 退出前先取一次最终位置（见 _captureFinalPosition）。
     await _captureFinalPosition();
@@ -2584,9 +2587,15 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
   /// 全书搜索入口。
   Future<void> _openSearch() async {
-    final hit = await context.push<BookSearchHit>(
-      readerSearchPath(widget.bookId),
-    );
+    AppSystemUi.exitImmersive(this);
+    final BookSearchHit? hit;
+    try {
+      hit = await context.push<BookSearchHit>(
+        readerSearchPath(widget.bookId),
+      );
+    } finally {
+      if (mounted && !_exiting) AppSystemUi.enterImmersive(this);
+    }
     if (hit == null || !mounted) return;
     // 原生阅读面没有 WebView bridge：按命中章 + 章内偏移跳，不再只跳到章首
     //（旧代码只调 bridge.gotoHref，原生模式点搜索结果没反应）。
@@ -2677,7 +2686,12 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   }
 
   Future<void> _openTtsPage() async {
-    await context.push(readerTtsPath(widget.bookId));
+    AppSystemUi.exitImmersive(this);
+    try {
+      await context.push(readerTtsPath(widget.bookId));
+    } finally {
+      if (mounted && !_exiting) AppSystemUi.enterImmersive(this);
+    }
   }
 
   /// 定位到正在朗读的句（浮动「定位」按钮；章节不同先跳章）。
@@ -2831,9 +2845,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
           _activeAnnotation == null,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) {
-          // 退出那一刻就结算会话：HomeShell 的 didPopNext 会在 pop 瞬间
-          // 重建首页/统计并重拉数据，等 dispose（退场动画结束后）才 flush
-          // 的话，返回首页读到的是结算前的旧数字（v2.48.2 修）。
+          // 退出那一刻就恢复系统栏并结算会话：HomeShell 的 didPopNext 会在
+          // pop 瞬间重建首页/统计并重拉数据，等 dispose（退场动画结束后）
+          // 才处理的话，返回过程中状态栏仍隐藏且首页读到结算前旧数字。
+          AppSystemUi.exitImmersive(this);
           _readerCovered = true;
           unawaited(_session?.flush());
           return;
