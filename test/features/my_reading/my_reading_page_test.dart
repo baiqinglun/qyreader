@@ -107,7 +107,8 @@ void main() {
     expect(find.text('2026年'), findsOneWidget);
     expect(find.text('11月'), findsOneWidget);
     expect(find.text('读到 0.8%'), findsOneWidget);
-    expect(find.text('11月开始阅读 · 519 字 · 38 秒'), findsOneWidget);
+    final startPrefix = DateTime.now().year == 2026 ? '11月' : '2026年11月';
+    expect(find.text('$startPrefix开始阅读 · 519 字 · 38 秒'), findsOneWidget);
     expect(find.text('2026年10月读完'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('my-reading-filter-reading')));

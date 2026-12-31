@@ -10,12 +10,6 @@ import 'package:qy_reader/core/db/app_database.dart';
 import 'package:qy_reader/core/hlc.dart';
 import 'package:qy_reader/data/repositories/stats_repository_impl.dart';
 
-/// 今天正午：与其它统计测试一致，避免午夜跨日影响。
-DateTime _todayNoon() {
-  final now = DateTime.now();
-  return DateTime(now.year, now.month, now.day, 12);
-}
-
 void main() {
   late AppDatabase db;
   late StatsRepositoryImpl repo;
@@ -137,7 +131,7 @@ void main() {
   });
 
   test('按书聚合：时长降序 + 已删除书给占位标题', () async {
-    final ms = _todayNoon().millisecondsSinceEpoch;
+    final ms = DateTime(2026, 4, 1, 12).millisecondsSinceEpoch;
     await addBook(
       id: 'b2',
       title: '长书',
