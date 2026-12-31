@@ -7,6 +7,9 @@ import '../entities/book.dart';
 
 /// 书籍仓储。
 abstract interface class BookRepository {
+  /// 原子替换已校验的 JPEG 封面，旧路径已变化时拒绝覆盖。
+  Future<void> replaceCover(Book book, List<int> jpeg);
+
   /// 监听书架（未删除书籍，按最近打开排序）。
   Stream<List<ShelfItem>> watchShelf();
 

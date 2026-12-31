@@ -67,6 +67,16 @@ class BookDao extends DatabaseAccessor<AppDatabase> with _$BookDaoMixin {
     });
   }
 
+  /// 监听已从书架移除但保留了笔记的归档书籍（按最近更新时间降序）。
+  Stream<List<BookRow>> watchArchivedForNotes() =>
+      (select(books)..where(
+            (b) => b.deletedAt.isNotNull() & b.isArchived.equals(true),
+          ))
+          .watch()
+          .map(
+            (rows) => rows..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)),
+          );
+
   /// 按内容哈希查书（导入去重）。
   Future<BookRow?> findBySha256(String sha256) =>
       (select(books)..where((b) => b.fileSha256.equals(sha256)))

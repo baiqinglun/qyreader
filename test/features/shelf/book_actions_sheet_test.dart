@@ -48,6 +48,7 @@ void main() {
       100,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('添加到收藏'));
     await tester.pumpAndSettle();
     expect(result, BookShelfAction.favorite);
@@ -90,6 +91,19 @@ void main() {
     await tester.tap(find.text('覆盖导入'));
     await tester.pumpAndSettle();
     expect(result, BookShelfAction.overwriteImport);
+
+    await tester.tap(find.text('打开菜单'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('从豆瓣获取封面'));
+    await tester.pumpAndSettle();
+    expect(result, BookShelfAction.doubanCover);
+
+    await tester.tap(find.text('打开菜单'));
+    await tester.pumpAndSettle();
+    expect(find.text('从本地选择封面'), findsOneWidget);
+    await tester.tap(find.text('从本地选择封面'));
+    await tester.pumpAndSettle();
+    expect(result, BookShelfAction.localCover);
   });
 
   testWidgets('长按菜单有「导出 / 导入阅读数据」并返回对应动作', (tester) async {

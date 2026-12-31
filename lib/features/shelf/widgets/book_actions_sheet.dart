@@ -25,6 +25,11 @@ enum BookShelfAction {
   /// 编辑信息（进书籍详情页）。
   edit,
 
+  doubanCover,
+
+  /// 从本地选择图片更换封面。
+  localCover,
+
   /// 覆盖导入：用新的书源替换正文，保留笔记与进度。
   overwriteImport,
 
@@ -144,6 +149,20 @@ class _BookActionsSheet extends ConsumerWidget {
                     fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.edit),
+                  ),
+                  _ActionTile(
+                    icon: Icons.image_search_outlined,
+                    label: '从豆瓣获取封面',
+                    fg: fg,
+                    onTap: () =>
+                        Navigator.of(context).pop(BookShelfAction.doubanCover),
+                  ),
+                  _ActionTile(
+                    icon: Icons.photo_library_outlined,
+                    label: '从本地选择封面',
+                    fg: fg,
+                    onTap: () =>
+                        Navigator.of(context).pop(BookShelfAction.localCover),
                   ),
                   _ActionTile(
                     icon: Icons.swap_horiz,
@@ -466,17 +485,20 @@ Future<bool> confirmDeleteBook(
 
   final messenger = ScaffoldMessenger.of(context);
   try {
+    final deleteAll = choice == _DeleteChoice.deleteAll;
     await repo.deleteBook(
       book.id,
-      deleteAnnotations: choice == _DeleteChoice.deleteAll,
+      deleteAnnotations: deleteAll,
     );
-    // 删除书 = 云端书源 + 封面 + 分片一起删除；同步未配置/网络失败时
-    // 静默跳过，下次同步推送墓碑时还会重试一次清理。
-    try {
-      final sync = await ref.read(syncRepositoryProvider.future);
-      await sync.deleteCloudBook(book.id, fileSha256: book.fileSha256);
-    } catch (_) {
-      // 云端清理失败不影响本地删除
+    // 仅「删除全部」清理云端分片/书源/封面；保留笔记时分片仍承载划线与书签，
+    // 由同步引擎以软删归档状态传播给对端。
+    if (deleteAll) {
+      try {
+        final sync = await ref.read(syncRepositoryProvider.future);
+        await sync.deleteCloudBook(book.id, fileSha256: book.fileSha256);
+      } catch (_) {
+        // 云端清理失败不影响本地删除
+      }
     }
     messenger.showSnackBar(SnackBar(content: Text('已删除《${book.title}》')));
     return true;

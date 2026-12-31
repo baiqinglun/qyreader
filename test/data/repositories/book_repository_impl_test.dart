@@ -57,6 +57,54 @@ void main() {
     await tempDir.delete(recursive: true);
   });
 
+  test('重开磁盘数据库后仍能读取替换封面', () async {
+    final file = File('${tempDir.path}/covers.sqlite');
+    Future<void> reopen() async {
+      await db.close();
+      db = AppDatabase(NativeDatabase(file));
+      repo = BookRepositoryImpl(
+        db: db,
+        hlcClock: HlcClock(deviceId: 'testdev1'),
+        deviceId: 'testdev1',
+        libraryDir: tempDir,
+      );
+    }
+
+    await reopen();
+    final book = (await repo.importFromFile(epubFile.path)).when(
+      ok: (b) => b,
+      failure: (e) => throw StateError('$e'),
+    );
+    await repo.replaceCover(book, [1, 2, 3]);
+    await reopen();
+    final persisted = (await repo.watchShelf().first).single.book;
+    expect(persisted.id, book.id);
+    expect(await File(persisted.coverPath!).readAsBytes(), [1, 2, 3]);
+  });
+
+  test('更换封面仅改变路径，通知书架，拒绝过期预览并回滚写入失败', () async {
+    final book = (await repo.importFromFile(epubFile.path)).when(
+      ok: (b) => b,
+      failure: (e) => throw StateError('$e'),
+    );
+    final refreshed = repo.watchShelf().map((s) => s.single.book)
+        .firstWhere((b) => b.coverPath != book.coverPath);
+    await repo.replaceCover(book, [1, 2, 3]);
+    final current = await refreshed;
+    expect(current, book.copyWith(coverPath: current.coverPath));
+    expect(await repo.getById(book.id), current);
+    await expectLater(repo.replaceCover(book, [4]), throwsStateError);
+    await db.customStatement(
+      'CREATE TRIGGER reject_cover BEFORE UPDATE OF cover_path ON books '
+      "BEGIN SELECT RAISE(ABORT, 'failure'); END",
+    );
+    await expectLater(repo.replaceCover(current, [5]), throwsA(anything));
+    expect(await repo.getById(book.id), current);
+    final file = File(current.coverPath!);
+    expect(await file.readAsBytes(), [1, 2, 3]);
+    expect(await file.parent.list().length, 1);
+  });
+
   test('审批同时改分类与标签时保护已编辑字段，写入失败整本回滚', () async {
     final result = await repo.importFromFile(epubFile.path);
     final book = result.when(
