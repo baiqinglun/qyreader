@@ -9,13 +9,14 @@ import 'package:qy_reader/features/reader/reader_settings.dart';
 import 'package:qy_reader/features/reader/widgets/footnote_bubble.dart';
 
 void main() {
-  for (final cross in [false, true]) {
-    testWidgets('${cross ? "跨章" : "同章"}跳转、返回中间页与留在此处', (tester) async {
+  for (final (cross, precise) in [(false, false), (true, false), (true, true)]) {
+    testWidgets('${cross ? "跨章" : "同章"}跳转、返回中间页与留在此处（精排 $precise）', (tester) async {
       tester.view.physicalSize = const Size(360, 560);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final key = GlobalKey<NativeReaderViewState>();
-      final text = '${"甲乙丙丁" * 180}①${"戊己庚辛" * 200}注释内容';
+      final prefix = precise ? '他说：“《春天》。”她笑了。开头 FlutterReader ' : '';
+      final text = '${"甲乙丙丁" * 180}$prefix①${"戊己庚辛" * 200}注释内容';
       final ref = text.indexOf('①');
       final target = text.indexOf('注释内容');
       final chapters = [
@@ -51,7 +52,8 @@ void main() {
             body: NativeReaderView(
               key: key,
               chapters: chapters,
-              settings: const ReadingSettings(
+              settings: ReadingSettings(
+                preciseTypesetting: precise,
                 bodyIndent: ParagraphIndent.none,
                 fontSize: 18,
               ),
@@ -165,5 +167,50 @@ void main() {
       await tester.pumpAndSettle();
       expect(await result, isTrue);
     }
+  });
+
+  test('脚注热区扩大至最小 32x32，且相邻脚注按最近距离命中不吞掉第二个', () {
+    const fn1 = NativeMark(
+      id: 'footnote-0-1',
+      chapterIndex: 0,
+      start: 1,
+      end: 2,
+      color: Colors.blue,
+      underline: true,
+    );
+    const fn2 = NativeMark(
+      id: 'footnote-0-2',
+      chapterIndex: 0,
+      start: 2,
+      end: 3,
+      color: Colors.blue,
+      underline: true,
+    );
+    const rect1 = Rect.fromLTWH(100, 100, 10, 12); // center (105, 106)
+    const rect2 = Rect.fromLTWH(112, 100, 10, 12); // center (117, 106)
+    final candidates = [
+      (mark: fn1, rect: rect1, isFootnote: true),
+      (mark: fn2, rect: rect2, isFootnote: true),
+    ];
+
+    // 偏离单个脚注字框 10px 仍可命中（原 inflate(2) 会漏判）
+    expect(
+      pickInteractiveMarkHit(const Offset(105, 91), [candidates.first]),
+      same(fn1),
+    );
+    // 相邻两脚注热区重叠时，点靠近第二个应命中 fn2 而不是首个 fn1
+    expect(
+      pickInteractiveMarkHit(const Offset(115, 106), candidates),
+      same(fn2),
+    );
+    expect(
+      pickInteractiveMarkHit(const Offset(104, 106), candidates),
+      same(fn1),
+    );
+    // 明显超出最小热区外不误命中
+    expect(
+      pickInteractiveMarkHit(const Offset(105, 50), [candidates.first]),
+      isNull,
+    );
   });
 }
