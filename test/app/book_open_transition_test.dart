@@ -26,8 +26,14 @@ void main() {
         spineRect,
         gradient: const LinearGradient(colors: [Colors.red, Colors.blue]),
       );
-      expect(BookCoverRegistry.spotOf(BookLaunchKind.card, 'b1')!.rect, cardRect);
-      expect(BookCoverRegistry.spotOf(BookLaunchKind.spine, 'b1')!.rect, spineRect);
+      expect(
+        BookCoverRegistry.spotOf(BookLaunchKind.card, 'b1')!.rect,
+        cardRect,
+      );
+      expect(
+        BookCoverRegistry.spotOf(BookLaunchKind.spine, 'b1')!.rect,
+        spineRect,
+      );
       expect(
         BookCoverRegistry.spotOf(BookLaunchKind.spine, 'b1')!.gradient,
         isNotNull,
@@ -35,21 +41,26 @@ void main() {
 
       BookCoverRegistry.remove(BookLaunchKind.spine, 'b1');
       expect(BookCoverRegistry.spotOf(BookLaunchKind.spine, 'b1'), isNull);
-      expect(BookCoverRegistry.spotOf(BookLaunchKind.card, 'b1')!.rect, cardRect);
+      expect(
+        BookCoverRegistry.spotOf(BookLaunchKind.card, 'b1')!.rect,
+        cardRect,
+      );
     });
   });
 
   testWidgets('定位探针把子组件的位置登记进来，销毁时注销', (tester) async {
-    await tester.pumpWidget(_host(
-      Center(
-        child: BookCoverRectProbe(
-          kind: BookLaunchKind.card,
-          bookId: 'probe',
-          solid: Colors.grey,
-          child: const SizedBox(width: 100, height: 80),
+    await tester.pumpWidget(
+      _host(
+        Center(
+          child: BookCoverRectProbe(
+            kind: BookLaunchKind.card,
+            bookId: 'probe',
+            solid: Colors.grey,
+            child: const SizedBox(width: 100, height: 80),
+          ),
         ),
       ),
-    ));
+    );
     await tester.pump();
 
     final spot = BookCoverRegistry.spotOf(BookLaunchKind.card, 'probe');
@@ -71,17 +82,19 @@ void main() {
       );
       addTearDown(controller.dispose);
 
-      await tester.pumpWidget(_host(
-        BookOpenTransition(
-          animation: controller,
-          launch: const BookLaunch(
-            bookId: 't1',
-            kind: BookLaunchKind.card,
-            coverPath: '/nonexistent/cover.jpg',
+      await tester.pumpWidget(
+        _host(
+          BookOpenTransition(
+            animation: controller,
+            launch: const BookLaunch(
+              bookId: 't1',
+              kind: BookLaunchKind.card,
+              coverPath: '/nonexistent/cover.jpg',
+            ),
+            child: const ColoredBox(color: Colors.white),
           ),
-          child: const ColoredBox(color: Colors.white),
         ),
-      ));
+      );
       await tester.pump();
 
       // 书封存在，且矩形等于登记位置（屏幕坐标）
@@ -104,17 +117,19 @@ void main() {
       );
       addTearDown(controller.dispose);
 
-      await tester.pumpWidget(_host(
-        BookOpenTransition(
-          animation: controller,
-          launch: const BookLaunch(
-            bookId: 't2',
-            kind: BookLaunchKind.spine,
-            rect: Rect.fromLTWH(30, 320, 34, 140),
+      await tester.pumpWidget(
+        _host(
+          BookOpenTransition(
+            animation: controller,
+            launch: const BookLaunch(
+              bookId: 't2',
+              kind: BookLaunchKind.spine,
+              rect: Rect.fromLTWH(30, 320, 34, 140),
+            ),
+            child: const ColoredBox(color: Colors.white),
           ),
-          child: const ColoredBox(color: Colors.white),
         ),
-      ));
+      );
       await tester.pump();
 
       expect(find.byKey(_coverKey), findsNothing);
@@ -130,13 +145,15 @@ void main() {
       );
       addTearDown(controller.dispose);
 
-      await tester.pumpWidget(_host(
-        BookOpenTransition(
-          animation: controller,
-          launch: null,
-          child: const ColoredBox(color: Colors.white),
+      await tester.pumpWidget(
+        _host(
+          BookOpenTransition(
+            animation: controller,
+            launch: null,
+            child: const ColoredBox(color: Colors.white),
+          ),
         ),
-      ));
+      );
       await tester.pump();
       expect(find.byKey(_coverKey), findsNothing);
       expect(find.byType(FadeTransition), findsWidgets);
@@ -152,16 +169,15 @@ void main() {
       )..reverse();
       addTearDown(controller.dispose);
 
-      await tester.pumpWidget(_host(
-        BookOpenTransition(
-          animation: controller,
-          launch: const BookLaunch(
-            bookId: 't3',
-            kind: BookLaunchKind.card,
+      await tester.pumpWidget(
+        _host(
+          BookOpenTransition(
+            animation: controller,
+            launch: const BookLaunch(bookId: 't3', kind: BookLaunchKind.card),
+            child: const ColoredBox(color: Colors.white),
           ),
-          child: const ColoredBox(color: Colors.white),
         ),
-      ));
+      );
       // 推到反向动画约一半（书封已出现、矩形已缩回一半）
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pump(const Duration(milliseconds: 100));
@@ -189,16 +205,15 @@ void main() {
       )..reverse();
       addTearDown(controller.dispose);
 
-      await tester.pumpWidget(_host(
-        BookOpenTransition(
-          animation: controller,
-          launch: const BookLaunch(
-            bookId: 't4',
-            kind: BookLaunchKind.card,
+      await tester.pumpWidget(
+        _host(
+          BookOpenTransition(
+            animation: controller,
+            launch: const BookLaunch(bookId: 't4', kind: BookLaunchKind.card),
+            child: const ColoredBox(color: Colors.white),
           ),
-          child: const ColoredBox(color: Colors.white),
         ),
-      ));
+      );
       // 反向动画刚开始（v≈0.9）：旧实现这时书封还完全透明，新实现已开始浮现。
       await tester.pump(const Duration(milliseconds: 100));
       final cover = find.byKey(_coverKey);
