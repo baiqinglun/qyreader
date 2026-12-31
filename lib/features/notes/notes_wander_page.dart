@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/widgets/app_menu.dart';
 import '../../core/widgets/app_sheet.dart';
@@ -18,6 +20,7 @@ import '../../domain/entities/annotation.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/entities/bookmark.dart';
 import '../../domain/entities/reading_stats.dart';
+import '../../domain/services/annotations_markdown.dart';
 import '../my_reading/my_reading_page.dart';
 import '../shelf/shelf_controller.dart';
 import 'notes_data.dart';
@@ -80,8 +83,11 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final items =
+    final shelfItems =
         ref.watch(shelfItemsProvider).valueOrNull ?? const <ShelfItem>[];
+    final archivedItems =
+        ref.watch(archivedNoteBooksProvider).valueOrNull ?? const <ShelfItem>[];
+    final items = mergeNotesBooks(shelfItems, archivedItems);
     final annotations =
         ref.watch(allAnnotationsProvider).valueOrNull ?? const [];
     final bookmarks = ref.watch(allBookmarksProvider).valueOrNull ?? const [];
@@ -99,6 +105,14 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
       appBar: AppBar(
         title: const Text('笔记漫游'),
         actions: [
+          if (_bookFilter != null && books[_bookFilter] != null)
+            IconButton(
+              key: const ValueKey('notes-export-markdown'),
+              tooltip: '导出 Markdown 笔记',
+              onPressed: () =>
+                  unawaited(_exportBookNotes(books[_bookFilter]!.book, annotations)),
+              icon: const Icon(Icons.download_outlined),
+            ),
           IconButton(
             tooltip: '按书籍筛选',
             onPressed: () => _pickBook(items, annotations, bookmarks),
@@ -172,7 +186,7 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
                         child: _NoteCard(
                           entry: entry,
                           item: item,
-                          onOpenBook: () => _openBook(entry.bookId),
+                          onOpenBook: () => _openBook(item),
                           onOpenLocation: () => _openLocation(entry, item),
                           onShare: () => _shareCard(entry, item),
                         ),
@@ -316,7 +330,35 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
     if (_pageController.hasClients) _pageController.jumpToPage(0);
   }
 
+  Future<void> _exportBookNotes(
+    Book book,
+    List<Annotation> allAnnotations,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final bookAnnotations = allAnnotations
+        .where((a) => a.bookId == book.id)
+        .toList(growable: false);
+    final md = annotationsToMarkdown(book, bookAnnotations);
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory(p.join(docs.path, 'QYReader', 'exports'));
+    if (!await dir.exists()) await dir.create(recursive: true);
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final safe = book.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+    final file = File(p.join(dir.path, '$safe-标注-$stamp.md'));
+    await file.writeAsString(md, flush: true);
+    if (!mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text('已导出：${file.path}')));
+  }
+
   void _openLocation(NoteEntry entry, ShelfItem item) {
+    if (item.book.deletedAt != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这本书已从书架移除，仅保留笔记')));
+      return;
+    }
     final raw = entry.locator?.trim() ?? '';
     final loc = locatorFromJson(raw);
     if (loc == null ||
@@ -344,7 +386,14 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
     );
   }
 
-  void _openBook(String bookId) {
+  void _openBook(ShelfItem item) {
+    if (item.book.deletedAt != null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这本书已从书架移除，仅保留笔记')));
+      return;
+    }
+    final bookId = item.book.id;
     unawaited(
       ref
           .read(bookRepositoryProvider.future)

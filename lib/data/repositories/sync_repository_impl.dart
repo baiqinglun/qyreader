@@ -17,6 +17,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -211,6 +212,14 @@ class SyncRepositoryImpl implements SyncRepository {
 
       // 1) 同步删除墓碑清单（spaces/<spaceId>/tombstones.json，仅 1 个小文件）
       final tombstoneRes = await _syncTombstones(localDeletes);
+      if (tombstoneRes.readError != null) {
+        final message = '读取云端删除清单失败：${tombstoneRes.readError}';
+        await _setState(_kLastError, message);
+        return SyncResult(
+          failed: pendingOps.length,
+          error: message,
+        );
+      }
 
       // 2) 拉取并合并云端分片（增量 + 12 路并发；本地有改动的书先拉再合再传，避免覆盖）
       final pullRes = await _pullShards(
@@ -218,14 +227,30 @@ class SyncRepositoryImpl implements SyncRepository {
         forceMergeBooks: dirtyBookIds,
         onProgress: onProgress,
       );
+      if (pullRes.listError != null) {
+        final message = '读取云端分片列表失败：${pullRes.listError}';
+        await _setState(_kLastError, message);
+        return SyncResult(
+          pulled: pullRes.pulled,
+          applied: pullRes.applied + tombstoneRes.deletedLocal,
+          skipped: pullRes.skipped,
+          failed: pendingOps.length,
+          error: message,
+        );
+      }
+
+      // 拉取失败的书禁止上传覆盖，避免用本地旧数据冲掉云端新数据。
+      final blockedBooks = pullRes.failedBooks.keys.toSet();
 
       // 3) 上传本次有改动的书籍分片（先保底传书源 blob，再 8 路并发传 shards/<id>.json）
       final liveDirtyBooks = dirtyBookIds
-          .where((id) => !localDeletes.containsKey(id))
+          .where((id) => !localDeletes.containsKey(id) && !blockedBooks.contains(id))
           .toSet();
       if (bookBlobIds.isNotEmpty) {
         final liveBlobs = bookBlobIds
-            .where((id) => !localDeletes.containsKey(id))
+            .where(
+              (id) => !localDeletes.containsKey(id) && !blockedBooks.contains(id),
+            )
             .toList(growable: false);
         for (var i = 0; i < liveBlobs.length; i += _kPushConcurrency) {
           final chunk = liveBlobs.sublist(
@@ -234,7 +259,15 @@ class SyncRepositoryImpl implements SyncRepository {
                 ? liveBlobs.length
                 : i + _kPushConcurrency,
           );
-          await Future.wait(chunk.map(_uploadBookBlob));
+          await Future.wait(
+            chunk.map((id) async {
+              try {
+                await _uploadBookBlob(id);
+              } catch (_) {
+                // 书源 blob 上传失败不阻断分片上传，后续 _backupLocalBlobs 会补传并报错。
+              }
+            }),
+          );
         }
       }
       final uploadRes = await _uploadShards(
@@ -242,17 +275,56 @@ class SyncRepositoryImpl implements SyncRepository {
         onProgress: onProgress,
       );
 
-      // 标记本机待同步 op 已上传（本地表仅作脏标记队列，不再上传 ops/*.json）
+      // 按书独立确认上传结果：仅把真正上传成功的 op 标为已同步，失败/阻断项保留待传。
+      final failedBooks = <String, String>{
+        ...pullRes.failedBooks,
+        ...uploadRes.failed,
+      };
+      final uploadedBookIds = uploadRes.succeeded;
+      final missingBookIds = <String>{};
+      for (final id in liveDirtyBooks) {
+        if (!uploadedBookIds.contains(id) && !failedBooks.containsKey(id)) {
+          if (await _db.bookDao.getById(id) == null) {
+            missingBookIds.add(id);
+          }
+        }
+      }
+
+      var pushedOpsCount = 0;
       if (pendingOps.isNotEmpty) {
         final nowMs = DateTime.now().millisecondsSinceEpoch;
         await _db.transaction(() async {
           for (final op in pendingOps) {
+            var shouldMark = false;
+            if (op.entity == 'book' && op.op == 'delete') {
+              shouldMark = tombstoneRes.saved && tombstoneRes.writeError == null;
+            } else {
+              final bookId = _bookIdOfOp(op);
+              if (bookId == null) {
+                shouldMark = true;
+              } else if (localDeletes.containsKey(bookId)) {
+                shouldMark = tombstoneRes.saved && tombstoneRes.writeError == null;
+              } else if (failedBooks.containsKey(bookId)) {
+                shouldMark = false;
+              } else if (uploadedBookIds.contains(bookId) ||
+                  missingBookIds.contains(bookId)) {
+                shouldMark = true;
+              }
+            }
+            if (!shouldMark) continue;
             await (_db.update(_db.syncOps)..where((r) => r.seq.equals(op.seq)))
                 .write(SyncOpsCompanion(uploadedAt: Value(nowMs)));
+            pushedOpsCount++;
           }
         });
       }
-      if (legacyBooks.isNotEmpty) {
+      final allLegacyUploaded = legacyBooks.every(
+        (id) =>
+            localDeletes.containsKey(id) ||
+            uploadedBookIds.contains(id) ||
+            missingBookIds.contains(id),
+      );
+      if (legacyBooks.isNotEmpty && allLegacyUploaded) {
         await _setState(_kSessionsBackfilled, '1');
       }
 
@@ -304,19 +376,36 @@ class SyncRepositoryImpl implements SyncRepository {
         }(),
       ]);
 
-      await _setState(_kLastSyncAt, '${DateTime.now().millisecondsSinceEpoch}');
-      await _setState(_kLastError, '');
+      final syncIssue =
+          uploadRes.error ??
+          (blockedBooks.isNotEmpty ? pullRes.failedBooks.values.first : null) ??
+          tombstoneRes.writeError;
+      final failedCount =
+          failedBooks.length +
+          (tombstoneRes.writeError != null && localDeletes.isNotEmpty
+              ? localDeletes.length
+              : 0);
 
+      if (syncIssue == null) {
+        await _setState(_kLastSyncAt, '${DateTime.now().millisecondsSinceEpoch}');
+        await _setState(_kLastError, '');
+      } else {
+        await _setState(_kLastError, syncIssue);
+      }
+
+      final legacyUploadedCount = legacyBooks
+          .where((id) => uploadedBookIds.contains(id))
+          .length;
       final pushedCount =
-          pendingOps.length +
-          (pendingOps.isEmpty && legacyBooks.isNotEmpty ? legacyBooks.length : 0);
+          pushedOpsCount + (pendingOps.isEmpty ? legacyUploadedCount : 0);
       return SyncResult(
         pushed: pushedCount,
+        failed: failedCount,
         pulled: pullRes.pulled,
         applied: pullRes.applied + tombstoneRes.deletedLocal,
         skipped: pullRes.skipped,
         dbBytes: uploadRes.bytes,
-        dbError: uploadRes.error,
+        dbError: syncIssue,
         backedUpFiles: files.files,
         backedUpBytes: files.bytes,
         backupError: files.error,
@@ -355,29 +444,52 @@ class SyncRepositoryImpl implements SyncRepository {
 
   // ---- 删除墓碑同步（单文件 tombstones.json） ----
 
-  Future<({Map<String, _BookTombstone> tombstones, int deletedLocal})>
+  Future<
+    ({
+      Map<String, _BookTombstone> tombstones,
+      int deletedLocal,
+      bool saved,
+      String? readError,
+      String? writeError,
+    })
+  >
   _syncTombstones(Map<String, _BookTombstone> localDeletes) async {
     final merged = <String, _BookTombstone>{};
     try {
       final raw = await _store.get(_tombstonesKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(utf8.decode(raw));
-        if (decoded is Map && decoded['books'] is Map) {
-          final books = decoded['books'] as Map;
-          for (final entry in books.entries) {
-            final id = entry.key;
-            final val = entry.value;
-            if (id is! String || id.isEmpty || val is! Map) continue;
-            merged[id] = _BookTombstone(
-              deletedAt: (val['deletedAt'] as num?)?.toInt() ?? 0,
-              hlc: val['hlc'] as String? ?? '',
-              fileSha256: val['fileSha256'] as String?,
-            );
-          }
+        if (decoded is! Map || decoded['books'] is! Map) {
+          return (
+            tombstones: merged,
+            deletedLocal: 0,
+            saved: false,
+            readError: '删除清单格式异常',
+            writeError: null,
+          );
+        }
+        final books = decoded['books'] as Map;
+        for (final entry in books.entries) {
+          final id = entry.key;
+          final val = entry.value;
+          if (id is! String || id.isEmpty || val is! Map) continue;
+          merged[id] = _BookTombstone(
+            deletedAt: (val['deletedAt'] as num?)?.toInt() ?? 0,
+            hlc: val['hlc'] as String? ?? '',
+            fileSha256: val['fileSha256'] as String?,
+          );
         }
       }
-    } catch (_) {
-      // 墓碑文件不存在或损坏：按空处理
+    } catch (e) {
+      // 区分「对象不存在（raw == null）」与「读取失败/数据损坏」：
+      // 读取失败时禁止覆盖远端删除清单，避免抹掉其他设备的删除记录。
+      return (
+        tombstones: merged,
+        deletedLocal: 0,
+        saved: false,
+        readError: describeStoreError(e),
+        writeError: null,
+      );
     }
 
     var cloudDirty = false;
@@ -402,24 +514,38 @@ class SyncRepositoryImpl implements SyncRepository {
       deletedLocal++;
     }
 
+    var saved = true;
+    String? writeError;
     if (cloudDirty) {
-      final encoded = jsonEncode(<String, dynamic>{
-        'v': 1,
-        'updatedAt': DateTime.now().millisecondsSinceEpoch,
-        'books': {
-          for (final e in merged.entries)
-            e.key: <String, dynamic>{
-              'deletedAt': e.value.deletedAt,
-              'hlc': e.value.hlc,
-              if (e.value.fileSha256 != null && e.value.fileSha256!.isNotEmpty)
-                'fileSha256': e.value.fileSha256,
-            },
-        },
-      });
-      await _store.put(_tombstonesKey, utf8.encode(encoded));
+      try {
+        final encoded = jsonEncode(<String, dynamic>{
+          'v': 1,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+          'books': {
+            for (final e in merged.entries)
+              e.key: <String, dynamic>{
+                'deletedAt': e.value.deletedAt,
+                'hlc': e.value.hlc,
+                if (e.value.fileSha256 != null &&
+                    e.value.fileSha256!.isNotEmpty)
+                  'fileSha256': e.value.fileSha256,
+              },
+          },
+        });
+        await _store.put(_tombstonesKey, utf8.encode(encoded));
+      } catch (e) {
+        saved = false;
+        writeError = describeStoreError(e);
+      }
     }
 
-    return (tombstones: merged, deletedLocal: deletedLocal);
+    return (
+      tombstones: merged,
+      deletedLocal: deletedLocal,
+      saved: saved,
+      readError: null,
+      writeError: writeError,
+    );
   }
 
   Future<void> _deleteLocalBook(BookRow local) async {
@@ -466,7 +592,16 @@ class SyncRepositoryImpl implements SyncRepository {
     return name.substring(0, name.length - '.json'.length);
   }
 
-  Future<({int pulled, int applied, int skipped})> _pullShards({
+  Future<
+    ({
+      int pulled,
+      int applied,
+      int skipped,
+      Map<String, String> failedBooks,
+      String? listError,
+    })
+  >
+  _pullShards({
     required Map<String, _BookTombstone> tombstones,
     required Set<String> forceMergeBooks,
     void Function(SyncProgress progress)? onProgress,
@@ -475,8 +610,20 @@ class SyncRepositoryImpl implements SyncRepository {
     var applied = 0;
     var skipped = 0;
     var sessionsAdded = false;
+    final failedBooks = <String, String>{};
+    List<({String key, int modifiedAtMs})> entries;
     try {
-      final entries = await _store.listDetailed(_shardsPrefix);
+      entries = await _store.listDetailed(_shardsPrefix);
+    } catch (e) {
+      return (
+        pulled: 0,
+        applied: 0,
+        skipped: 0,
+        failedBooks: failedBooks,
+        listError: describeStoreError(e),
+      );
+    }
+    try {
       final watermarkRaw = await _stateOf(_kLastShardPullAt);
       final watermark = int.tryParse(watermarkRaw ?? '') ?? 0;
       final repairing = await _stateOf(_kContentRepair) != '1';
@@ -510,9 +657,30 @@ class SyncRepositoryImpl implements SyncRepository {
               : i + _kPullConcurrency,
         );
         final downloaded = await Future.wait(
-          chunk.map((entry) async => (entry, await _store.get(entry.key))),
+          chunk.map((entry) async {
+            try {
+              final bytes = await _store.get(entry.key);
+              return (entry: entry, bytes: bytes, error: null as String?);
+            } catch (e) {
+              return (
+                entry: entry,
+                bytes: null as List<int>?,
+                error: describeStoreError(e),
+              );
+            }
+          }),
         );
-        for (final (entry, bytes) in downloaded) {
+        for (final item in downloaded) {
+          final entry = item.entry;
+          final bytes = item.bytes;
+          final bookId = _bookIdFromShardKey(entry.key);
+          if (item.error != null) {
+            repairComplete = false;
+            if (bookId != null && bookId.isNotEmpty) {
+              failedBooks[bookId] = item.error!;
+            }
+            continue;
+          }
           if (bytes == null) {
             repairComplete = false;
             continue;
@@ -522,6 +690,9 @@ class SyncRepositoryImpl implements SyncRepository {
           final shard = BookShard.decode(bytes);
           if (shard == null) {
             repairComplete = false;
+            if (bookId != null && bookId.isNotEmpty) {
+              failedBooks[bookId] = '分片数据损坏';
+            }
             continue;
           }
           final id = shard['bookId'] as String?;
@@ -588,16 +759,28 @@ class SyncRepositoryImpl implements SyncRepository {
       }
 
       if (sessionsAdded) bumpStatsRevision();
-      if (maxSeen > watermark) {
+      if (maxSeen > watermark && failedBooks.isEmpty) {
         await _setState(_kLastShardPullAt, '$maxSeen');
       }
-      if (repairing && repairComplete) {
+      if (repairing && repairComplete && failedBooks.isEmpty) {
         await _setState(_kContentRepair, '1');
       }
-    } catch (_) {
-      // 分片拉取失败不阻塞其余同步阶段
+    } catch (e) {
+      return (
+        pulled: pulled,
+        applied: applied,
+        skipped: skipped,
+        failedBooks: failedBooks,
+        listError: describeStoreError(e),
+      );
     }
-    return (pulled: pulled, applied: applied, skipped: skipped);
+    return (
+      pulled: pulled,
+      applied: applied,
+      skipped: skipped,
+      failedBooks: failedBooks,
+      listError: null,
+    );
   }
 
   /// 覆盖导入导致 `file_sha256` 变化时，清掉旧书源路径并指向新计划路径，
@@ -626,18 +809,37 @@ class SyncRepositoryImpl implements SyncRepository {
         if (await oldFile.exists()) await oldFile.delete();
       } catch (_) {}
     }
+    // 书源哈希变更后清理旧全文索引，下次检索时按新书源重建。
+    try {
+      await _db.customStatement('DELETE FROM book_fts WHERE book_id = ?', [
+        bookId,
+      ]);
+    } catch (_) {}
   }
 
   // ---- 分片上传（每本书唯一文件，8 路并发） ----
 
-  Future<({int books, int bytes, String? error})> _uploadShards(
+  Future<
+    ({
+      Set<String> succeeded,
+      Map<String, String> failed,
+      int bytes,
+      String? error,
+    })
+  >
+  _uploadShards(
     Set<String> touched, {
     void Function(SyncProgress progress)? onProgress,
   }) async {
-    if (touched.isEmpty) return (books: 0, bytes: 0, error: null);
+    final succeeded = <String>{};
+    final failed = <String, String>{};
+    if (touched.isEmpty) {
+      return (succeeded: succeeded, failed: failed, bytes: 0, error: null);
+    }
     final list = touched.toList(growable: false);
     var bytes = 0;
     var done = 0;
+    String? firstError;
     for (var i = 0; i < list.length; i += _kPushConcurrency) {
       final chunk = list.sublist(
         i,
@@ -654,6 +856,7 @@ class SyncRepositoryImpl implements SyncRepository {
             await _store.put('$_shardsPrefix$id.json', data);
             bytes += data.length;
             done++;
+            succeeded.add(id);
             onProgress?.call(
               SyncProgress(
                 '正在上传《${await _bookTitle(id)}》的阅读数据',
@@ -661,13 +864,20 @@ class SyncRepositoryImpl implements SyncRepository {
                 list.length,
               ),
             );
-          } catch (_) {
-            // 单本失败不影响其他书
+          } catch (e) {
+            final message = describeStoreError(e);
+            failed[id] = message;
+            firstError ??= message;
           }
         }),
       );
     }
-    return (books: list.length, bytes: bytes, error: null);
+    return (
+      succeeded: succeeded,
+      failed: failed,
+      bytes: bytes,
+      error: firstError,
+    );
   }
 
   // ---- 书源与封面 Blob ----
@@ -681,7 +891,7 @@ class SyncRepositoryImpl implements SyncRepository {
   /// 上传书源文件（按 sha256 内容寻址）。
   Future<void> _uploadBookBlob(String bookId) async {
     final row = await _db.bookDao.getById(bookId);
-    if (row == null) return;
+    if (row == null || row.deletedAt != null) return;
     final blobKey = _bookBlobKey(row.fileSha256);
     if (await _store.exists(blobKey)) return;
     final file = File(row.filePath);
@@ -702,14 +912,75 @@ class SyncRepositoryImpl implements SyncRepository {
     return isBookBackedUp(bookId);
   }
 
+  static final RegExp _sha256Hex = RegExp(r'^[0-9a-fA-F]{64}$');
+
+  bool _isValidSha256(String sha) => _sha256Hex.hasMatch(sha);
+
+  bool _matchesIntegrity(
+    List<int> bytes, {
+    required String expectedSha,
+    required int expectedSize,
+  }) {
+    if (bytes.isEmpty) return false;
+    if (expectedSize > 0 && bytes.length != expectedSize) return false;
+    if (_isValidSha256(expectedSha)) {
+      final actual = sha256.convert(bytes).toString().toLowerCase();
+      if (actual != expectedSha.toLowerCase()) return false;
+    }
+    return true;
+  }
+
+  Future<void> _writeAtomicVerified(File target, List<int> bytes) async {
+    await target.parent.create(recursive: true);
+    final tmp = File('${target.path}.tmp');
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      if (await tmp.length() != bytes.length) {
+        throw StateError('downloaded file size mismatch');
+      }
+      await tmp.rename(target.path);
+    } catch (_) {
+      try {
+        if (await tmp.exists()) await tmp.delete();
+      } catch (_) {}
+      rethrow;
+    }
+  }
+
+  Future<bool> _isRemoteBookBackupVerified(BookRow row) async {
+    final key = _bookBlobKey(row.fileSha256);
+    final localFile = File(row.filePath);
+    final localSize = await localFile.exists() ? await localFile.length() : 0;
+    final expectedSize = row.fileSize > 0 ? row.fileSize : localSize;
+    final Object store = _store;
+    if (store is ObjectStatStore) {
+      final info = await store.stat(key);
+      if (info == null || info.size <= 0) return false;
+      if (expectedSize > 0 && info.size != expectedSize) return false;
+      if (info.sha256 != null &&
+          _isValidSha256(row.fileSha256) &&
+          info.sha256!.toLowerCase() != row.fileSha256.toLowerCase()) {
+        return false;
+      }
+      return true;
+    }
+    final blob = await _store.get(key);
+    if (blob == null) return false;
+    return _matchesIntegrity(
+      blob,
+      expectedSha: row.fileSha256,
+      expectedSize: expectedSize,
+    );
+  }
+
   @override
   Future<bool> clearLocalBookCache(String bookId) async {
     final row = await _db.bookDao.getById(bookId);
     if (row == null) return false;
-    // 先确保云端有备份；没有就绝不动本地文件（否则不可恢复）。
-    await _uploadBookBlob(bookId);
-    if (!await isBookBackedUp(bookId)) return false;
+    // 先确保云端有通过完整性校验的备份；不匹配或读取失败绝不动本地文件。
     try {
+      await _uploadBookBlob(bookId);
+      if (!await _isRemoteBookBackupVerified(row)) return false;
       final file = File(row.filePath);
       if (await file.exists()) await file.delete();
       return true;
@@ -736,12 +1007,23 @@ class SyncRepositoryImpl implements SyncRepository {
     final row = await _db.bookDao.getById(bookId);
     if (row == null) return false;
     final file = File(row.filePath);
-    if (await file.exists()) return true;
+    if (await file.exists()) {
+      final len = await file.length();
+      if (len > 0 && (row.fileSize <= 0 || len == row.fileSize)) {
+        return true;
+      }
+    }
     try {
       final blob = await _store.get(_bookBlobKey(row.fileSha256));
       if (blob == null) return false;
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(blob, flush: true);
+      if (!_matchesIntegrity(
+        blob,
+        expectedSha: row.fileSha256,
+        expectedSize: row.fileSize,
+      )) {
+        return false;
+      }
+      await _writeAtomicVerified(file, blob);
       return true;
     } catch (_) {
       return false;
@@ -751,12 +1033,11 @@ class SyncRepositoryImpl implements SyncRepository {
   Future<String?> _downloadCover(String bookId) async {
     final path = p.join(_libraryDir.path, 'covers', '$bookId.jpg');
     final file = File(path);
-    if (await file.exists()) return path;
+    if (await file.exists() && await file.length() > 0) return path;
     try {
       final blob = await _store.get(_coverBlobKey(bookId));
-      if (blob == null) return null;
-      await file.parent.create(recursive: true);
-      await file.writeAsBytes(blob, flush: true);
+      if (blob == null || blob.isEmpty) return null;
+      await _writeAtomicVerified(file, blob);
       return path;
     } catch (_) {
       return null;
@@ -772,11 +1053,20 @@ class SyncRepositoryImpl implements SyncRepository {
         .getSingleOrNull();
     if (row == null) return;
     final current = row.data['cover_path'] as String?;
+    // 分片拉取后也要保留本机已选的封面。
+    if (current != null && current.isNotEmpty && await File(current).exists()) {
+      return;
+    }
     final local = await _downloadCover(bookId);
     if (local == null || local == current) return;
-    await (_db.update(_db.books)..where((b) => b.id.equals(bookId))).write(
-      BooksCompanion(coverPath: Value(local)),
-    );
+    await (_db.update(_db.books)..where(
+          (b) =>
+              b.id.equals(bookId) &
+              (current == null
+                  ? b.coverPath.isNull()
+                  : b.coverPath.equals(current)),
+        ))
+        .write(BooksCompanion(coverPath: Value(local)));
   }
 
   Future<void> _restoreLocalCovers({

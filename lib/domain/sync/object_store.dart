@@ -27,3 +27,12 @@ abstract interface class ObjectStore {
   /// 删除对象（不存在视为成功）。
   Future<void> delete(String key);
 }
+
+/// 对象元数据摘要（用于下载与缓存清理完整性校验）。
+typedef ObjectStat = ({int size, String? sha256});
+
+/// 可选能力：查询对象元数据而不下载全文。
+abstract interface class ObjectStatStore {
+  /// 返回对象大小（字节）与可选 sha256；对象不存在返回 null。
+  Future<ObjectStat?> stat(String key);
+}

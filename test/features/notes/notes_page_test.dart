@@ -114,6 +114,9 @@ void main() {
       ProviderScope(
         overrides: [
           shelfItemsProvider.overrideWith((ref) => Stream.value(items)),
+          archivedNoteBooksProvider.overrideWith(
+            (ref) => Stream.value(const []),
+          ),
           allAnnotationsProvider.overrideWith(
             (ref) => Stream.value(annotations),
           ),
@@ -185,6 +188,9 @@ void main() {
       ProviderScope(
         overrides: [
           shelfItemsProvider.overrideWith((ref) => Stream.value(items)),
+          archivedNoteBooksProvider.overrideWith(
+            (ref) => Stream.value(const []),
+          ),
           allAnnotationsProvider.overrideWith(
             (ref) => Stream.value(annotations),
           ),
@@ -219,5 +225,71 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('note-locate-a1')));
     await tester.pump();
     expect(find.text('这条笔记没有可用的位置'), findsOneWidget);
+  });
+
+  testWidgets('删书保留笔记：笔记概览显示已移除书籍，漫游页阻止跳阅读器并保留导出入口', (tester) async {
+    final archived = ShelfItem(
+      book: _book('b3', '已删书籍', '作者丙', '').copyWith(
+        deletedAt: DateTime(2026, 1, 1).millisecondsSinceEpoch,
+        isArchived: true,
+      ),
+      percent: 0,
+    );
+    final archivedAnnotations = [
+      _annotation(
+        'a4',
+        'b3',
+        quote: '保留下来的划线',
+        at: DateTime(2025, 3, 6, 9),
+        locator: '{"chapterIndex":0,"offset":10}',
+      ),
+    ];
+
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          shelfItemsProvider.overrideWith((ref) => Stream.value(items)),
+          archivedNoteBooksProvider.overrideWith(
+            (ref) => Stream.value([archived]),
+          ),
+          allAnnotationsProvider.overrideWith(
+            (ref) => Stream.value(archivedAnnotations),
+          ),
+          allBookmarksProvider.overrideWith((ref) => Stream.value(const [])),
+          myReadingTotalsProvider.overrideWith((ref) async => totals),
+        ],
+        child: const MaterialApp(home: NotesOverviewPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已删书籍'), findsOneWidget);
+    expect(find.text('已从书架移除 · 仅保留笔记'), findsOneWidget);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        key: const ValueKey('wander-scope'),
+        overrides: [
+          shelfItemsProvider.overrideWith((ref) => Stream.value(items)),
+          archivedNoteBooksProvider.overrideWith(
+            (ref) => Stream.value([archived]),
+          ),
+          allAnnotationsProvider.overrideWith(
+            (ref) => Stream.value(archivedAnnotations),
+          ),
+          allBookmarksProvider.overrideWith((ref) => Stream.value(const [])),
+        ],
+        child: const MaterialApp(home: NotesWanderPage(initialBookId: 'b3')),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('保留下来的划线'), findsOneWidget);
+    expect(find.byKey(const ValueKey('notes-export-markdown')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('note-locate-a4')));
+    await tester.pump();
+    expect(find.text('这本书已从书架移除，仅保留笔记'), findsOneWidget);
   });
 }

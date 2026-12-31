@@ -31,6 +31,10 @@ ShelfItem _item(String id, String filePath, {String? coverPath}) => ShelfItem(
 );
 
 class _FakeBookRepository implements BookRepository {
+  @override
+  Future<void> replaceCover(Book book, List<int> jpeg) =>
+      throw UnimplementedError();
+
   _FakeBookRepository(this.items);
 
   final List<ShelfItem> items;

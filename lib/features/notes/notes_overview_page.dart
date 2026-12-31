@@ -38,8 +38,11 @@ class _NotesOverviewPageState extends ConsumerState<NotesOverviewPage> {
 
   @override
   Widget build(BuildContext context) {
-    final items =
+    final shelfItems =
         ref.watch(shelfItemsProvider).valueOrNull ?? const <ShelfItem>[];
+    final archivedItems =
+        ref.watch(archivedNoteBooksProvider).valueOrNull ?? const <ShelfItem>[];
+    final items = mergeNotesBooks(shelfItems, archivedItems);
     final annotations =
         ref.watch(allAnnotationsProvider).valueOrNull ?? const [];
     final bookmarks = ref.watch(allBookmarksProvider).valueOrNull ?? const [];
@@ -198,6 +201,15 @@ class _NotesBookCard extends StatelessWidget {
                         height: 1.3,
                       ),
                     ),
+                    if (summary.book.deletedAt != null) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '已从书架移除 · 仅保留笔记',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 6),
                     Text(
                       notesReadLabel(summary.durationMs, summary.charsRead),

@@ -29,6 +29,7 @@ String syncResultSummary(SyncResult result) {
   if (!result.ok) return '同步失败：${result.error}';
   final parts = <String>[];
   if (result.pushed > 0) parts.add('上传 ${result.pushed} 条改动');
+  if (result.failed > 0) parts.add('${result.failed} 项失败待重试');
   if (result.applied > 0) parts.add('合并 ${result.applied} 处云端改动');
   if (result.backedUpFiles > 0) {
     parts.add(
@@ -210,11 +211,12 @@ class _SyncSheetState extends ConsumerState<_SyncSheet> {
                   Text(
                     _lastResult!.ok
                         ? '完成：上传 ${_lastResult!.pushed} 条，'
+                              '${_lastResult!.failed > 0 ? '失败 ${_lastResult!.failed} 项，' : ''}'
                               '拉取 ${_lastResult!.pulled} 条，'
                               '合并 ${_lastResult!.applied} 条'
                         : '同步失败：${_lastResult!.error}',
                     style: TextStyle(
-                      color: _lastResult!.ok
+                      color: _lastResult!.ok && _lastResult!.failed == 0
                           ? scheme.primary
                           : Colors.redAccent,
                       fontSize: 12,

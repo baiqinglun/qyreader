@@ -1,9 +1,11 @@
 /// 同步引擎单测：两个独立库共享一个本地桶，验证推送/拉取/合并/幂等。
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,8 +20,46 @@ import 'package:qy_reader/data/repositories/sync_repository_impl.dart';
 import 'package:qy_reader/data/sync/local_object_store.dart';
 import 'package:qy_reader/domain/entities/annotation.dart';
 import 'package:qy_reader/domain/entities/book.dart';
+import 'package:qy_reader/domain/sync/object_store.dart';
 
 import '../../data/parsers/epub_parser_test.dart' show buildEpub;
+
+/// 可注入 GET/PUT 故障的对象存储包装器（测试用）。
+class _FaultyObjectStore implements ObjectStore {
+  _FaultyObjectStore(this.inner);
+
+  final LocalObjectStore inner;
+  final Set<String> failGetKeys = <String>{};
+  final Set<String> failPutKeys = <String>{};
+  final List<String> putKeys = <String>[];
+  Object errorToThrow = TimeoutException('simulated network timeout');
+
+  @override
+  Future<void> put(String key, List<int> bytes) async {
+    putKeys.add(key);
+    if (failPutKeys.contains(key)) throw errorToThrow;
+    return inner.put(key, bytes);
+  }
+
+  @override
+  Future<List<int>?> get(String key) async {
+    if (failGetKeys.contains(key)) throw errorToThrow;
+    return inner.get(key);
+  }
+
+  @override
+  Future<bool> exists(String key) => inner.exists(key);
+
+  @override
+  Future<List<String>> list(String prefix) => inner.list(prefix);
+
+  @override
+  Future<List<({String key, int modifiedAtMs})>> listDetailed(String prefix) =>
+      inner.listDetailed(prefix);
+
+  @override
+  Future<void> delete(String key) => inner.delete(key);
+}
 
 /// 单台设备的测试夹具（库 + 仓储）。
 class _Device {
@@ -447,6 +487,22 @@ void main() {
     expect(third.backedUpFiles, 0);
   });
 
+  test('远端元数据变化后仍保留本地替换封面', () async {
+    final book = await a.importBook(await writeEpub('local-cover.epub'));
+    await a.sync.syncNow();
+    await b.sync.syncNow();
+    final local = (await b.books.getById(book.id))!;
+    await b.books.replaceCover(local, [1, 2, 3]);
+    final path = (await b.books.getById(book.id))!.coverPath!;
+    await a.books.updateBookMeta(book.id, title: '远端书名');
+    await a.sync.syncNow();
+    expect((await b.sync.syncNow()).ok, isTrue);
+    final merged = (await b.books.getById(book.id))!;
+    expect(merged.title, '远端书名');
+    expect(merged.coverPath, path);
+    expect(await File(path).readAsBytes(), [1, 2, 3]);
+  });
+
   test('本地封面文件丢失时，同步会从云端补回', () async {
     final src = await writeEpub('cover.epub');
     final book = await a.importBook(src);
@@ -842,5 +898,336 @@ void main() {
       b.store.putKeys.where((k) => k.startsWith('spaces/test-space/ops/')),
       isEmpty,
     );
+  });
+
+  group('P0 数据可靠性与同步安全回归', () {
+    test('单本分片 PUT 失败：不标已同步、如实报失败，重启重试只补传失败项', () async {
+      final s1 = await writeEpub('partial-1.epub');
+      final book1 = await a.importBook(s1);
+      final s2 = File('${tempRoot.path}/partial-2.epub');
+      await s2.writeAsBytes(buildEpub(withCover: false));
+      final book2 = await a.importBook(s2.path);
+
+      final faulty = _FaultyObjectStore(a.store);
+      faulty.failPutKeys.add('shards/${book2.id}.json');
+      final syncA = SyncRepositoryImpl(
+        db: a.db,
+        store: faulty,
+        spaceId: 'test-space',
+        deviceId: a.deviceId,
+        libraryDir: a.libraryDir,
+        hlcClock: a.clock,
+      );
+
+      final res = await syncA.syncNow();
+      expect(res.failed, 1);
+      expect(res.dbError, isNotNull);
+      expect(res.pushed, greaterThanOrEqualTo(1));
+      expect(await syncA.pendingShardBooks(), [book2.id]);
+      expect(await a.store.exists('shards/${book1.id}.json'), isTrue);
+      expect(await a.store.exists('shards/${book2.id}.json'), isFalse);
+
+      // 模拟重启后网络恢复：新建 SyncRepositoryImpl，仅补传失败的 book2。
+      faulty.failPutKeys.clear();
+      faulty.putKeys.clear();
+      final restartedSync = SyncRepositoryImpl(
+        db: a.db,
+        store: faulty,
+        spaceId: 'test-space',
+        deviceId: a.deviceId,
+        libraryDir: a.libraryDir,
+        hlcClock: a.clock,
+      );
+      final retry = await restartedSync.syncNow();
+      expect(retry.ok, isTrue, reason: retry.error);
+      expect(retry.failed, 0);
+      expect(await restartedSync.pendingShardBooks(), isEmpty);
+      expect(
+        faulty.putKeys.where((k) => k.startsWith('shards/')).toList(),
+        ['shards/${book2.id}.json'],
+      );
+    });
+
+    test('tombstones.json 读取超时时禁止覆盖远端删除清单', () async {
+      final s1 = await writeEpub('tomb-remote.epub');
+      final book1 = await a.importBook(s1);
+      final s2 = File('${tempRoot.path}/tomb-local.epub');
+      await s2.writeAsBytes(buildEpub(withCover: false));
+      final book2 = await a.importBook(s2.path);
+      await a.sync.syncNow();
+      await b.sync.syncNow();
+
+      // 远端已有 book1 的删除墓碑。
+      await b.books.deleteBook(book1.id, deleteAnnotations: true);
+      await b.sync.syncNow();
+      final tombKey = 'spaces/test-space/tombstones.json';
+      final beforeRaw = await a.store.get(tombKey);
+      expect(beforeRaw, isNotNull);
+
+      // A 删除 book2，但读取 tombstones.json 超时（PUT 仍可用）。
+      await a.books.deleteBook(book2.id, deleteAnnotations: true);
+      final faulty = _FaultyObjectStore(a.store);
+      faulty.failGetKeys.add(tombKey);
+      final syncA = SyncRepositoryImpl(
+        db: a.db,
+        store: faulty,
+        spaceId: 'test-space',
+        deviceId: a.deviceId,
+        libraryDir: a.libraryDir,
+        hlcClock: a.clock,
+      );
+
+      final blocked = await syncA.syncNow();
+      expect(blocked.ok, isFalse);
+      expect(faulty.putKeys, isNot(contains(tombKey)));
+      expect(await a.store.get(tombKey), beforeRaw);
+      expect((await syncA.status()).pendingOps, greaterThan(0));
+
+      // 网络恢复后重试：双端墓碑完整合并。
+      faulty.failGetKeys.clear();
+      final recovered = await syncA.syncNow();
+      expect(recovered.ok, isTrue, reason: recovered.error);
+      final afterDecoded =
+          jsonDecode(utf8.decode((await a.store.get(tombKey))!)) as Map;
+      final books = afterDecoded['books'] as Map;
+      expect(books.keys, containsAll([book1.id, book2.id]));
+    });
+
+    test('分片 GET 超时（PUT 可用）不得用本地旧数据覆盖云端新笔记，恢复后合并双端', () async {
+      final src = await writeEpub('shard-timeout.epub');
+      final book = await a.importBook(src);
+      await a.sync.syncNow();
+      await b.sync.syncNow();
+
+      // B 添加远端新划线并上传到云端。
+      await b.annotations.addHighlight(
+        bookId: book.id,
+        cfiRange: 'epubcfi(/6/2!/4/2/1:0)',
+        color: AnnotationColor.green,
+        quotedText: '云端新笔记',
+      );
+      await b.sync.syncNow();
+      final shardKey = 'shards/${book.id}.json';
+      final cloudBefore = await a.store.get(shardKey);
+      expect(cloudBefore, isNotNull);
+
+      // A 本地也新增一条划线，但 GET 分片超时（PUT 仍可用）。
+      await a.annotations.addHighlight(
+        bookId: book.id,
+        cfiRange: 'epubcfi(/6/2!/4/4/1:0)',
+        color: AnnotationColor.yellow,
+        quotedText: '本地新笔记',
+      );
+      final faulty = _FaultyObjectStore(a.store);
+      faulty.failGetKeys.add(shardKey);
+      final syncA = SyncRepositoryImpl(
+        db: a.db,
+        store: faulty,
+        spaceId: 'test-space',
+        deviceId: a.deviceId,
+        libraryDir: a.libraryDir,
+        hlcClock: a.clock,
+      );
+
+      final blocked = await syncA.syncNow();
+      expect(blocked.failed, 1);
+      expect(blocked.dbError, isNotNull);
+      expect(faulty.putKeys, isNot(contains(shardKey)));
+      expect(await a.store.get(shardKey), cloudBefore);
+      expect(await syncA.pendingShardBooks(), [book.id]);
+
+      // 恢复后重试：双端划线都保留。
+      faulty.failGetKeys.clear();
+      final recovered = await syncA.syncNow();
+      expect(recovered.ok, isTrue, reason: recovered.error);
+      expect(recovered.failed, 0);
+      final merged = await a.annotations.listForBook(book.id);
+      expect(
+        merged.map((e) => e.quotedText),
+        containsAll(['云端新笔记', '本地新笔记']),
+      );
+      await b.sync.syncNow();
+      final mergedB = await b.annotations.listForBook(book.id);
+      expect(
+        mergedB.map((e) => e.quotedText),
+        containsAll(['云端新笔记', '本地新笔记']),
+      );
+    });
+
+    test('删书选择保留笔记：本地笔记可见、同步对端不删笔记、重导同书恢复关联', () async {
+      final src = await writeEpub('keep-notes.epub');
+      final book = await a.importBook(src);
+      await a.annotations.addHighlight(
+        bookId: book.id,
+        cfiRange: 'epubcfi(/6/2!/4/2/1:0)',
+        color: AnnotationColor.blue,
+        quotedText: '一定要保留的划线',
+      );
+      await a.annotations.addBookmark(
+        bookId: book.id,
+        locatorJson: '{"chapterIndex":0}',
+        label: '重要书签',
+      );
+      await a.sync.syncNow();
+      await b.sync.syncNow();
+
+      // A 选择「删除书籍（保留笔记）」。
+      await a.books.deleteBook(book.id, deleteAnnotations: false);
+      expect(await a.books.watchShelf().first, isEmpty);
+      final archivedA = await a.books.watchArchivedForNotes().first;
+      expect(archivedA.map((e) => e.book.id), [book.id]);
+      expect(
+        (await a.annotations.listForBook(book.id)).map((e) => e.quotedText),
+        ['一定要保留的划线'],
+      );
+      expect(
+        (await a.annotations.listBookmarks(book.id)).map((e) => e.label),
+        ['重要书签'],
+      );
+
+      // 同步到对端 B：书从 B 书架消失，但 B 仍保留归档书目与全部笔记/书签，且不写墓碑。
+      final push = await a.sync.syncNow();
+      expect(push.ok, isTrue, reason: push.error);
+      expect(await a.store.exists('spaces/test-space/tombstones.json'), isFalse);
+      final pull = await b.sync.syncNow();
+      expect(pull.ok, isTrue, reason: pull.error);
+      expect(await b.books.watchShelf().first, isEmpty);
+      final archivedB = await b.books.watchArchivedForNotes().first;
+      expect(archivedB.map((e) => e.book.id), [book.id]);
+      expect(
+        (await b.annotations.listForBook(book.id)).map((e) => e.quotedText),
+        ['一定要保留的划线'],
+      );
+      expect(
+        (await b.annotations.listBookmarks(book.id)).map((e) => e.label),
+        ['重要书签'],
+      );
+
+      // 重新导入同一本书：复用原 book.id，重新回到书架并自动关联原笔记。
+      final reimported = await a.importBook(src);
+      expect(reimported.id, book.id);
+      expect(reimported.deletedAt, isNull);
+      expect(reimported.isArchived, isFalse);
+      expect((await a.books.watchShelf().first).map((e) => e.book.id), [book.id]);
+      expect(
+        (await a.annotations.listForBook(reimported.id)).map((e) => e.quotedText),
+        ['一定要保留的划线'],
+      );
+    });
+  });
+
+  group('下载完整性、清缓存校验与换源索引失效', () {
+    test('下载截断或损坏对象时不覆盖本地好副本、不留 .tmp 且恢复后可重试', () async {
+      final src = File('${tempRoot.path}/integrity.txt');
+      final originalContent = '完整正文内容' * 120;
+      await src.writeAsString(originalContent);
+      final book = await a.importBook(src.path);
+      expect((await a.sync.syncNow()).ok, isTrue);
+
+      final blobKey = 'spaces/test-space/books/${book.fileSha256}.epub';
+      final goodBytes = (await a.store.get(blobKey))!;
+      final localFile = File(book.filePath);
+
+      // 1) 远端对象被截断且本地已有好副本（模拟异常大小触发校验路径）
+      await a.store.put(blobKey, goodBytes.sublist(0, 10));
+      // 清空本地文件后下载截断对象：应返回 false 且不留下 .tmp 或空文件
+      await localFile.delete();
+      expect(await a.sync.ensureBookFileLocal(book.id), isFalse);
+      expect(await localFile.exists(), isFalse);
+      expect(await File('${localFile.path}.tmp').exists(), isFalse);
+
+      // 2) 远端对象同大小但内容损坏（SHA-256 不匹配）：保留本地好副本
+      final corrupted = List<int>.from(goodBytes);
+      corrupted[0] = (corrupted[0] + 1) & 0xFF;
+      await a.store.put(blobKey, corrupted);
+      await localFile.writeAsString('truncated');
+      expect(await a.sync.ensureBookFileLocal(book.id), isFalse);
+      expect(await localFile.readAsString(), 'truncated');
+      expect(await File('${localFile.path}.tmp').exists(), isFalse);
+
+      // 3) 远端对象恢复后重新下载：原子替换成功
+      await a.store.put(blobKey, goodBytes);
+      expect(await a.sync.ensureBookFileLocal(book.id), isTrue);
+      expect(await localFile.readAsString(), originalContent);
+      expect(await File('${localFile.path}.tmp').exists(), isFalse);
+    });
+
+    test('清缓存前校验远端备份大小与摘要，不匹配时保留本地有效副本', () async {
+      final src = File('${tempRoot.path}/cache_guard.txt');
+      final content = '需要被安全保护的正文' * 80;
+      await src.writeAsString(content);
+      final book = await a.importBook(src.path);
+      expect((await a.sync.syncNow()).ok, isTrue);
+
+      final blobKey = 'spaces/test-space/books/${book.fileSha256}.epub';
+      final goodBytes = (await a.store.get(blobKey))!;
+      final localFile = File(book.filePath);
+
+      // 远端截断：拒绝删除本地有效副本
+      await a.store.put(blobKey, goodBytes.sublist(0, 12));
+      expect(await a.sync.clearLocalBookCache(book.id), isFalse);
+      expect(await localFile.exists(), isTrue);
+      expect(await localFile.readAsString(), content);
+
+      // 远端同大小损坏：拒绝删除本地有效副本
+      final corrupted = List<int>.from(goodBytes);
+      corrupted[corrupted.length - 1] =
+          (corrupted[corrupted.length - 1] ^ 0xFF);
+      await a.store.put(blobKey, corrupted);
+      expect(await a.sync.clearLocalBookCache(book.id), isFalse);
+      expect(await localFile.exists(), isTrue);
+
+      // 恢复正确远端对象后，清缓存成功
+      await a.store.put(blobKey, goodBytes);
+      expect(await a.sync.clearLocalBookCache(book.id), isTrue);
+      expect(await localFile.exists(), isFalse);
+    });
+
+    test('远端换源更新书源哈希时自动清理旧全文索引', () async {
+      final oldFile = File('${tempRoot.path}/fts_old.txt');
+      final newFile = File('${tempRoot.path}/fts_new.txt');
+      await oldFile.writeAsString('独有旧关键词内容甲乙丙丁');
+      await newFile.writeAsString('独有新关键词内容戊己庚辛');
+
+      final book = await a.importBook(oldFile.path);
+      expect((await a.sync.syncNow()).ok, isTrue);
+      expect((await b.sync.syncNow()).ok, isTrue);
+
+      // 在设备 B 写入旧版本全文索引
+      await b.db.customInsert(
+        'INSERT INTO book_fts(book_id, chapter_idx, href, title, body) '
+        'VALUES(?, 0, ?, ?, ?)',
+        variables: [
+          Variable.withString(book.id),
+          Variable.withString('plain:0'),
+          Variable.withString('旧章'),
+          Variable.withString('独有旧关键词内容甲乙丙丁'),
+        ],
+      );
+      final beforeCount = await b.db
+          .customSelect(
+            'SELECT COUNT(*) AS n FROM book_fts WHERE book_id = ?',
+            variables: [Variable.withString(book.id)],
+          )
+          .getSingle();
+      expect(beforeCount.data['n'], 1);
+
+      // 设备 A 覆盖导入新书源并同步到设备 B
+      final replaced = await a.books.replaceBookContent(book.id, newFile.path);
+      expect(
+        replaced.when(ok: (_) => true, failure: (_) => false),
+        isTrue,
+      );
+      expect((await a.sync.syncNow()).ok, isTrue);
+      expect((await b.sync.syncNow()).ok, isTrue);
+
+      final afterCount = await b.db
+          .customSelect(
+            'SELECT COUNT(*) AS n FROM book_fts WHERE book_id = ?',
+            variables: [Variable.withString(book.id)],
+          )
+          .getSingle();
+      expect(afterCount.data['n'], 0);
+    });
   });
 }
