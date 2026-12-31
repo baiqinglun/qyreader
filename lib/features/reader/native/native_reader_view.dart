@@ -92,6 +92,58 @@ class _FootnoteMark extends NativeMark {
   final EpubFootnote note;
 }
 
+/// 脚注与划线的共享命中选择逻辑（便于单测验证扩热区与相邻脚注优先级）。
+///
+/// - 脚注最小触控热区扩至至少 [footnoteMinSize] × [footnoteMinSize]（且外扩
+///   [footnoteInflate] px），避免上标单字点不中；
+/// - 重叠或相邻候选不直接返回首个命中，而是按「到原始字框距离 → 到字框中心距离」
+///   选择最近项，避免吞掉相邻脚注。
+@visibleForTesting
+NativeMark? pickInteractiveMarkHit(
+  Offset point,
+  Iterable<({NativeMark mark, Rect rect, bool isFootnote})> candidates, {
+  double markHitSlop = 20,
+  double footnoteInflate = 10,
+  double footnoteMinSize = 32,
+}) {
+  NativeMark? nearest;
+  var nearestEdge = double.infinity;
+  var nearestCenter = double.infinity;
+  for (final c in candidates) {
+    final rect = c.rect;
+    final dx = point.dx < rect.left
+        ? rect.left - point.dx
+        : (point.dx > rect.right ? point.dx - rect.right : 0.0);
+    final dy = point.dy < rect.top
+        ? rect.top - point.dy
+        : (point.dy > rect.bottom ? point.dy - rect.bottom : 0.0);
+    final edgeDist = math.sqrt(dx * dx + dy * dy);
+
+    if (c.isFootnote) {
+      final inflated = rect.inflate(footnoteInflate);
+      final hitW = math.max(inflated.width, footnoteMinSize);
+      final hitH = math.max(inflated.height, footnoteMinSize);
+      final hitRect = Rect.fromCenter(
+        center: rect.center,
+        width: hitW,
+        height: hitH,
+      );
+      if (!hitRect.contains(point)) continue;
+    } else if (!rect.inflate(6).contains(point) && edgeDist > markHitSlop) {
+      continue;
+    }
+
+    final centerDist = (point - rect.center).distance;
+    if (edgeDist < nearestEdge ||
+        (edgeDist == nearestEdge && centerDist < nearestCenter)) {
+      nearestEdge = edgeDist;
+      nearestCenter = centerDist;
+      nearest = c.mark;
+    }
+  }
+  return nearest;
+}
+
 /// 原生正文的文本选择（长按选字）。
 class NativeSelection {
   const NativeSelection({
@@ -959,22 +1011,38 @@ class NativeReaderViewState extends State<NativeReaderView>
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      _readerBody(context),
-      if (_footnoteOrigin != null && _footnoteReady)
-        Positioned(
-          left: 8, right: 8, bottom: 12,
-          child: SafeArea(
-            top: false,
-            child: Center(
-              child: FootnoteActions(theme: widget.theme, onFinish: _finishFootnote),
+  Widget build(BuildContext context) {
+    final fnCount = widget.chapters.isNotEmpty &&
+            _chapterIdx >= 0 &&
+            _chapterIdx < widget.chapters.length
+        ? widget.chapters[_chapterIdx].footnotes.length
+        : 0;
+    final body = fnCount > 0
+        ? Semantics(
+            hint: '本章含 $fnCount 处随文脚注，点击脚注标记可查看注释',
+            child: _readerBody(context),
+          )
+        : _readerBody(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        body,
+        if (_footnoteOrigin != null && _footnoteReady)
+          Positioned(
+            left: 8, right: 8, bottom: 12,
+            child: SafeArea(
+              top: false,
+              child: Center(
+                child: FootnoteActions(
+                  theme: widget.theme,
+                  onFinish: _finishFootnote,
+                ),
+              ),
             ),
           ),
-        ),
-    ],
-  );
+      ],
+    );
+  }
 
   Widget _readerBody(BuildContext context) {
     if (widget.chapters.isEmpty) {
@@ -2459,7 +2527,10 @@ class NativeReaderViewState extends State<NativeReaderView>
             child: content,
           )
         : content;
-    if (widget.onSelection != null && _previewPage == null) {
+    if (_previewPage == null &&
+        (widget.onSelection != null ||
+            widget.marks.isNotEmpty ||
+            widget.chapters[chapterIdx].footnotes.isNotEmpty)) {
       result = _SelectionRun(
         key: ValueKey('run-$chapterIdx-$page-$runIndex'),
         runs: _selectionRuns,
@@ -2934,6 +3005,8 @@ class NativeReaderViewState extends State<NativeReaderView>
     );
   }
 
+  static final _mixedSpacing = RegExp(r'[A-Za-z0-9\s]');
+
   /// 计算 [run] 末行的两端对齐补偿（无补偿返回空表）。
   ///
   /// 用户口径（2026-11-10）：段落默认左对齐（段末行自然收尾），正文
@@ -2950,10 +3023,13 @@ class NativeReaderViewState extends State<NativeReaderView>
     double scale,
   ) {
     if (run.align != TextAlign.justify ||
+        run.paragraphs.isEmpty ||
+        run.rangeEnd >= run.paragraphs.last.displayEnd ||
         run.paragraphs.any((p) => p.images.isNotEmpty)) {
       return const [];
     }
     final key = Object.hash(
+      identityHashCode(layout),
       chapterIdx,
       run.start,
       run.rangeEnd,
@@ -2989,65 +3065,55 @@ class NativeReaderViewState extends State<NativeReaderView>
       )..layout(maxWidth: width);
       final metrics = painter.computeLineMetrics();
       if (metrics.isNotEmpty) {
-        final starts = <int>[
-          for (final m in metrics)
-            painter
-                .getPositionForOffset(Offset(0, m.baseline - m.ascent + 0.5))
-                .offset,
-        ];
+        final last = metrics.last;
+        var bumpStart = painter
+            .getPositionForOffset(Offset(0, last.baseline - last.ascent + 0.5))
+            .offset;
         painter.dispose();
-        // (行号, 补偿区间, 候选字距)
-        final candidates = <(int, int, int, double)>[];
-        // 只看 run 的最后一行：段中整行由引擎 justify，段末行不补。
-        // 「段落被截断」= run 终点没到所在段落的末尾（下一段内容在
-        // 下一页继续）；截断处恰好在段落末尾时不补（段末行左对齐）。
-        final cutMidParagraph =
-            run.paragraphs.isNotEmpty &&
-            run.rangeEnd < run.paragraphs.last.displayEnd;
-        if (cutMidParagraph) {
-          final i = starts.length - 1;
-          final lineEnd = text.length;
-          // 行首缩进空白不进补偿区间：justify 引擎会无视空白字符上的
-          // letterSpacing（实测 NBSP 槽位吃不到字距），只把可见字符区
-          // 撑开，缩进保持恰好两字。零宽锚（U+FEFF）同样跳过。
-          var bumpStart = starts[i];
-          while (bumpStart < lineEnd &&
-              (text[bumpStart] == '\u00A0' ||
-                  text[bumpStart] == '\u3000' ||
-                  text[bumpStart] == '\uFEFF')) {
-            bumpStart++;
-          }
-          // 只补前 n-1 个字符：letterSpacing 在末字之后是「尾随间距」，
-          // 是看不见的空白（右缘不会因此推进），补进去等于浪费；只补
-          // 字与字之间的缝隙，末字的可见右缘才会正好顶到版心。
-          // 补偿区间也必须停在字素边界，不能把页尾或禁则断点前的
-          // 扩展汉字、组合音标或 emoji 切成两个带不同字距的 span。
-          final bumpEnd = bumpStart < lineEnd
-              ? lineEnd - text.substring(bumpStart, lineEnd).characters.last.length
-              : bumpStart;
-          if (bumpEnd > bumpStart) {
-            // 自然行宽直接取未补偿排版的行宽：与真实渲染完全同口径
-            // （justify 的标点/空白压缩、行尾字距都一致）。
-            final natural = metrics[i].width;
-            // 余量要留出安全边：真机渲染（EditableText/取整）比排版报告的
-            // 行宽约宽 5 逻辑像素，按 0.5 字号留边——短行只有一个间隙、
-            // 补偿值很大，边留小了整行会折到下一行。
-            final safety = 0.5 * (layout.spec.bodyStyle.fontSize ?? 16);
-            final leftover = width - natural - safety;
-            if (leftover > 1) {
-              // 单缝隙补偿封顶 2 字号：补偿值过大会把整行折到下一行，
-              // 且观感被拉得太散。
-              final fontSize = layout.spec.bodyStyle.fontSize ?? 16;
-              final delta = math.min(
-                leftover / (bumpEnd - bumpStart),
-                fontSize * 2,
-              );
-              candidates.add((i, bumpStart, bumpEnd, delta));
-            }
-          }
+        final lineEnd = text.length;
+        // 行首缩进空白不进补偿区间：justify 引擎会无视空白字符上的
+        // letterSpacing（实测 NBSP 槽位吃不到字距），只把可见字符区
+        // 撑开，缩进保持恰好两字。零宽锚（U+FEFF）同样跳过。
+        while (bumpStart < lineEnd &&
+            (text[bumpStart] == '\u00A0' ||
+                text[bumpStart] == '\u3000' ||
+                text[bumpStart] == '\uFEFF')) {
+          bumpStart++;
         }
-        for (final (_, s, e, d) in candidates) {
-          out.add(_RunJustify(s, e, d));
+        // 只补前 n-1 个字符：letterSpacing 在末字之后是「尾随间距」，
+        // 是看不见的空白（右缘不会因此推进），补进去等于浪费；只补
+        // 字与字之间的缝隙，末字的可见右缘才会正好顶到版心。
+        // 补偿区间也必须停在字素边界，不能把页尾或禁则断点前的
+        // 扩展汉字、组合音标或 emoji 切成两个带不同字距的 span。
+        final bumpEnd = bumpStart < lineEnd
+            ? lineEnd - text.substring(bumpStart, lineEnd).characters.last.length
+            : bumpStart;
+        if (bumpEnd > bumpStart) {
+          // 自然行宽直接取未补偿排版的行宽：与真实渲染完全同口径
+          // （justify 的标点/空白压缩、行尾字距都一致）。
+          final natural = last.width;
+          // 余量要留出安全边：真机渲染（EditableText/取整）比排版报告的
+          // 行宽约宽 5 逻辑像素，按 0.5 字号留边——短行只有一个间隙、
+          // 补偿值很大，边留小了整行会折到下一行。
+          final precise = layout.spec.preciseTypesetting;
+          final fontSize = precise
+              ? (run.paragraphs.last.style.fontSize ?? 16) * scale
+              : layout.spec.bodyStyle.fontSize ?? 16;
+          final safety = 0.5 * fontSize;
+          final leftover = width - natural - safety;
+          // 精排只给接近整行的中文补小量字距，保留短行与词内原距。
+          if (leftover > 1 &&
+              (!precise ||
+                  (run.paragraphs.last.isProse &&
+                      natural >= width * 0.8 &&
+                      bumpEnd - bumpStart >= 4 &&
+                      !_mixedSpacing.hasMatch(text.substring(bumpStart, lineEnd))))) {
+            final delta = math.min(
+              leftover / (bumpEnd - bumpStart),
+              fontSize * (precise ? 0.08 : 2),
+            );
+            out.add(_RunJustify(bumpStart, bumpEnd, delta));
+          }
         }
       } else {
         painter.dispose();
@@ -3837,7 +3903,7 @@ class NativeReaderViewState extends State<NativeReaderView>
       _dismissTextSelection();
       return;
     }
-    final mark = _markAt(local, pag);
+    final mark = _markAt(local);
     if (mark is _FootnoteMark) {
       final box = context.findRenderObject()! as RenderBox;
       unawaited(_openFootnote(mark.note, box.localToGlobal(local)));
@@ -3875,156 +3941,49 @@ class NativeReaderViewState extends State<NativeReaderView>
     }
   }
 
-  /// 点击处是否落在某条划线上（返回该划线）。
-  ///
-  /// 每个对齐段单独排版做命中（居中标题与左对齐正文的 x 位置不同），
-  /// 只在点击时算一次，不影响翻页性能。
-  NativeMark? _markAt(Offset local, Pagination pag) {
-    final layout = _layout;
-    if ((widget.marks.isEmpty && widget.chapters[_chapterIdx].footnotes.isEmpty) ||
-        layout == null || _layoutSize == Size.zero) {
+  /// 复用可见文字的真实字框，避免行高取整、插图和撑满系数造成累积偏移。
+  NativeMark? _markAt(Offset local) {
+    if (widget.marks.isEmpty && widget.chapters[_chapterIdx].footnotes.isEmpty) {
       return null;
     }
-    // 页面局部坐标：x 减去左留白；y 不减（页眉带从 y=0 开始）。正文文字
-    // 顶部 = 页眉带高 + 正文上边距。
-    final content = local - Offset(widget.padding.left, 0);
-    final headerH = _runningHeight(
-      header: true,
-      scale: _layoutScale,
-      settings: widget.settings,
-    );
-    final top = content.dy - headerH - widget.settings.marginTop;
-    if (top < 0) return null;
-
-    final columnWidth = _layoutSize.width;
-    final gutter = widget.settings.doublePage ? 20.0 : 0.0;
-    var slotPage = _currentPage(pag);
-    var x = content.dx;
-    if (widget.settings.doublePage) {
-      final half = columnWidth + gutter / 2;
-      if (content.dx > half) {
-        slotPage += 1;
-        x = content.dx - (columnWidth + gutter);
-      }
-      if (slotPage >= pag.pageCount) return null;
-    }
-    final (start, end) = pag.rangeOf(slotPage);
-    // 与渲染同一撑满系数：命中坐标才对得上被拉伸的行距/段距。
-    final lineHeight =
-        (layout.spec.bodyStyle.fontSize ?? 16) *
-        (layout.spec.bodyStyle.height ?? 1.2);
-    final stretch = _stretchFor(
-      pag.heightOf(slotPage),
-      _layoutSize.height + lineHeight * 0.5,
-      lineHeight,
-    );
-    final runs = _buildRuns(
-      layout,
-      start,
-      end,
-      columnWidth,
-      _layoutScale,
-      stretch: stretch,
-    );
-    return _hitMarkInRuns(runs, x, top, columnWidth, layout, stretch: stretch);
-  }
-
-  NativeMark? _hitMarkInRuns(
-    List<_PageRun> runs,
-    double x,
-    double y,
-    double width,
-    ChapterLayout layout, {
-    double stretch = 1,
-  }) {
-    var top = 0.0;
-    for (final run in runs) {
-      top += run.gapBefore;
-      final text = layout.displayText.substring(run.start, run.rangeEnd);
-      if (text.isEmpty) continue;
-      final painter = TextPainter(
-        text: TextSpan(
-          style: layout.spec.bodyStyle,
-          children: _runSpans(
-            layout,
-            run,
-            _chapterIdx,
-            stretch: stretch,
-            justify: _justifyFor(layout, run, _chapterIdx, width, _layoutScale),
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-        textAlign: run.align,
-        textScaler: TextScaler.linear(_layoutScale),
-      )..layout(maxWidth: width);
-      final runHeight = painter.height;
-      if (y >= top && y <= top + runHeight) {
-        final hit = _markAtInRun(
-          painter,
-          run,
-          Offset(x, y - top),
-          text,
-          layout,
-        );
-        if (hit != null) {
-          painter.dispose();
-          return hit;
-        }
-      }
-      painter.dispose();
-      top += runHeight;
-    }
-    return null;
-  }
-
-  NativeMark? _markAtInRun(
-    TextPainter painter,
-    _PageRun run,
-    Offset local,
-    String text,
-    ChapterLayout layout,
-  ) {
+    final box = _selectionBox;
+    if (box == null) return null;
+    final global = box.localToGlobal(local);
+    final hit = _selectionRunAt(global, exact: true);
+    if (hit == null) return null;
+    final paragraph = hit.paragraph!;
+    final point = paragraph.globalToLocal(global);
+    final run = hit.widget.run;
+    final layout = hit.widget.layout;
     // 单字划线的命中框只有一个字宽，按「离哪条划线最近」补一圈容差：
     // 手指点偏一点也能打开笔记（用户反馈「一个字的笔记点不动」）。
-    NativeMark? nearest;
-    var nearestDistance = double.infinity;
+    final candidates = <({NativeMark mark, Rect rect, bool isFootnote})>[];
     for (final m in _interactiveMarks(_chapterIdx)) {
       if (m.chapterIndex != _chapterIdx) continue;
       final a = layout.displayOfChapter(m.start) - run.start;
       final b = layout.displayOfChapter(m.end) - run.start;
       final from = math.max(0, math.min(a, b));
-      final to = math.min(text.length, math.max(a, b));
+      final to = math.min(run.rangeEnd - run.start, math.max(a, b));
       if (to <= from) continue;
-      final boxes = painter.getBoxesForSelection(
+      final boxes = paragraph.getBoxesForSelection(
         TextSelection(baseOffset: from, extentOffset: to),
       );
       if (boxes.isEmpty) {
         // 取不到盒子（零宽字符等）：按最近字符位兜底。
-        final pos = painter.getPositionForOffset(local);
+        final pos = paragraph.getPositionForOffset(point);
         if (pos.offset >= from && pos.offset <= to) return m;
         continue;
       }
+      final isFootnote = m is _FootnoteMark;
       for (final box in boxes) {
-        final rect = box.toRect();
-        if (m is _FootnoteMark) {
-          if (rect.inflate(2).contains(local)) return m;
-          continue;
-        }
-        if (rect.inflate(6).contains(local)) return m;
-        final dx = local.dx < rect.left
-            ? rect.left - local.dx
-            : (local.dx > rect.right ? local.dx - rect.right : 0.0);
-        final dy = local.dy < rect.top
-            ? rect.top - local.dy
-            : (local.dy > rect.bottom ? local.dy - rect.bottom : 0.0);
-        final distance = math.sqrt(dx * dx + dy * dy);
-        if (distance < nearestDistance) {
-          nearestDistance = distance;
-          nearest = m;
-        }
+        candidates.add((mark: m, rect: box.toRect(), isFootnote: isFootnote));
       }
     }
-    return nearestDistance <= _markHitSlop ? nearest : null;
+    return pickInteractiveMarkHit(
+      point,
+      candidates,
+      markHitSlop: _markHitSlop,
+    );
   }
 
   void _animateTo(int itemIndex) {

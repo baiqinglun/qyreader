@@ -28,6 +28,7 @@ import '../features/settings/reeden_import.dart';
 import '../features/settings/reeden_import_page.dart';
 import '../features/settings/reader_theme_editor_page.dart';
 import '../features/settings/reader_themes_page.dart';
+import '../features/opds/opds_catalogs_page.dart';
 import '../features/settings/weread/weread_page.dart';
 import '../features/tags/tag_manager_page.dart';
 import '../features/reader/reader_themes.dart';
@@ -109,6 +110,9 @@ const String kNotesWanderPath = '/settings/notes/wander';
 
 /// 微信读书同步路径（设置 → 实验性功能）。
 const String kWeReadPath = '/settings/weread';
+
+/// OPDS 书源管理页路径（书架「⋯」菜单 / 设置 → 数据）。
+const String kOpdsPath = '/settings/opds';
 
 /// 阅读主题编辑页路径（新建 / 编辑共用，编辑时经 extra 传预设）。
 const String kReaderThemeEditPath = '/settings/reader-themes/edit';
@@ -292,6 +296,11 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: kWeReadPath,
         builder: (context, state) => const WeReadPage(),
+      ),
+      // OPDS 书源管理页（书架「⋯」/ 设置 → 数据）
+      GoRoute(
+        path: kOpdsPath,
+        builder: (context, state) => const OpdsCatalogsPage(),
       ),
       // 笔记漫游（可带书籍 id 只看某本书）
       GoRoute(

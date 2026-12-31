@@ -31,6 +31,10 @@ ShelfItem _item(String id, List<String> tags) => ShelfItem(
 );
 
 class _FakeBookRepository implements BookRepository {
+  @override
+  Future<void> replaceCover(Book book, List<int> jpeg) =>
+      throw UnimplementedError();
+
   String? renamedFrom;
   String? renamedTo;
   String? deletedTag;

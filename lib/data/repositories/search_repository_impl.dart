@@ -4,9 +4,12 @@ library;
 import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/db/app_database.dart';
 import '../../data/parsers/epub/epub_parser.dart';
+import '../../data/parsers/plain_text_parser.dart';
+import '../../domain/entities/book.dart';
 import '../../domain/repositories/book_repository.dart';
 import '../../domain/repositories/search_repository.dart';
 
@@ -138,14 +141,43 @@ class SearchRepositoryImpl implements SearchRepository {
     return hits;
   }
 
-  /// 索引缺失时从书源文件懒重建（旧版本导入的书没有 FTS 行）。
-  /// 懒重建走 isolate，避免大书阻塞 UI。
+  /// 索引缺失时从书源文件懒重建（旧版本导入的书或换源后没有 FTS 行）。
+  /// 统一覆盖 EPUB / TXT / Markdown，并走 isolate 避免大书阻塞 UI。
   Future<void> _ensureIndexed(String bookId) async {
     if (await hasIndex(bookId)) return;
     final book = await _books.getById(bookId);
     if (book == null) return;
-    final bytes = await File(book.filePath).readAsBytes();
-    final parsed = await parseEpubInIsolate(bytes, book.title);
+    final file = File(book.filePath);
+    if (!await file.exists()) return;
+    final bytes = await file.readAsBytes();
+    final ext = p.extension(book.filePath).toLowerCase();
+    if (book.format == BookFormat.txt || ext == '.txt') {
+      final chapters = await splitPlainTextInIsolate(
+        bytes,
+        title: book.title,
+        markdown: false,
+      );
+      await indexBook(bookId, [
+        for (final c in chapters) (c.idx, c.href, c.title, c.text),
+      ]);
+      return;
+    }
+    if (book.format == BookFormat.md || ext == '.md' || ext == '.markdown') {
+      final chapters = await splitPlainTextInIsolate(
+        bytes,
+        title: book.title,
+        markdown: true,
+      );
+      await indexBook(bookId, [
+        for (final c in chapters) (c.idx, c.href, c.title, c.text),
+      ]);
+      return;
+    }
+    final parsed = await parseEpubInIsolate(
+      bytes,
+      book.title,
+      withParagraphs: false,
+    );
     await indexBook(bookId, [
       for (final c in parsed.chapters) (c.idx, c.href, c.title, c.bodyText),
     ]);

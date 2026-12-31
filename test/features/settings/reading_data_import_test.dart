@@ -160,6 +160,54 @@ void main() {
         isNull,
       );
     });
+
+    test('ID 精确匹配优先；无 ID 且多本同名时不静默错挂', () {
+      final rawJson = jsonEncode({
+        'format': 'qyreader-reading-data',
+        'version': 1,
+        'books': [
+          {
+            'id': 'edition-a',
+            'title': '测试之书',
+            'author': '张三',
+            'progress': {'percent': 0.2},
+            'annotations': [],
+            'bookmarks': [],
+          },
+          {
+            'id': 'edition-b',
+            'title': '测试之书',
+            'author': '张三',
+            'progress': {'percent': 0.8},
+            'annotations': [],
+            'bookmarks': [],
+          },
+        ],
+      });
+      final entries = parseReadingDataJson(rawJson);
+
+      // 有 ID：精确命中第二本，而不是第一本
+      final byId = resolveReadingDataEntry(
+        entries,
+        _book().copyWith(id: 'edition-b'),
+      );
+      expect(byId.isAmbiguous, isFalse);
+      expect(byId.entry?.id, 'edition-b');
+      expect(byId.entry?.percent, closeTo(0.8, 0.0001));
+
+      // 无匹配 ID 且两本同名同作者：报告歧义，不静默错挂
+      final ambiguous = resolveReadingDataEntry(
+        entries,
+        _book().copyWith(id: 'local-unknown'),
+      );
+      expect(ambiguous.isAmbiguous, isTrue);
+      expect(ambiguous.entry, isNull);
+      expect(ambiguous.candidates, hasLength(2));
+      expect(
+        matchReadingDataEntry(entries, _book().copyWith(id: 'local-unknown')),
+        isNull,
+      );
+    });
   });
 
   group('importReadingDataIntoBook', () {
@@ -289,6 +337,74 @@ void main() {
       expect(summary.progressApplied, isFalse);
       final local = await progressRepo.getProgress('b1');
       expect(local!.percent, closeTo(0.95, 0.0001));
+    });
+
+    test('同书不同章相同引文及不同想法无损导入且二次导入幂等', () async {
+      final json = _exportJson(
+        percent: 0.5,
+        annotations: [
+          {
+            'id': 'dup-1',
+            'type': 'underline',
+            'color': 'yellow',
+            'quote': '人生若只如初见',
+            'note': '第一章初见时的想法',
+            'locator': locatorToJson(
+              const Locator(
+                chapterIndex: 0,
+                offset: 10,
+                offsetEnd: 17,
+                href: 'ch1.xhtml',
+              ),
+            ),
+          },
+          {
+            'id': 'dup-2',
+            'type': 'underline',
+            'color': 'blue',
+            'quote': '人生若只如初见',
+            'note': '第三章重逢时的想法',
+            'locator': locatorToJson(
+              const Locator(
+                chapterIndex: 2,
+                offset: 30,
+                offsetEnd: 37,
+                href: 'ch3.xhtml',
+              ),
+            ),
+          },
+          {
+            'id': 'dup-3',
+            'type': 'highlight',
+            'color': 'rose',
+            'quote': '人生若只如初见',
+            'note': '同一位置补充的第二条想法',
+            'locator': locatorToJson(
+              const Locator(
+                chapterIndex: 2,
+                offset: 30,
+                offsetEnd: 37,
+                href: 'ch3.xhtml',
+              ),
+            ),
+          },
+        ],
+      );
+
+      final first = await run(json);
+      expect(first.notesAdded, 3);
+      expect(first.notesSkipped, 0);
+      final stored = await annotationRepo.listForBook('b1');
+      expect(stored, hasLength(3));
+      expect(
+        stored.map((a) => a.note).toSet(),
+        {'第一章初见时的想法', '第三章重逢时的想法', '同一位置补充的第二条想法'},
+      );
+
+      final second = await run(json);
+      expect(second.notesAdded, 0);
+      expect(second.notesSkipped, 3);
+      expect(await annotationRepo.listForBook('b1'), hasLength(3));
     });
   });
 }

@@ -46,11 +46,54 @@ class BookRepositoryImpl
   late final Directory _coversDir;
 
   @override
+  Future<void> replaceCover(Book book, List<int> jpeg) async {
+    await _coversDir.create(recursive: true);
+    // 新路径也让 FileImage 和不同 cacheWidth 的缩略图立即失效。
+    final next = File(p.join(_coversDir.path, 'custom-${_uuid.v4()}.jpg'));
+    final old = book.coverPath;
+    try {
+      await next.writeAsBytes(jpeg, flush: true);
+      final count =
+          await (_db.update(_db.books)..where(
+                (b) =>
+                    b.id.equals(book.id) &
+                    b.deletedAt.isNull() &
+                    (old == null
+                        ? b.coverPath.isNull()
+                        : b.coverPath.equals(old)),
+              ))
+              .write(BooksCompanion(coverPath: Value(next.path)));
+      if (count != 1) throw StateError('书籍或封面已变更');
+    } catch (_) {
+      if (await next.exists()) await next.delete();
+      rethrow;
+    }
+    if (old != null &&
+        p.dirname(old) == _coversDir.path &&
+        (p.basename(old) == '${book.id}.jpg' ||
+            RegExp(r'^custom-[a-f0-9-]{36}\.jpg$').hasMatch(p.basename(old)))) {
+      try {
+        await File(old).delete();
+      } on FileSystemException {
+        // 已提交，旧缓存清理失败不影响新封面。
+      }
+    }
+  }
+
+  @override
   Stream<List<ShelfItem>> watchShelf() => _db.bookDao.watchShelf().map(
     (entries) => entries
         .map((e) => ShelfItem(book: _mapBook(e.book), percent: e.percent))
         .toList(),
   );
+
+  /// 监听已从书架移除但保留了笔记的归档书籍（供笔记页展示/导出）。
+  Stream<List<ShelfItem>> watchArchivedForNotes() => _db.bookDao
+      .watchArchivedForNotes()
+      .map(
+        (rows) =>
+            rows.map((row) => ShelfItem(book: _mapBook(row), percent: 0)).toList(),
+      );
 
   @override
   Future<Result<Book>> importFromFile(
@@ -67,15 +110,20 @@ class BookRepositoryImpl
       // 1) 流式 SHA-256（不整读内存）
       final sha256Hex = (await sha256.bind(source.openRead()).first).toString();
 
-      // 2) 重复导入检查（内容寻址去重）
+      // 2) 重复导入检查（内容寻址去重；已软删/保留笔记的书重导时复用原 id 恢复关联）
       final existing = await _db.bookDao.findBySha256(sha256Hex);
+      BookRow? restoringExisting;
       if (existing != null) {
-        if (returnExistingOnDuplicate) {
-          return Result.ok(_mapBook(existing));
+        if (existing.deletedAt != null) {
+          restoringExisting = existing;
+        } else {
+          if (returnExistingOnDuplicate) {
+            return Result.ok(_mapBook(existing));
+          }
+          return Result.failure(
+            ImportException('import.duplicate', '已在书架：${existing.title}'),
+          );
         }
-        return Result.failure(
-          ImportException('import.duplicate', '已在书架：${existing.title}'),
-        );
       }
 
       // 3) 格式嗅探 + 解析：EPUB 走 zip 解析；AZW3 先转 EPUB；
@@ -93,20 +141,24 @@ class BookRepositoryImpl
       if (storedSha != sha256Hex) {
         final convertedExisting = await _db.bookDao.findBySha256(storedSha);
         if (convertedExisting != null) {
-          if (returnExistingOnDuplicate) {
-            return Result.ok(_mapBook(convertedExisting));
+          if (convertedExisting.deletedAt != null) {
+            restoringExisting = convertedExisting;
+          } else {
+            if (returnExistingOnDuplicate) {
+              return Result.ok(_mapBook(convertedExisting));
+            }
+            return Result.failure(
+              ImportException(
+                'import.duplicate',
+                '已在书架：${convertedExisting.title}',
+              ),
+            );
           }
-          return Result.failure(
-            ImportException(
-              'import.duplicate',
-              '已在书架：${convertedExisting.title}',
-            ),
-          );
         }
       }
 
       // 4) 落盘：书籍文件 + 封面（AZW3 落的是转换后的 EPUB）
-      final id = _uuid.v4();
+      final id = restoringExisting?.id ?? _uuid.v4();
       final now = DateTime.now().millisecondsSinceEpoch;
       final bookPath = p.join(_booksDir.path, '$id${sourceBook.storedExt}');
       await File(bookPath).writeAsBytes(storedBytes);
@@ -137,8 +189,10 @@ class BookRepositoryImpl
         coverPath: coverPath,
         chapterCount: sourceBook.chapterCount,
         wordCount: sourceBook.wordCount,
-        addedAt: now,
+        addedAt: restoringExisting?.addedAt ?? now,
         updatedAt: now,
+        isArchived: false,
+        deletedAt: null,
         hlc: hlc.encode(),
         deviceId: deviceId,
         metaJson: looksZip ? parsed!.metaJson : null,
@@ -149,7 +203,22 @@ class BookRepositoryImpl
 
       // 6) 事务写库：books + chapters + book_fts + sync_ops 原子提交
       await _db.transaction(() async {
-        await _db.into(_db.books).insert(_companionOf(book));
+        if (restoringExisting != null) {
+          await _db
+              .into(_db.books)
+              .insertOnConflictUpdate(_companionOf(book));
+          await (_db.delete(
+            _db.chapters,
+          )..where((t) => t.bookId.equals(id))).go();
+          try {
+            await _db.customStatement(
+              'DELETE FROM book_fts WHERE book_id = ?',
+              [id],
+            );
+          } catch (_) {}
+        } else {
+          await _db.into(_db.books).insert(_companionOf(book));
+        }
         if (chapterRows.isNotEmpty) {
           await _db.batch((b) {
             for (final c in chapterRows) {
@@ -1141,29 +1210,63 @@ class BookRepositoryImpl
         await (_db.delete(
           _db.bookmarks,
         )..where((t) => t.bookId.equals(bookId))).go();
+        // 书籍行 + 墓碑（同步对端据此彻底删除）
+        await (_db.delete(_db.books)..where((t) => t.id.equals(bookId))).go();
+        try {
+          // 全文索引是派生表；书删了也把索引行清掉，别留孤儿数据。
+          await _db.customStatement('DELETE FROM book_fts WHERE book_id = ?', [
+            bookId,
+          ]);
+        } catch (_) {
+          // 旧库没有 FTS 表时忽略
+        }
+        await _appendSyncOp(
+          entity: 'book',
+          entityId: bookId,
+          op: 'delete',
+          payload: jsonEncode({
+            'id': bookId,
+            'deletedAt': now,
+            'fileSha256': row.fileSha256,
+          }),
+          hlc: hlc,
+          createdAt: now,
+        );
+      } else {
+        // 保留笔记：软删归档书籍行（不写墓碑），本地笔记页与对端均继续保留
+        // 书名/作者与全部划线/书签；重新导入同哈希书籍时会复用原 id 恢复关联。
+        final updated = _mapBook(row).copyWith(
+          deletedAt: now,
+          isArchived: true,
+          updatedAt: now,
+          hlc: hlc.encode(),
+          deviceId: deviceId,
+        );
+        await (_db.update(_db.books)..where((t) => t.id.equals(bookId))).write(
+          BooksCompanion(
+            deletedAt: Value(now),
+            isArchived: const Value(true),
+            updatedAt: Value(now),
+            hlc: Value(hlc.encode()),
+            deviceId: Value(deviceId),
+          ),
+        );
+        try {
+          await _db.customStatement('DELETE FROM book_fts WHERE book_id = ?', [
+            bookId,
+          ]);
+        } catch (_) {
+          // 旧库没有 FTS 表时忽略
+        }
+        await _appendSyncOp(
+          entity: 'book',
+          entityId: bookId,
+          op: 'upsert',
+          payload: jsonEncode(bookToJson(updated)),
+          hlc: hlc,
+          createdAt: now,
+        );
       }
-      // 书籍行 + 墓碑（同步对端据此删除）
-      await (_db.delete(_db.books)..where((t) => t.id.equals(bookId))).go();
-      try {
-        // 全文索引是派生表；书删了也把索引行清掉，别留孤儿数据。
-        await _db.customStatement('DELETE FROM book_fts WHERE book_id = ?', [
-          bookId,
-        ]);
-      } catch (_) {
-        // 旧库没有 FTS 表时忽略
-      }
-      await _appendSyncOp(
-        entity: 'book',
-        entityId: bookId,
-        op: 'delete',
-        payload: jsonEncode({
-          'id': bookId,
-          'deletedAt': now,
-          'fileSha256': row.fileSha256,
-        }),
-        hlc: hlc,
-        createdAt: now,
-      );
     });
     // 文件在事务外删（失败不影响数据一致性）
     try {

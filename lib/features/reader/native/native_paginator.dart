@@ -433,6 +433,13 @@ class LayoutParagraph {
   /// 是否标题。
   bool get isHeading => source.isHeading;
 
+  // 对齐诗行、插图和标题保留原书的字距与换行策略。
+  bool get isProse =>
+      !isHeading &&
+      !source.centered &&
+      images.isEmpty &&
+      (align == TextAlign.justify || align == TextAlign.left);
+
   /// 段首缩进锚字符的样式（字距必须为 0）。
   TextStyle get indentPrefixStyle => style.copyWith(letterSpacing: 0);
 
@@ -682,12 +689,53 @@ class ChapterLayout {
   // 只在原生断行违反禁则时切分 RichText，避免添加控制字符改变选区坐标。
   final _plans = <(LayoutParagraph, double, double), ParagraphMeasurement>{};
 
+  // 同章反复出现的短段（如副歌、题记）只塑形一次。限制条数和文本长度，
+  // 图片、标题与非正文不复用。段距不影响段内的断行。
+  final _recentProse =
+      <
+        (String, TextStyle, TextAlign, int, double, double),
+        (int, ParagraphMeasurement)
+      >{};
+
   ParagraphMeasurement _plan(LayoutParagraph p, double width, double scale) {
     final key = (p, width, scale);
-    return _plans.putIfAbsent(
-      key,
-      () => ChapterMeasurement._measureParagraph(this, p, width, scale),
-    );
+    return _plans.putIfAbsent(key, () {
+      ParagraphMeasurement measure() =>
+          ChapterMeasurement._measureParagraph(this, p, width, scale);
+      if (!spec.preciseTypesetting ||
+          !p.isProse ||
+          p.source.text.length > 512) {
+        return measure();
+      }
+      final shape = (
+        p.source.text,
+        p.style,
+        p.align,
+        p.displayStart - p.indentStart,
+        width,
+        scale,
+      );
+      final hit = _recentProse[shape];
+      if (hit == null) {
+        final result = measure();
+        if (_recentProse.length >= 32) {
+          _recentProse.remove(_recentProse.keys.first);
+        }
+        _recentProse[shape] = (p.indentStart, result);
+        return result;
+      }
+      final (base, plan) = hit;
+      if (plan.forcedBreaks.isEmpty) return plan;
+      // 行首是段内偏移，显式断点是章内显示坐标，须平移到新段。
+      return ParagraphMeasurement(
+        lineStarts: plan.lineStarts,
+        lineHeights: plan.lineHeights,
+        height: plan.height,
+        forcedBreaks: [
+          for (final cut in plan.forcedBreaks) cut - base + p.indentStart,
+        ],
+      );
+    });
   }
 
   Iterable<int> forcedBreaks(
@@ -753,16 +801,21 @@ class ChapterLayout {
     double width,
     double textScale,
   ) {
-    final dimensions = <PlaceholderDimensions>[
-      for (final p in paragraphs)
-        if (p.displayEnd > start && p.displayStart < end)
-          for (final image in p.images)
-            if (image.offset >= start && image.offset < end)
-              PlaceholderDimensions(
-                size: Size(image.width, image.height),
-                alignment: PlaceholderAlignment.bottom,
-              ),
-    ];
+    final dimensions = <PlaceholderDimensions>[];
+    for (var i = _paragraphIndexAfter(start); i < paragraphs.length; i++) {
+      final p = paragraphs[i];
+      if (p.displayStart >= end) break;
+      for (final image in p.images) {
+        if (image.offset >= start && image.offset < end) {
+          dimensions.add(
+            PlaceholderDimensions(
+              size: Size(image.width, image.height),
+              alignment: PlaceholderAlignment.bottom,
+            ),
+          );
+        }
+      }
+    }
     return TextPainter(
         text: TextSpan(
           style: spec.bodyStyle,
@@ -895,6 +948,34 @@ class ChapterLayout {
           ));
           segStart = image.offset + 1;
         }
+        if (spec.preciseTypesetting &&
+            p.isProse &&
+            (p.style.letterSpacing ?? 0) >= 0) {
+          // 只收相邻全角点号、括号间的留白。向后看一字，使分页截断、
+          // 标注切片和整段测量在同一偏移处得到同样的字距。
+          final slice = displayText.substring(
+            from,
+            math.min(to + 1, p.displayEnd),
+          );
+          TextStyle? compact;
+          for (final pair in _punctuationPair.allMatches(slice)) {
+            final at = from + pair.start;
+            if (at > segStart) out.add((segStart, at, p.style));
+            if (compact == null && _compactStyles.length >= 64) {
+              _compactStyles.clear();
+            }
+            compact ??= _compactStyles.putIfAbsent(
+              (p.style, textScale),
+              () => p.style.copyWith(
+                letterSpacing:
+                    (p.style.letterSpacing ?? 0) -
+                    (p.style.fontSize ?? 16) * textScale * 0.15,
+              ),
+            );
+            out.add((at, at + 1, compact));
+            segStart = at + 1;
+          }
+        }
         if (segStart < to) out.add((segStart, to, p.style));
         cursor = to;
       }
@@ -904,6 +985,11 @@ class ChapterLayout {
     }
     return out;
   }
+
+  final _compactStyles = <(TextStyle, double), TextStyle>{};
+  static final _punctuationPair = RegExp(
+    r'[，。、：；！？）》」』】〕〉](?=[“‘（《「『【〔〈，。、：；！？”’）》」』】〕〉])',
+  );
 
   void _appendGapSegments(
     List<(int, int, TextStyle)> out,
@@ -1521,11 +1607,62 @@ class ChapterMeasurement {
       }
     }
 
+    // 先完成精确校正，再决定是否少装一行，避免上面的补行覆盖避孤行。
+    final measuredEnd = end;
+    if (layout.spec.preciseTypesetting && end < textLength) {
+      end = _balancedEnd(layout, startDisplay, end, maxHeight);
+    }
+    if (end != measuredEnd || height > maxHeight + 0.01) height = heightOf(end);
     return (
       end: end,
       nextIndex: _paragraphIndexFor(layout, end),
       height: height,
     );
+  }
+
+  // 只看断点两侧的缓存行高。窄屏、大字号下放不下整组时仍按原断点前进。
+  int _balancedEnd(ChapterLayout layout, int start, int end, double maxHeight) {
+    final i = _paragraphIndexFor(layout, end);
+    final ps = layout.paragraphs;
+    if (i >= ps.length) return end;
+    final p = ps[i];
+    final followsTitle = i > 0 && ps[i - 1].isHeading;
+    if (p.images.isNotEmpty || (end <= p.indentStart && !followsTitle)) {
+      return end;
+    }
+    final m = ensure(layout, i);
+    final split = m.lineIndexOf(end - p.indentStart);
+    final count = m.lineStarts.length;
+    if (count == 0) return end;
+    final before = split - m.lineIndexOf(start - p.indentStart);
+    final after = count - split;
+    final leading =
+        m.lineHeights.first + (count > 1 && p.isProse ? m.lineHeights[1] : 0);
+    if (followsTitle &&
+        ps[i - 1].indentStart > start &&
+        (split == 0 || (split == 1 && p.isProse))) {
+      final title = ps[i - 1];
+      if (ensure(layout, i - 1).height +
+              layout.paragraphGapBetween(title, p) +
+              leading <=
+          maxHeight + 0.01) {
+        return title.indentStart;
+      }
+    }
+    if (!p.isProse || split == 0) return end;
+    if (before >= 3 &&
+        after == 1 &&
+        m.heightFromLine(split - 1) <= maxHeight + 0.01) {
+      return p.indentStart + m.lineStarts[split - 1];
+    }
+    if (!followsTitle &&
+        p.indentStart > start &&
+        (before == 1 || (before == 2 && after == 1)) &&
+        leading <= maxHeight + 0.01 &&
+        (count != 3 || m.height <= maxHeight + 0.01)) {
+      return p.indentStart;
+    }
+    return end;
   }
 
   /// 全章装箱（逐页精确）。长章节可分帧调用 [packPageExact] 增量完成。
@@ -1633,11 +1770,28 @@ class ChapterMeasurement {
           );
           final natural = from + pos.offset;
           if (natural <= line || natural >= limit) continue;
-          final cut = _retreat(
+          var cut = _retreat(
             layout.displayText,
             math.max(line, paragraph.displayStart),
             natural,
           );
+          if (layout.spec.preciseTypesetting && paragraph.isProse) {
+            final start = math.max(line, paragraph.displayStart);
+            cut = _keepToken(layout, paragraph, start, cut, width, textScale);
+            // 避头尾或整词换行留下短中文行时，让引擎按末行处理，
+            // 避免 justify 把少数字拉满。自然断点不必重新测量后文。
+            if (cut == natural &&
+                natural > start &&
+                paragraph.align == TextAlign.justify &&
+                layout.displayText[natural - 1] != '\n' &&
+                (natural - line) *
+                        (paragraph.style.fontSize ?? 16) *
+                        textScale <
+                    width * 0.75 &&
+                _han.hasMatch(layout.displayText.substring(start, natural))) {
+              cuts.add(natural);
+            }
+          }
           if (cut < natural) {
             cuts.add(cut);
             next = cut;
@@ -1674,6 +1828,48 @@ class ChapterMeasurement {
   static const _closing = '，。！？、；：”’）〕】］｝〉》」』〗〙〛﹂﹄,.!?:;)]}％%';
   static const _paired = '…—⸺⋯';
   static final _latin = RegExp(r'[A-Za-z0-9_]');
+  static final _han = RegExp(r'[一-鿿]');
+  static final _token = RegExp(r'[A-Za-z0-9_]+(?:[.,:/][0-9]+)*(?:[%％])?');
+
+  // 仅在原生应急断词处检查短词，限制扫描范围，长 URL 仍可正常折行。
+  static int _keepToken(
+    ChapterLayout layout,
+    LayoutParagraph p,
+    int start,
+    int cut,
+    double width,
+    double scale,
+  ) {
+    final text = layout.displayText;
+    if (cut <= start || !_latin.hasMatch(text[cut])) return cut;
+    var left = cut;
+    while (left > start && cut - left <= 48) {
+      final c = text[left - 1];
+      if (!_latin.hasMatch(c) && !'.,:/'.contains(c)) break;
+      left--;
+    }
+    if (left == cut ||
+        left == start ||
+        cut - left > 48 ||
+        _forbidden(text, left) ||
+        text.substring(start, left).trim().isEmpty) {
+      return cut;
+    }
+    final sample = text.substring(left, math.min(left + 49, p.displayEnd));
+    final match = _token.matchAsPrefix(sample);
+    if (match == null || match.end <= cut - left || match.end > 48) return cut;
+    final painter = layout.measurePainter(
+      left,
+      left + match.end,
+      p.align,
+      width,
+      scale,
+    );
+    final fits =
+        painter.computeLineMetrics().length == 1 && painter.width <= width;
+    painter.dispose();
+    return fits ? left : cut;
+  }
 
   static bool _blank(String s) =>
       s == '\u200b' || s == ' ' || s == '\t' || s == '\u3000' || s == '\u00a0';
@@ -1757,8 +1953,38 @@ class PaginationValidator {
     required double maxHeight,
     required double width,
     required double textScale,
-  }) {
-    final textLength = layout.displayText.length;
+  }) => _check(
+    pagination,
+    layout.displayText.length,
+    maxHeight,
+    (i, start, end) => layout.renderedHeight(start, end, width, textScale),
+  );
+
+  // 仅限本次 packPageExact 的输出。外部页表仍由 validate 独立复测。
+  static bool _checkPacked(
+    Pagination pagination,
+    ChapterLayout layout,
+    double maxHeight,
+  ) {
+    if (layout.displayText.isNotEmpty &&
+        pagination.pageHeights.length != pagination.starts.length) {
+      return false;
+    }
+    return _check(
+      pagination,
+      layout.displayText.length,
+      maxHeight,
+      (i, start, end) => pagination.pageHeights[i],
+    );
+  }
+
+  static bool _check(
+    Pagination pagination,
+    int textLength,
+    double maxHeight,
+    double Function(int, int, int) heightOf,
+  ) {
+    if (pagination.textLength != textLength) return false;
     final starts = pagination.starts;
     if (textLength == 0) {
       return starts.length == 1 && starts.first == 0;
@@ -1772,8 +1998,8 @@ class PaginationValidator {
       // 这里仍显式校验非法区间与页高。
       if (end <= start) return false;
       if (end > textLength) return false;
-      if (layout.renderedHeight(start, end, width, textScale) >
-          maxHeight + 0.01) {
+      final height = heightOf(i, start, end);
+      if (!height.isFinite || height < 0 || height > maxHeight + 0.01) {
         return false;
       }
     }
@@ -1858,12 +2084,10 @@ class PaginationTask {
       textLength: textLength,
       pageHeights: _heights,
     );
-    final ok = PaginationValidator.validate(
-      pagination: pagination,
-      layout: layout,
-      maxHeight: key.height + 0.01,
-      width: key.width,
-      textScale: key.textScale,
+    final ok = PaginationValidator._checkPacked(
+      pagination,
+      layout,
+      key.height + 0.01,
     );
     NativePaginator.debugComputeCount++;
     if (ok) {
@@ -1941,13 +2165,7 @@ class NativePaginator {
       width: key.width,
       textScale: key.textScale,
     );
-    if (PaginationValidator.validate(
-      pagination: packed,
-      layout: layout,
-      maxHeight: key.height + 0.01,
-      width: key.width,
-      textScale: key.textScale,
-    )) {
+    if (PaginationValidator._checkPacked(packed, layout, key.height + 0.01)) {
       debugComputeCount++;
       result = packed;
     } else {

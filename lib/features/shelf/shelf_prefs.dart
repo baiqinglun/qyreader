@@ -106,6 +106,7 @@ class ShelfPrefs {
     this.sortAscending = false,
     this.showGridProgress = true,
     this.showGridTitle = true,
+    this.showSpineTitle = true,
     this.showRating = false,
     this.showTags = false,
     this.showDescription = false,
@@ -135,6 +136,9 @@ class ShelfPrefs {
   /// 网格模式是否在封面下方显示书名（纯封面模式不受影响）。
   final bool showGridTitle;
 
+  /// 书脊模式是否在书脊表面显示书名。
+  final bool showSpineTitle;
+
   /// 列表行是否显示星级。
   final bool showRating;
 
@@ -162,6 +166,7 @@ class ShelfPrefs {
     bool? sortAscending,
     bool? showGridProgress,
     bool? showGridTitle,
+    bool? showSpineTitle,
     bool? showRating,
     bool? showTags,
     bool? showDescription,
@@ -177,6 +182,7 @@ class ShelfPrefs {
       sortAscending: sortAscending ?? this.sortAscending,
       showGridProgress: showGridProgress ?? this.showGridProgress,
       showGridTitle: showGridTitle ?? this.showGridTitle,
+      showSpineTitle: showSpineTitle ?? this.showSpineTitle,
       showRating: showRating ?? this.showRating,
       showTags: showTags ?? this.showTags,
       showDescription: showDescription ?? this.showDescription,
@@ -318,6 +324,7 @@ class ShelfPrefsController extends _$ShelfPrefsController {
   static const String _kSortAsc = 'shelf.sortAsc';
   static const String _kShowGridProgress = 'shelf.grid.showProgress';
   static const String _kShowGridTitle = 'shelf.grid.showTitle';
+  static const String _kShowSpineTitle = 'shelf.spine.showTitle';
   static const String _kShowRating = 'shelf.list.showRating';
   static const String _kShowTags = 'shelf.list.showTags';
   static const String _kShowDescription = 'shelf.list.showDescription';
@@ -378,6 +385,7 @@ class ShelfPrefsController extends _$ShelfPrefsController {
         sortAscending: prefs.getBool(_kSortAsc) ?? false,
         showGridProgress: prefs.getBool(_kShowGridProgress) ?? true,
         showGridTitle: prefs.getBool(_kShowGridTitle) ?? true,
+        showSpineTitle: prefs.getBool(_kShowSpineTitle) ?? true,
         showRating: prefs.getBool(_kShowRating) ?? false,
         showTags: prefs.getBool(_kShowTags) ?? false,
         showDescription: prefs.getBool(_kShowDescription) ?? false,
@@ -444,6 +452,15 @@ class ShelfPrefsController extends _$ShelfPrefsController {
       state = state.copyWith(showGridTitle: value);
     }
     await _write((p) => p.setBool(_kShowGridTitle, value));
+  }
+
+  /// 书脊表面是否显示书名。
+  Future<void> setShowSpineTitle(bool value) async {
+    _userChanged = true;
+    if (state.showSpineTitle != value) {
+      state = state.copyWith(showSpineTitle: value);
+    }
+    await _write((p) => p.setBool(_kShowSpineTitle, value));
   }
 
   /// 列表行是否显示星级。

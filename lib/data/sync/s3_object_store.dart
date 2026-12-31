@@ -11,7 +11,7 @@ import 'package:minio/minio.dart';
 import '../../domain/sync/object_store.dart';
 
 /// S3 对象存储实现。
-class S3ObjectStore implements ObjectStore {
+class S3ObjectStore implements ObjectStore, ObjectStatStore {
   /// 构造。
   S3ObjectStore({
     required this.endPoint,
@@ -86,9 +86,9 @@ class S3ObjectStore implements ObjectStore {
         chunks.addAll(chunk);
       }
       return chunks;
-    } catch (_) {
-      // 对象不存在 / 网络错误：同步引擎按「暂无」处理，下次重试
-      return null;
+    } catch (e) {
+      if (isObjectNotFoundError(e)) return null;
+      rethrow;
     }
   }
 
@@ -98,8 +98,23 @@ class S3ObjectStore implements ObjectStore {
       // statObject 只取元数据，不像 getObject 会把整本书读进内存。
       await _minio.statObject(bucket, _full(key));
       return true;
-    } catch (_) {
-      return false;
+    } catch (e) {
+      if (isObjectNotFoundError(e)) return false;
+      rethrow;
+    }
+  }
+
+  @override
+  Future<ObjectStat?> stat(String key) async {
+    try {
+      final info = await _minio.statObject(bucket, _full(key));
+      final size = info.size ?? 0;
+      final meta = info.metaData;
+      final sha = meta?['x-amz-meta-sha256'] ?? meta?['sha256'];
+      return (size: size, sha256: sha);
+    } catch (e) {
+      if (isObjectNotFoundError(e)) return null;
+      rethrow;
     }
   }
 
@@ -166,6 +181,18 @@ class S3ObjectStore implements ObjectStore {
       return '连接失败：${describeStoreError(e)}';
     }
   }
+}
+
+/// 判断 minio SDK 抛出的异常是否表示「对象不存在」（404 / NoSuchKey / NotFound）。
+///
+/// 桶本身不存在（NoSuchBucket）、超时、断网、鉴权失败（403）和服务端 5xx
+/// 一律不算「不存在」，调用方必须把它们当作读取失败处理，避免误覆盖云端数据。
+bool isObjectNotFoundError(Object error) {
+  if (error is! MinioS3Error) return false;
+  final code = error.error?.code;
+  if (code == 'NoSuchBucket') return false;
+  if (code == 'NoSuchKey' || code == 'NotFound') return true;
+  return error.response?.statusCode == 404;
 }
 
 /// 把 minio SDK 抛出的异常转成带上下文的可读错误信息。

@@ -56,6 +56,7 @@ class SyncStatus {
 class SyncResult {
   const SyncResult({
     this.pushed = 0,
+    this.failed = 0,
     this.pulled = 0,
     this.applied = 0,
     this.skipped = 0,
@@ -73,6 +74,9 @@ class SyncResult {
 
   /// 上传的操作数。
   final int pushed;
+
+  /// 上传或同步失败的项数（分片 / 删除清单）。
+  final int failed;
 
   /// 拉取到的远端操作数（含已被本地跳过的）。
   final int pulled;

@@ -32,6 +32,7 @@ class ShelfFlow extends StatelessWidget {
     this.plankStyle = ShelfPlankStyle.wood,
     this.showProgress = true,
     this.showTitle = false,
+    this.showSpineTitle = true,
     this.showRating = false,
     this.showTags = false,
     this.showDescription = false,
@@ -82,6 +83,9 @@ class ShelfFlow extends StatelessWidget {
 
   /// 网格是否在封面下方显示书名（纯封面模式不显示）。
   final bool showTitle;
+
+  /// 书脊模式是否在书脊表面显示书名。
+  final bool showSpineTitle;
 
   /// 列表行是否显示星级。
   final bool showRating;
@@ -150,9 +154,9 @@ class ShelfFlow extends StatelessWidget {
   Widget _spines() => SliverLayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.crossAxisExtent;
-      const gap = 4.0;
-      final count = ((width + gap) / 44).floor().clamp(1, 1000);
-      final slot = ((width + gap) / count - gap).clamp(0.0, 48.0);
+      const gap = 3.5;
+      // 书脊按实际厚度（22~34px）收窄，单排预留约 34px 槽宽 + 微倾斜余量
+      final count = ((width + gap) / 37.5).floor().clamp(1, 1000);
       return SliverFixedExtentList.builder(
         itemExtent: 196,
         itemCount: (cells.length + count - 1) ~/ count,
@@ -162,21 +166,22 @@ class ShelfFlow extends StatelessWidget {
             children: [
               SizedBox(
                 height: 172,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    for (
-                      var i = first;
-                      i < first + count && i < cells.length;
-                      i++
-                    ) ...[
-                      if (i > first) const SizedBox(width: gap),
-                      SizedBox(
-                        width: slot,
-                        child: _spineCell(context, cells[i]),
-                      ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (
+                        var i = first;
+                        i < first + count && i < cells.length;
+                        i++
+                      ) ...[
+                        if (i > first) const SizedBox(width: gap),
+                        _spineCell(context, cells[i]),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
               ShelfPlank(style: plankStyle),
@@ -194,6 +199,7 @@ class ShelfFlow extends StatelessWidget {
       return BookSpine(
         key: ValueKey('book-${item.book.id}'),
         book: item.book,
+        showTitle: showSpineTitle,
         selected: selectionMode ? selectedBookIds.contains(item.book.id) : null,
         onTap: () => (select ?? onOpenBook)(item),
         onLongPress: () => (select ?? onManageBook)(item),
@@ -215,6 +221,7 @@ class ShelfFlow extends StatelessWidget {
             : () => onManageCategory!(title),
         child: ExcludeSemantics(
           child: Container(
+            width: 34,
             height: 170,
             padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 3),
             decoration: BoxDecoration(

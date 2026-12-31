@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:go_router/go_router.dart';
 
+import '../../core/widgets/app_menu.dart';
 import '../../core/widgets/app_switch.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart' show readerPath;
@@ -31,6 +32,8 @@ import '../notes/annotation_share_sheet.dart';
 import 'widgets/book_note_card.dart';
 import '../shelf/shelf_controller.dart' show shelfCategories;
 import '../shelf/widgets/book_actions_sheet.dart' show confirmDeleteBook;
+import '../shelf/widgets/douban_cover_sheet.dart';
+import '../shelf/widgets/local_cover_sheet.dart';
 import '../shelf/widgets/tag_capsule.dart';
 import '../tags/tag_library.dart';
 import '../tags/tag_picker_sheet.dart';
@@ -514,6 +517,40 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage>
     );
   }
 
+  Future<void> _showCoverOptions() async {
+    final book = _book;
+    if (book == null) return;
+    final choice = await showAppOptionDialog<String>(
+      context: context,
+      title: '更换封面',
+      options: const [
+        AppMenuOption(
+          value: 'local',
+          label: '从本地选择封面',
+          icon: Icons.photo_library_outlined,
+        ),
+        AppMenuOption(
+          value: 'douban',
+          label: '从豆瓣获取封面',
+          icon: Icons.image_search_outlined,
+        ),
+      ],
+    );
+    if (choice == null || !mounted) return;
+    final bool changed;
+    if (choice == 'local') {
+      changed = await showLocalCoverPicker(context, ref, book);
+    } else {
+      changed = await showDoubanCoverSheet(context, ref, book);
+    }
+    if (!changed || !mounted) return;
+    final repo = await ref.read(bookRepositoryProvider.future);
+    final updated = await repo.getById(book.id);
+    if (updated != null && mounted) {
+      setState(() => _book = updated);
+    }
+  }
+
   /// 公共头部：封面 + 书名作者 + 进度/统计（五个页签共用）。
   Widget _bookHeader(ThemeData theme, Color fg, Color muted) {
     final book = _book!;
@@ -542,7 +579,10 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage>
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _BookCover3D(path: book.coverPath, title: book.title),
+            GestureDetector(
+              onLongPress: _showCoverOptions,
+              child: _BookCover3D(path: book.coverPath, title: book.title),
+            ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(

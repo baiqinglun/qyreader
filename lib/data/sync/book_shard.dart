@@ -129,15 +129,13 @@ class BookShard {
           final remoteUpdated = (remote['updated_at'] as num?)?.toInt() ?? 0;
 
           if (_isNewer(remoteHlc, localHlc)) {
+            // 封面独立于书源，远端绝对路径不属于本设备。
+            remote['cover_path'] = localBook.data['cover_path'];
             if (remoteSha == localSha) {
               // 书源未变：保留本机已存在的路径，避免跨设备路径来回抖动
               final localPath = localBook.data['file_path'] as String?;
               if (localPath != null && localPath.isNotEmpty) {
                 remote['file_path'] = localPath;
-              }
-              final localCover = localBook.data['cover_path'] as String?;
-              if (localCover != null && localCover.isNotEmpty) {
-                remote['cover_path'] = localCover;
               }
             } else {
               contentChanged = true;
@@ -184,6 +182,17 @@ class BookShard {
             await _upsertRow(db, 'chapters', row);
           }
           changed = true;
+        }
+      }
+
+      // 书源哈希/内容更新时清理旧全文索引，确保检索仅命中新版本。
+      if (contentChanged) {
+        try {
+          await db.customStatement('DELETE FROM book_fts WHERE book_id = ?', [
+            bookId,
+          ]);
+        } catch (_) {
+          // 旧库没有 FTS 表时忽略
         }
       }
 

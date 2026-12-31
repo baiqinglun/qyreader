@@ -6,6 +6,7 @@ class AppSearchField extends StatelessWidget {
     required this.controller,
     required this.hint,
     required this.onChanged,
+    this.onSubmitted,
     this.fieldKey,
     super.key,
   });
@@ -13,6 +14,7 @@ class AppSearchField extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
   final ValueChanged<String> onChanged;
+  final ValueChanged<String>? onSubmitted;
   final Key? fieldKey;
 
   static double heightOf(BuildContext context) =>
@@ -38,6 +40,7 @@ class AppSearchField extends StatelessWidget {
         controller: controller,
         onTapOutside: (_) => FocusScope.of(context).unfocus(),
         onChanged: onChanged,
+        onSubmitted: onSubmitted,
         textInputAction: TextInputAction.search,
         style: const TextStyle(fontSize: 15, height: 1.3),
         textAlignVertical: TextAlignVertical.center,

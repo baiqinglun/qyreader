@@ -34,6 +34,8 @@ import 'shelf_controller.dart';
 import 'shelf_filter.dart';
 import 'shelf_prefs.dart';
 import 'widgets/book_actions_sheet.dart';
+import 'widgets/douban_cover_sheet.dart';
+import 'widgets/local_cover_sheet.dart';
 import 'widgets/book_file_share.dart';
 import 'widgets/batch_actions.dart';
 import 'widgets/import_result_dialog.dart';
@@ -526,6 +528,8 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                               ref
                                   .read(importControllerProvider.notifier)
                                   .importFromPicker();
+                            } else if (value == 'opds') {
+                              context.push(kOpdsPath);
                             } else if (value == 'importHistory') {
                               unawaited(showImportResultDialog(context));
                             } else if (value == 'shelfSettings') {
@@ -550,6 +554,12 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                               value: 'shelfSettings',
                               label: '书架设置',
                               icon: Icons.tune,
+                            ),
+                            const AppMenuOption<String>(
+                              key: ValueKey('shelf-opds'),
+                              value: 'opds',
+                              label: 'OPDS 书源',
+                              icon: Icons.public_outlined,
                             ),
                             AppMenuOption<String>(
                               value: 'import',
@@ -864,24 +874,28 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
     var failed = 0;
     try {
       final repo = await ref.read(bookRepositoryProvider.future);
+      final deleteAll = choice == BatchDeleteMode.all;
       for (final item in selected) {
         try {
           await repo.deleteBook(
             item.book.id,
-            deleteAnnotations: choice == BatchDeleteMode.all,
+            deleteAnnotations: deleteAll,
           );
           deleted++;
+          // 仅「删除全部」清理云端分片/书源/封面；保留笔记时保留云端分片。
+          if (deleteAll) {
+            try {
+              final sync = await ref.read(syncRepositoryProvider.future);
+              await sync.deleteCloudBook(
+                item.book.id,
+                fileSha256: item.book.fileSha256,
+              );
+            } catch (_) {
+              // 云端清理失败不影响本地删除，下次同步墓碑会再试。
+            }
+          }
         } catch (_) {
           failed++;
-        }
-        try {
-          final sync = await ref.read(syncRepositoryProvider.future);
-          await sync.deleteCloudBook(
-            item.book.id,
-            fileSha256: item.book.fileSha256,
-          );
-        } catch (_) {
-          // 云端清理失败不影响本地删除，下次同步墓碑会再试。
         }
       }
       if (!mounted) return;
@@ -1089,7 +1103,8 @@ class _BookShelf extends ConsumerWidget {
         filtering ||
         selectionMode ||
         customView ||
-        filter == kFavoritesShelf;
+        filter == kFavoritesShelf ||
+        viewMode == ShelfViewMode.spine;
     final lowerQuery = query.toLowerCase();
     final matches = <ShelfItem>[
       for (final item in scoped)
@@ -1241,6 +1256,7 @@ class _BookShelf extends ConsumerWidget {
                 plankStyle: prefs.plankStyle,
                 showProgress: prefs.showGridProgress,
                 showTitle: prefs.showGridTitle,
+                showSpineTitle: prefs.showSpineTitle,
                 showRating: prefs.showRating,
                 showTags: prefs.showTags,
                 showDescription: prefs.showDescription,
@@ -1289,6 +1305,10 @@ class _BookShelf extends ConsumerWidget {
         if (context.mounted) {
           unawaited(context.push(bookDetailPath(book.id)));
         }
+      case BookShelfAction.doubanCover:
+        await showDoubanCoverSheet(context, ref, book);
+      case BookShelfAction.localCover:
+        await showLocalCoverPicker(context, ref, book);
       case BookShelfAction.overwriteImport:
         await startOverwriteImport(context, ref, book);
       case BookShelfAction.exportData:

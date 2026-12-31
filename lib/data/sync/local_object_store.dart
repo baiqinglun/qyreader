@@ -5,12 +5,13 @@ library;
 
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../../domain/sync/object_store.dart';
 
 /// 用一个本地目录模拟桶。
-class LocalObjectStore implements ObjectStore {
+class LocalObjectStore implements ObjectStore, ObjectStatStore {
   /// 构造。
   LocalObjectStore(this.rootDir);
 
@@ -47,6 +48,14 @@ class LocalObjectStore implements ObjectStore {
 
   @override
   Future<bool> exists(String key) => _file(key).exists();
+
+  @override
+  Future<ObjectStat?> stat(String key) async {
+    final file = _file(key);
+    if (!await file.exists()) return null;
+    final bytes = await file.readAsBytes();
+    return (size: bytes.length, sha256: sha256.convert(bytes).toString());
+  }
 
   @override
   Future<List<String>> list(String prefix) async {

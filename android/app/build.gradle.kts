@@ -13,6 +13,43 @@ val keystorePropertiesFile = rootProject.file("key.properties")
 if (keystorePropertiesFile.exists()) {
     keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
+val releaseStoreFilePath = keystoreProperties.getProperty("storeFile")?.trim().orEmpty()
+val releaseStorePassword = keystoreProperties.getProperty("storePassword")?.trim().orEmpty()
+val releaseKeyAlias = keystoreProperties.getProperty("keyAlias")?.trim().orEmpty()
+val releaseKeyPassword = keystoreProperties.getProperty("keyPassword")?.trim().orEmpty()
+val releaseStoreFile = if (releaseStoreFilePath.isNotEmpty()) {
+    rootProject.file(releaseStoreFilePath)
+} else {
+    null
+}
+val hasValidReleaseSigning = keystorePropertiesFile.exists() &&
+    releaseStoreFile != null &&
+    releaseStoreFile.exists() &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
+val allowDebugSigning = (project.findProperty("allowDebugSigning") as? String)
+    ?.equals("true", ignoreCase = true) == true
+
+gradle.taskGraph.whenReady {
+    val runsReleaseTask = allTasks.any {
+        it.project == project && it.name.contains("Release")
+    }
+    if (runsReleaseTask && !hasValidReleaseSigning && !allowDebugSigning) {
+        val reason = when {
+            !keystorePropertiesFile.exists() ->
+                "Missing android/key.properties."
+            releaseStoreFile == null || !releaseStoreFile.exists() ->
+                "Release keystore file not found: ${releaseStoreFilePath.ifEmpty { "<empty>" }}"
+            else ->
+                "android/key.properties is missing required signing fields (storeFile, storePassword, keyAlias, keyPassword)."
+        }
+        throw GradleException(
+            "$reason Refusing to silently fall back to debug signing for a release build. " +
+                "Configure android/key.properties and the keystore, or pass -PallowDebugSigning=true explicitly for local testing."
+        )
+    }
+}
 
 android {
     namespace = "com.qyreader.qy_reader"
@@ -43,22 +80,25 @@ android {
 
     signingConfigs {
         create("release") {
-            if (keystorePropertiesFile.exists()) {
-                storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
-                storePassword = keystoreProperties["storePassword"] as String
-                keyAlias = keystoreProperties["keyAlias"] as String
-                keyPassword = keystoreProperties["keyPassword"] as String
+            if (hasValidReleaseSigning) {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
 
     buildTypes {
         release {
-            // 有 key.properties 用正式签名；缺失时退回 debug 签名（仍可侧载调试）
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            // 有正式签名配置时使用正式签名；缺失时中止 release 构建，
+            // 仅在显式传入 -PallowDebugSigning=true 时允许回退 debug 签名。
+            signingConfig = if (hasValidReleaseSigning) {
                 signingConfigs.getByName("release")
-            } else {
+            } else if (allowDebugSigning) {
                 signingConfigs.getByName("debug")
+            } else {
+                null
             }
         }
     }
