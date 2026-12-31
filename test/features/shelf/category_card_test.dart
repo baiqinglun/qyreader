@@ -85,15 +85,7 @@ void main() {
       expect(slot.top - card.top, greaterThanOrEqualTo(6));
       expect(
         find.byKey(const ValueKey('category-placeholder-spine')),
-        findsNWidgets(4),
-      );
-      expect(
-        tester
-            .getSize(
-              find.byKey(const ValueKey('category-placeholder-spine')).first,
-            )
-            .height,
-        greaterThan(0),
+        findsNothing,
       );
       expect(tester.takeException(), isNull);
     });

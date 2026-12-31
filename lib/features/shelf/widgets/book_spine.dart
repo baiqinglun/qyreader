@@ -13,6 +13,7 @@ class BookSpine extends StatelessWidget {
     required this.onTap,
     required this.onLongPress,
     this.recent = false,
+    this.showTitle = true,
     this.selected,
     super.key,
   });
@@ -21,28 +22,51 @@ class BookSpine extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final bool recent;
+  final bool showTitle;
   final bool? selected;
 
   static String _title(String raw) => raw.trim().isEmpty ? '无题' : raw.trim();
-  static double widthFor(String title) =>
-      30 + (_title(title).hashCode.abs() % 3) * 4;
 
-  /// 书脊配色：深色系，明暗主题下白字都清晰。
+  /// 最近在读书脊宽度（24 / 28 / 32 三档，修长自然）。
+  static double widthFor(String title) =>
+      24.0 + (_title(title).hashCode.abs() % 3) * 4;
+
+  /// 全书架书脊宽度（22 / 26 / 30 / 34 四档，模拟真实书本厚薄）。
+  static double shelfWidthFor(String title) =>
+      22.0 + (_title(title).hashCode.abs() % 4) * 4;
+
+  /// 自然微倾斜角度（弧度，以书脚为轴心，确定性不抖动）。
+  static const List<double> _angles = [
+    0.0,
+    -0.036,
+    0.022,
+    0.0,
+    -0.020,
+    0.042,
+    -0.046,
+    0.0,
+    0.028,
+    -0.014,
+  ];
+
+  static double _angleFor(int seed) => _angles[(seed ~/ 5) % _angles.length];
+
+  /// 书脊配色：柔和低饱和书布色系，明暗和谐、白字清晰。
   static const List<Color> _palette = [
-    Color(0xFF8C2F39), // 酒红
-    Color(0xFF2F4A6D), // 藏蓝
-    Color(0xFF3F6B4E), // 墨绿
-    Color(0xFF6B4A7A), // 紫
-    Color(0xFF8A6A3B), // 褐金
-    Color(0xFF2E7D6B), // 青
-    Color(0xFFB5651D), // 赭
-    Color(0xFF4A4A55), // 石墨
-    Color(0xFF7A3B5E), // 绛
-    Color(0xFF35617A), // 灰蓝
-    Color(0xFF5C6B3C), // 橄榄
-    Color(0xFF6E3B2F), // 砖
-    Color(0xFF44506B), // 靛
-    Color(0xFF9A5B34), // 铜
+    Color(0xFF7D3B46), // 暗玫
+    Color(0xFF334C6B), // 暮蓝
+    Color(0xFF3E6351), // 松绿
+    Color(0xFF5E4B72), // 烟紫
+    Color(0xFF7D6547), // 胡桃
+    Color(0xFF366C66), // 黛青
+    Color(0xFF915B3C), // 陶土
+    Color(0xFF4C515C), // 岩灰
+    Color(0xFF6E435A), // 藕紫
+    Color(0xFF3D5E70), // 雾蓝
+    Color(0xFF576645), // 苔绿
+    Color(0xFF6D453B), // 栗棕
+    Color(0xFF48546B), // 靛灰
+    Color(0xFF83583B), // 琥珀
   ];
 
   @override
@@ -50,18 +74,27 @@ class BookSpine extends StatelessWidget {
     final title = _title(book.title);
     final seed = title.hashCode.abs();
     final base = _palette[seed % _palette.length];
-    final height = (recent ? 128.0 : 150.0) + ((seed ~/ 3) % 3) * 10;
+    final height = recent
+        ? 122.0 + ((seed ~/ 3) % 3) * 8
+        : 142.0 + ((seed ~/ 3) % 4) * 8;
+    final width = recent ? widthFor(title) : shelfWidthFor(title);
+    final angle = recent ? 0.0 : _angleFor(seed);
     final gradient = LinearGradient(
       colors: [
-        Color.lerp(base, Colors.black, .34)!,
+        Color.lerp(base, Colors.black, .20)!,
         base,
-        Color.lerp(base, Colors.white, .12)!,
+        Color.lerp(base, Colors.white, .08)!,
+        Color.lerp(base, Colors.black, .16)!,
       ],
-      stops: const [0, .42, 1],
+      stops: const [0, .18, .55, 1],
     );
     final path = book.coverPath;
+    final hasCover = path != null && path.isNotEmpty;
     final scheme = Theme.of(context).colorScheme;
-    const radius = BorderRadius.vertical(top: Radius.circular(2.5));
+    const radius = BorderRadius.vertical(
+      top: Radius.circular(4),
+      bottom: Radius.circular(1),
+    );
     return BookCoverRectProbe(
       kind: recent ? BookLaunchKind.spine : BookLaunchKind.shelfSpine,
       bookId: book.id,
@@ -70,103 +103,121 @@ class BookSpine extends StatelessWidget {
         button: true,
         selected: selected,
         label: title,
-        child: PressableScale(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: ExcludeSemantics(
-            child: Container(
-              width: recent ? widthFor(title) : 44,
-              height: height,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                gradient: gradient,
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x42000000),
-                    blurRadius: 3,
-                    offset: Offset(1, 1),
-                  ),
-                ],
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // 中央窄裁保留原图比例。读图失败时露出下层布面渐变。
-                  if (path != null && path.isNotEmpty)
-                    Image.file(
-                      File(path),
-                      fit: BoxFit.cover,
-                      cacheHeight: 360,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+        child: Transform.rotate(
+          angle: angle,
+          alignment: Alignment.bottomCenter,
+          child: PressableScale(
+            onTap: onTap,
+            onLongPress: onLongPress,
+            child: ExcludeSemantics(
+              child: Container(
+                width: width,
+                height: height,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  gradient: gradient,
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x28000000),
+                      blurRadius: 4,
+                      offset: Offset(1.5, 1),
                     ),
-                  // 两端保留原画，中间压暗以衬托白字。
-                  if (path != null && path.isNotEmpty)
+                  ],
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // 封面窄裁：保留原图比例与色彩，失败时回退到下层书布渐变。
+                    if (hasCover)
+                      Image.file(
+                        File(path),
+                        fit: BoxFit.cover,
+                        cacheHeight: 360,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                      ),
+                    // 轻柔竖向衬底：保留封面色彩，同时保证中间白字清晰易读。
+                    if (hasCover && showTitle)
+                      const DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Color(0x14000000),
+                              Color(0x52000000),
+                              Color(0x52000000),
+                              Color(0x24000000),
+                            ],
+                            stops: [0, .18, .82, 1],
+                          ),
+                        ),
+                      ),
+                    // 克制的实体书脊弧面光影（避免两侧过黑发脏）。
                     const DecoratedBox(
                       decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
                           colors: [
-                            Color(0x18000000),
-                            Color(0xA0000000),
-                            Color(0xA0000000),
-                            Color(0x30000000),
+                            Color(0x2C000000),
+                            Color(0x1CFFFFFF),
+                            Color(0x00FFFFFF),
+                            Color(0x00000000),
+                            Color(0x26000000),
+                            Color(0x14FFFFFF),
                           ],
-                          stops: [0, .14, .86, 1],
+                          stops: [0, .10, .28, .76, .93, 1],
                         ),
                       ),
                     ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          Color(0x80000000),
-                          Color(0x55FFFFFF),
-                          Color(0x00FFFFFF),
-                          Color(0x00000000),
-                          Color(0x78000000),
-                          Color(0x33FFFFFF),
-                        ],
-                        stops: [0, .09, .29, .69, .94, 1],
+                    // 极细的上下书脊压槽线，简洁耐看。
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 10,
+                      child: Container(
+                        height: 0.6,
+                        color: const Color(0x38FFFFFF),
                       ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 10,
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 12,
+                      child: Container(
+                        height: 0.6,
+                        color: const Color(0x38FFFFFF),
+                      ),
                     ),
-                    child: DecoratedBox(
-                      decoration: const BoxDecoration(
-                        border: Border.symmetric(
-                          horizontal: BorderSide(color: Color(0x8CFFEFCE)),
+                    if (showTitle)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 3,
+                          vertical: 18,
                         ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
                         child: SpineTitle(title),
                       ),
-                    ),
-                  ),
-                  if (selected != null)
-                    Align(
-                      alignment: Alignment.topCenter,
-                      child: CircleAvatar(
-                        radius: 10,
-                        backgroundColor: selected!
-                            ? scheme.primary
-                            : scheme.surface,
-                        child: Icon(
-                          selected! ? Icons.check : Icons.circle_outlined,
-                          size: 16,
-                          color: selected!
-                              ? scheme.onPrimary
-                              : scheme.onSurface,
+                    if (selected != null)
+                      Align(
+                        alignment: Alignment.topCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: CircleAvatar(
+                            radius: 9,
+                            backgroundColor: selected!
+                                ? scheme.primary
+                                : scheme.surface,
+                            child: Icon(
+                              selected! ? Icons.check : Icons.circle_outlined,
+                              size: 14,
+                              color: selected!
+                                  ? scheme.onPrimary
+                                  : scheme.onSurface,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -185,12 +236,17 @@ class SpineTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = TextStyle(
-      fontSize: 12,
-      height: 1.14,
-      fontWeight: FontWeight.w600,
-      color: color,
+      fontSize: 11.5,
+      height: 1.22,
+      fontWeight: FontWeight.w500,
+      letterSpacing: 0.4,
+      color: color.withValues(alpha: 0.96),
       shadows: const [
-        Shadow(color: Colors.black, blurRadius: 2, offset: Offset(0, 1)),
+        Shadow(
+          color: Color(0x73000000),
+          blurRadius: 3,
+          offset: Offset(0, 1),
+        ),
       ],
     );
     final text = title.characters
@@ -212,7 +268,7 @@ class SpineTitle extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        final line = MediaQuery.textScalerOf(context).scale(12) * 1.14;
+        final line = MediaQuery.textScalerOf(context).scale(11.5) * 1.22;
         final limit = (constraints.maxHeight / line).floor().clamp(2, 40);
         final chars = text.characters.take(limit + 1).toList();
         if (chars.length > limit) {

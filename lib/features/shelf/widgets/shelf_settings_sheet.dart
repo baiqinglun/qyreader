@@ -310,8 +310,15 @@ class _ShelfSettingsSheetState extends ConsumerState<ShelfSettingsSheet>
                         onSelect: (value) =>
                             unawaited(controller.setPlankStyle(value)),
                       ),
+                      _ToggleRow(
+                        switchKey: const ValueKey('shelf-show-spine-title'),
+                        label: '显示书名',
+                        value: prefs.showSpineTitle,
+                        onChanged: (value) =>
+                            unawaited(controller.setShowSpineTitle(value)),
+                      ),
                       Text(
-                        '每排本数随屏幕宽度调整。架板样式与网格共用。',
+                        '书脊模式展示全部书籍（不含分类）。每排本数随屏幕宽度调整，架板样式与网格共用。',
                         style: theme.textTheme.bodySmall,
                       ),
                     ],

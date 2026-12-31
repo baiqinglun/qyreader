@@ -251,7 +251,7 @@ class _SlotCover extends StatelessWidget {
   }
 }
 
-/// 空白书：留白的书脊剪影（一条窄脊 + 浅底）。
+/// 空白书：干净的留白占位卡（无左侧竖线）。
 class _BlankBook extends StatelessWidget {
   const _BlankBook({this.radius = 5, super.key});
 
@@ -265,24 +265,7 @@ class _BlankBook extends StatelessWidget {
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.9)),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            left: 2,
-            top: 6,
-            bottom: 6,
-            width: 3,
-            child: DecoratedBox(
-              key: const ValueKey('category-placeholder-spine'),
-              decoration: BoxDecoration(
-                color: scheme.outline.withValues(alpha: 0.55),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-        ],
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.7)),
       ),
     );
   }
