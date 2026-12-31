@@ -28,6 +28,7 @@ import '../../app/router.dart'
         kDuplicatesPath,
         kMyReadingPath,
         kNotesPath,
+        kOpdsPath,
         kReedenImportPath,
         kTagsPath,
         kWeReadPath;
@@ -123,6 +124,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       ],
       '数据': [
         _Setting('同步', Icons.cloud_sync_outlined, () => showSyncSheet(context)),
+        _Setting(
+          'OPDS 书源',
+          Icons.public_outlined,
+          () => context.push(kOpdsPath),
+          key: const ValueKey('settings-opds'),
+        ),
         _Setting(
           '缓存',
           Icons.cleaning_services_outlined,
