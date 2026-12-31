@@ -4,7 +4,7 @@
 > **每轮对话结束前必须更新本文件**：刷新 §2「当前状态」，并在 §8「对话变更记录」追加一行。
 > **每轮有代码改动的对话结束前必须重新编译 Release APK**（递增版本并归档到 `qyreader/`）。
 
-最后更新：2026-12-30
+最后更新：2026-12-31
 
 ## 1. 项目速览
 
@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.20.3+281`（versionName 3.20.3 / versionCode 281），定义在 `pubspec.yaml` |
+| 当前版本 | `3.23.0+287`（versionName 3.23.0 / versionCode 287），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,20 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2026-12-31（v3.23.0+287，打包发布归档）：基于 `cowrie` 完整工作区（含豆瓣封面、两轮精排、OPDS 与书脊改动，保留 `pubspec.yaml` 版本 `3.23.0+287`，高于既有归档 `+286`/`+283`）完成门禁与干净构建。`flutter analyze` 0 issues，`flutter test` 全量 1018 项通过。使用与 `D:/Github/QYReader` 逐字节一致的正式签名配置完成通用 Release APK 构建（`arm64-v8a`/`armeabi-v7a`/`x86_64`，含 8 个资源、Manifest 6 个应用组件及 DEX 内 `MainActivity` 等全部入口类，0 `integration_test` 残留），`apksigner` 核验证书 `CN=QYReader`（SHA-256 `7aa67cb0b3b4783f10c3326b86128550e5424ed5a36bde51c921567c4c5c9aae`）与 `+283`/`+286` 一致。在临时隔离 Android 36 x86_64 模拟器实测新装两次冷启动、`+283 -> +287` 与 `+286 -> +287` 覆盖升级冷启动、导入并打开中文样书以及长按进入「从豆瓣获取封面」面板均无崩溃，随后已销毁临时 AVD。归档至 `D:/Github/QYReader/qyreader/QYReader-v3.23.0-287-20261231-douban-typesetting-opds-spine.apk`（38,266,730 字节，SHA256 `39434F0FF87BD74E8FD36065E00D1FCC090F6E402FC777ED9D7F86B7B9C740BA`）；未测真机、豆瓣在线搜索/换图实网下载、OPDS 实网书源及桌面组件。
+
+- 2026-12-31（精排性能复测，沿用 3.23.0+287）：短正文段测量限量复用，内部校验复用精确页高。密集重复样文整章中位数由首轮 25.04 降至 13.23 ms，各段不同的密集样文最长任务片 P95 由 19.38 降至 6.42 ms，同步装箱仍有字形布局开销。静态分析通过，429 项阅读与解析测试通过。见 docs/precise-typesetting-20261231.md 和 docs/precise-pagination-20261231.csv。按分工未打包、安装或真机验收。
+
+- 2026-12-31（精排分工，沿用 3.23.0+287）：收紧相邻中文标点，减轻两端对齐稀疏，保护混排数字与短词，尽量避免跨页孤行和标题落单。划线与脚注复用可见文字框。隔离副本静态分析通过，阅读与解析 427 项测试通过。普通与密集样文性能差异及源码参考见 docs/precise-typesetting-20261231.md。按分工未打包安装，未测真机。
+
+- 2026-12-31（v3.23.0+287，豆瓣封面分工）：书架长按单书 → 从豆瓣获取封面 → 搜索封面 → 预览封面 → 确认更换。支持书名、ISBN 和豆瓣图书详情链接，作者仅在本地排序。用户触发后才访问公开 HTTPS 页面，逐跳校验来源并限制响应大小、时间及 JPEG 解码像素。新封面使用独立文件路径，仅在原路径未变时更新该书，网格、最近在读和书脊随书架流刷新。同步保留本地封面，沿用云端缺图才上传的规则，不覆盖已有云端封面。公开样例《活着》2012、2017 版均已下载并解码，ISBN 和详情页查询通过。静态分析无问题，1009 项测试通过，含数据库重开、取消、写入回滚和同步回归。按分工未打包、安装或真机验收。
+
+- 2026-12-31（v3.22.2+286）：优化书脊模式展示与交互：① 书脊模式（`ShelfViewMode.spine`）在 `shelf_page.dart` 中并入 `flatMode`，直接展示全部书籍且不含分类卡（同时隐藏顶部重复的「最近在读」书脊条）；② `BookSpine` 收窄厚度为 `22/26/30/34px` 四档（`recent` 为 `24/28/32px` 保持居中直立），全书架书脊增加确定性自然微倾斜角度（约 `-2.6° ~ +2.4°`，以书脚为轴心）与四档高度参差，`ShelfFlow` 单排容量同步按窄槽宽居中排列；③ `ShelfPrefs` 新增 `showSpineTitle`（默认开启，持久化 `shelf.spine.showTitle`），书架设置「书脊」页签新增「显示书名」开关（关闭后仅展示纯书脊封面/布面纹理，读屏仍保留书名）。`flutter analyze lib/features/shelf` 0 issues，`test/features/shelf` 124 项测试全部通过。正式签名 Release APK 已归档至 `qyreader/QYReader-v3.22.2-20261231-spine-layout.apk`（38,205,282 字节，SHA256 `1D450E5593F5A0C3E040C863E90D171D0CD4CD763C12EBA852FB32668E90C1AD`），`apksigner` 核验证书 `CN=QYReader`（`7aa67cb0…c9aae`）与历史正式版一致，可覆盖安装；未连接真机验收。
+
+- 2026-12-31（v3.22.1+285）：优化书脊视觉效果与分类空白书缩略图：① `BookSpine` 改用柔和低饱和书布色系，大幅减轻横向弧面光影与封面竖向压暗（保留封面色彩同时保证文字清晰），去掉生硬上下横线框，改用极细压槽线、柔和圆角及轻量侧影；② `CategoryCard` 中 `_BlankBook` 移除最左侧 `category-placeholder-spine` 黑色竖线，保持干净留白占位，并同步更新 `category_card_test.dart`。`flutter analyze` 0 issues，`category_card_test.dart` 与 `shelf_category_test.dart` 共 18 项测试通过。正式签名 Release APK 已归档至 `qyreader/QYReader-v3.22.1-20261231-spine-category-ui.apk`（38,201,642 字节，SHA256 `91827C4B9B4BC3057625B5106359FFB710B8F36ED8307CD2BAECC3BF017ADB10`），`apksigner` 核验证书 `CN=QYReader`（`7aa67cb0…c9aae`）与历史正式版一致，可覆盖安装；未连接真机验收。
+
+- 2026-12-31（v3.22.0+284）：新增 OPDS 书源功能，兼容 OPDS 1.2 (Atom XML)、OpenSearch 搜索与 OPDS 2.0 (JSON)，可连接自建 Calibre、Komga、Kavita 或 Z-Library OPDS 代理并浏览、搜索、分页、选择格式下载后直接导入书架与跳转阅读。书源元数据存 `SharedPreferences`，密码存 `flutter_secure_storage`，Basic Auth 仅同源携带并在跨源重定向时剥离。入口位于书架右上角「⋯ → OPDS 书源」及设置「数据 → OPDS 书源」（路由 `/settings/opds`）。`AppSearchField` 新增可选 `onSubmitted` 参数。`flutter analyze` 0 issues，`test/features/opds` 8 项单元测试通过。已从主仓库补齐 `android/key.properties` 与 `qyreader-release.jks` 重新打包正式签名 Release APK，归档至 `qyreader/QYReader-v3.22.0-20261231-opds.apk`（38,201,718 字节，SHA256 `C0413B79101423980ECC6603DEFD408BDCE8F3F802F0241D036ACAD5BC4456A8`），`apksigner` 核验证书 `CN=QYReader`（`7aa67cb0…c9aae`）与历史正式版一致，可覆盖安装；未连接真机验收。
 
 - 2026-12-30（启动修复）：**停用 +282，勿分发**。构建副本按名称排除 qyreader 时漏掉 android/app/src/main/kotlin/com/qyreader 下 11 个 Kotlin 文件。隔离 Android 36 x86_64 模拟器 +281 正常，升级 +282 复现 MainActivity ClassNotFoundException。改用明确列出的源目录干净重建 3.21.1+283，核对 479 个文件、全部 6 个应用组件、8 个资源及三架构，classes.dex 与 +281 字节一致。+282 覆盖至 +283 连续两次冷启动成功。正式签名包 D:/Github/QYReader/qyreader/QYReader-v3.21.1-283-20261230-restore-android-entry.apk（38,027,650 字节，SHA256 978ECC22C91C9872F86E692EC8102A637AE216DA401EE255D7006A98BB83FB1D）。构建参数指定版本，未改业务源码。未连接授权真机，早期 +280 OPPO 闪退原因未知。
 
@@ -1759,6 +1773,15 @@ qyreader/        APK 归档目录
 
 ## 8. 对话变更记录
 
+- 2026-12-31（v3.23.0+287）：基于 `cowrie` 完整工作区（豆瓣封面、两轮精排、OPDS、书脊）完成 `flutter analyze`（0 issues）、全量 1018 项测试与干净通用 Release APK 构建，核验 Manifest/DEX/ABI/资源及正式签名 `CN=QYReader` 与 `+283`/`+286` 一致，并在临时隔离 Android 36 模拟器实测新装冷启动、`+283`/`+286` 覆盖升级冷启动、样书阅读及豆瓣封面入口无崩溃；归档至 `D:/Github/QYReader/qyreader/QYReader-v3.23.0-287-20261231-douban-typesetting-opds-spine.apk`（38,266,730 字节，SHA256 `39434F0FF87BD74E8FD36065E00D1FCC090F6E402FC777ED9D7F86B7B9C740BA`）。
+
+- 2026-12-31（v3.23.0+287）：新增豆瓣候选封面、详情链接后备与预览确认，修复同步补拉覆盖本地封面。静态分析和 1009 项测试通过，按本轮分工不生成 APK。
+
+- 2026-12-31（v3.22.2+286）：书脊模式展平显示全部书籍（无分类）、收窄书脊宽度为 `22~34px` 并增加确定性微倾斜角度、书架设置新增「显示书名」开关（`shelf.spine.showTitle`）；`flutter analyze` 0 issues、124 项书架测试全绿；产物 `qyreader/QYReader-v3.22.2-20261231-spine-layout.apk`（正式签名 `CN=QYReader` 一致）。
+- 2026-12-31（v3.22.1+285）：优化 `BookSpine` 书脊视觉（低饱和书布色、轻柔光影与封面压暗、极细压槽线与圆角阴影）并移除 `CategoryCard` 空白书左侧竖线（更新 `category_card_test.dart`）；analyze 0 issues、18 项测试通过；产物 `qyreader/QYReader-v3.22.1-20261231-spine-category-ui.apk`（正式签名 `CN=QYReader` 一致）。
+- 2026-12-31（v3.22.0+284）：补齐 `android/key.properties` 与 `qyreader-release.jks`（已 gitignore）后重新构建正式签名 APK，解决覆盖安装签名冲突；`apksigner` 核验 `CN=QYReader`（`7aa67cb0…c9aae`）一致，覆盖归档 `qyreader/QYReader-v3.22.0-20261231-opds.apk`（SHA256 `C0413B79101423980ECC6603DEFD408BDCE8F3F802F0241D036ACAD5BC4456A8`）。
+- 2026-12-31（v3.22.0+284）：新增 OPDS 书源功能（`lib/features/opds/`：模型、OPDS 1.2/2.0 与 OpenSearch 解析、安全存储、同源鉴权 HTTP 客户端与流式下载、书源管理页与浏览/下载详情面板），接入路由 `/settings/opds` 及书架「⋯」/ 设置「数据」入口，`AppSearchField` 增加可选 `onSubmitted`；analyze 0 issues、8 项新增单测通过；产物 `qyreader/QYReader-v3.22.0-20261231-opds.apk`（当前工作区缺 `key.properties`，debug 签名）。
+
 - 2026-12-28（v3.20.0+276）：分支 1 合并进 main 出 Release——冲突仅 pubspec 版本（取 3.20.0+276）与 AGENTS.md 条目归并，合并后 analyze 0 issues、935 项测试全绿；产物 QYReader-v3.20.0-20261228-year-report.apk。
 - 2026-12-28（v3.20.0+276）：年度报告故事化翻页——新增 `year_report_data.dart`（9 页配色 / 人格判定 / 电影杯咖啡换算 / 页序列裁剪）与 `year_report_page.dart`（全屏 PageView + 光斑装饰 + 尾页海报保存/分享/数据明细），横幅改指 `/stats/year-report`，数据版回顾页从报告尾页进入；测试 921→935，产物 QYReader-v3.20.0-20261228-year-report.apk。
 
@@ -2090,3 +2113,7 @@ qyreader/        APK 归档目录
 - 2026-12-30（构建分工）：3.21.0+282 通用正式签名 APK 已归档至主库 qyreader 目录。首轮跨盘缓存及 --no-pub 注册问题通过同盘干净构建解决，未覆盖旧包。
 
 - 2026-12-30（启动修复）：+282 归档缺少 Android 入口，停用并保留供排查。已按完整源码重建 +283 并验证覆盖启动。以后复制时仅按根目录完整路径排除归档，核对 Kotlin 源码、DEX 入口和冷启动。
+
+- 2026-12-31（精排分工）：完成标点、短行、数字断行和分页优化，修复真实字框与脚注命中的偏移。补充 7 项回归，密集混排样文首次整章分页开销增加，详见调研记录。
+
+- 2026-12-31（精排性能复测）：去除内部校验的重复全章测量，限制短段与紧缩样式缓存，补重复段断点和外部页表校验测试，记录三版中位数与 P95。

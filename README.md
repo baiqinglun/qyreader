@@ -12,7 +12,7 @@
 
 | 版本 | 技术栈 | 数据 | 平台 |
 |---|---|---|---|
-| `2.69.2+199` | Flutter 3.32 · Dart 3.8 · Riverpod 2 · drift(SQLite) · go_router · freezed | SQLite schema **v6**，离线优先 | Android（minSdk 24）· Windows x64 |
+| `3.24.0+288` | Flutter 3.32 · Dart 3.8 · Riverpod 2 · drift(SQLite) · go_router · freezed | SQLite schema **v10**，离线优先 | Android（minSdk 24）· Windows x64 |
 
 ---
 
@@ -108,7 +108,7 @@ Compress-Archive -Path "build\windows\x64\runner\Release\*" `
 
 - 密钥：`android/qyreader-release.jks`（alias `qyreader`），密码在 `android/key.properties`；
   两者都已被 `.gitignore` 排除，**请自行备份**，丢失后无法覆盖升级。
-- 缺少 `key.properties` 时自动回退 debug 签名，仍可侧载调试。
+- 缺少 `key.properties` 或正式 keystore 文件时，release 构建会直接报错中止，不再静默回退 debug 签名（仅在显式传入 `-PallowDebugSigning=true` 时允许回退 debug 签名供本地调试）。
 - 校验签名：`apksigner verify --print-certs build\app\outputs\flutter-apk\app-release.apk`。
 
 ## 同步
@@ -124,12 +124,10 @@ Compress-Archive -Path "build\windows\x64\runner\Release\*" `
 
 同步协议：
 
-- 本地每次写入在同事务追加 `sync_ops`；推送未上传操作到
-  `spaces/<空间>/ops/<opId>.json`。
-- 书源按 SHA-256 内容寻址：`spaces/<空间>/books/<sha>.epub`；封面按书 id：
-  `spaces/<空间>/covers/<bookId>.jpg`；阅读数据按书分片；字体与背景图各带 `manifest.json`。
-- 拉取按 `opId` 幂等去重，对象按服务端修改时间水位线增量下载；实体按 HLC LWW 合并，
-  阅读进度取最远百分比。
+- 本地写入后按书导出分片 `shards/<bookId>.json`（包含书目、目录、进度、标注、书签、阅读会话），不再产生零散的 `ops/*.json` 小文件；删除墓碑统一记录在 `spaces/<spaceId>/tombstones.json`。
+- 书源按 SHA-256 内容寻址：`spaces/<spaceId>/books/<sha>.epub`；封面按书 id：
+  `spaces/<spaceId>/covers/<bookId>.jpg`；字体、背景图、音频与主题各带清单同步。
+- 拉取按服务端修改时间水位线增量下载；书籍下载先写 `.tmp` 并校验非空、大小与 SHA-256 后原子替换，清理本地缓存前先校验远端备份完整性。实体按 HLC LWW 合并，阅读进度 `furthestPercent` 取最大值永不回退。
 - 删除书籍时上传墓碑并清理云端书源 / 封面 / 分片；只清本地缓存则保留云端备份。
 
 > 同步没有端到端加密（设计预留 AES-GCM + Argon2id，尚未实现）；凭据只保护在系统安全存储里。
@@ -176,7 +174,7 @@ qyreader/         APK / Windows 包归档（本地）
 
 ## 数据库
 
-schema **v5**，迁移只做增量 `addColumn`，不删表重建：
+schema **v10**，迁移只做增量 `addColumn` / 安全创建派生表，不删表重建：
 
 `books`（含 `rating` / `review` / `tags` / `pinned_at` / `category` / `read_status`）·
 `chapters` · `reading_progress` · `annotations` · `bookmarks` · `reading_sessions` ·
