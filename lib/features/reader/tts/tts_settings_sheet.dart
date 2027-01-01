@@ -25,7 +25,6 @@ import 'volcengine_key_card.dart';
 Future<void> showTtsSettingsSheet(BuildContext context, ReadingTheme theme) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     backgroundColor: theme.chromeSurface,
     builder: (_) => const TtsSettingsSheet(),
   );
@@ -140,251 +139,236 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
         ? settings.bgmId
         : null;
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SheetLayout(
+      maxHeightFactor: .82,
+      header: SheetHeader(
+        '朗读设置',
+        icon: Icons.tune,
+        foreground: fg,
+        accent: theme.accent,
+      ),
+      bodyPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          // 引擎
+          Row(
             children: [
-              SheetHeader(
-                '朗读设置',
-                icon: Icons.tune,
-                foreground: fg,
-                accent: theme.accent,
+              SizedBox(
+                width: 56,
+                child: Text('引擎', style: TextStyle(color: fg)),
               ),
-              const SizedBox(height: 16),
-              // 引擎
-              Row(
-                children: [
-                  SizedBox(
-                    width: 56,
-                    child: Text('引擎', style: TextStyle(color: fg)),
-                  ),
-                  Expanded(
-                    child: (_loadingEngines || !settingsRestored)
-                        ? Text(
-                            '读取中…',
-                            style: TextStyle(color: fg.withValues(alpha: 0.5)),
-                          )
-                        : AppDropdown<String>(
-                            key: const ValueKey('tts-settings-engine'),
-                            value: settings.engine ?? _systemEngine,
-                            readingTheme: theme,
-                            isDense: true,
-                            semanticLabel: '朗读引擎',
-                            options: [
-                              const AppMenuOption<String>(
-                                value: _systemEngine,
-                                label: '系统默认',
-                              ),
-                              for (final e in _engines)
-                                AppMenuOption<String>(
-                                  value: e.name,
-                                  label: e.label,
-                                ),
-                              if (selectedEngineMissing)
-                                AppMenuOption<String>(
-                                  value: settings.engine!,
-                                  label: '${settings.engine}（未安装）',
-                                ),
-                            ],
-                            onChanged: (value) {
-                              if (value == null) return;
-                              if (value == _systemEngine) {
-                                _patch(clearEngine: true);
-                              } else {
-                                _patch(engine: value);
-                              }
-                            },
+              Expanded(
+                child: (_loadingEngines || !settingsRestored)
+                    ? Text(
+                        '读取中…',
+                        style: TextStyle(color: fg.withValues(alpha: 0.5)),
+                      )
+                    : AppDropdown<String>(
+                        key: const ValueKey('tts-settings-engine'),
+                        value: settings.engine ?? _systemEngine,
+                        readingTheme: theme,
+                        isDense: true,
+                        semanticLabel: '朗读引擎',
+                        options: [
+                          const AppMenuOption<String>(
+                            value: _systemEngine,
+                            label: '系统默认',
                           ),
-                  ),
-                ],
+                          for (final e in _engines)
+                            AppMenuOption<String>(
+                              value: e.name,
+                              label: e.label,
+                            ),
+                          if (selectedEngineMissing)
+                            AppMenuOption<String>(
+                              value: settings.engine!,
+                              label: '${settings.engine}（未安装）',
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value == null) return;
+                          if (value == _systemEngine) {
+                            _patch(clearEngine: true);
+                          } else {
+                            _patch(engine: value);
+                          }
+                        },
+                      ),
               ),
-              if (_engines.isNotEmpty && !hasMiMo) ...[
-                const SizedBox(height: 8),
-                Text(
-                  '未检测到「小米 MiMo」。在系统设置 → 文字转语音里安装后，重新打开本面板即可选择。',
-                  style: TextStyle(
-                    color: fg.withValues(alpha: 0.45),
-                    fontSize: 11,
-                    height: 1.35,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              // 定时停止
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 56,
-                    child: Text('定时', style: TextStyle(color: fg)),
-                  ),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final m in const [0, 5, 15, 30, 60, 90])
-                              ChoiceChip(
-                                key: ValueKey('tts-settings-timer-$m'),
-                                label: Text(m == 0 ? '关' : '$m 分'),
-                                selected: settings.timerMinutes == m,
-                                selectedColor: theme.accent.withValues(
-                                  alpha: 0.25,
-                                ),
-                                labelStyle: TextStyle(
-                                  color: settings.timerMinutes == m
-                                      ? theme.accent
-                                      : fg.withValues(alpha: 0.8),
-                                  fontSize: 13,
-                                ),
-                                onSelected: (_) => _patch(timerMinutes: m),
-                              ),
-                          ],
-                        ),
-                        // 倒计时：朗读中（含暂停）选了定时就一直显示
-                        ValueListenableBuilder<Duration?>(
-                          valueListenable: _tts.remaining,
-                          builder: (context, left, _) => left == null
-                              ? const SizedBox.shrink()
-                              : Padding(
-                                  key: const ValueKey(
-                                    'tts-settings-timer-remaining',
-                                  ),
-                                  padding: const EdgeInsets.only(top: 8),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.alarm_rounded,
-                                        size: 16,
-                                        color: theme.accent,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        tts.status == TtsPlaybackStatus.paused
-                                            ? '剩余 ${formatSleepRemaining(left)}（暂停中不走）'
-                                            : '剩余 ${formatSleepRemaining(left)} 后停止',
-                                        style: TextStyle(
-                                          color: theme.accent,
-                                          fontSize: 13,
-                                          fontFeatures: const [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+            ],
+          ),
+          if (_engines.isNotEmpty && !hasMiMo) ...[
+            const SizedBox(height: 8),
+            Text(
+              '未检测到「小米 MiMo」。在系统设置 → 文字转语音里安装后，重新打开本面板即可选择。',
+              style: TextStyle(
+                color: fg.withValues(alpha: 0.45),
+                fontSize: 11,
+                height: 1.35,
               ),
-              const SizedBox(height: 16),
-              // 背景音乐
-              Row(
-                children: [
-                  SizedBox(
-                    width: 56,
-                    child: Text('音乐', style: TextStyle(color: fg)),
-                  ),
-                  Expanded(
-                    child: AppDropdown<String>(
-                      key: const ValueKey('tts-settings-bgm'),
-                      value:
-                          bgmValue ?? (settings.bgmId == null ? _noBgm : null),
-                      hint: '无背景音乐',
-                      readingTheme: theme,
-                      isDense: true,
-                      semanticLabel: '背景音乐',
-                      options: [
-                        const AppMenuOption<String>(
-                          value: _noBgm,
-                          label: '无背景音乐',
-                        ),
-                        for (final t in tracks)
-                          AppMenuOption<String>(
-                            value: t.id,
-                            label: t.isBuiltin ? '${t.name} · 内置' : t.name,
-                          ),
-                        if (settings.bgmId != null && bgmValue == null)
-                          AppMenuOption<String>(
-                            value: settings.bgmId!,
-                            label: '${settings.bgmId}（已删除）',
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value == null) return;
-                        if (value == _noBgm) {
-                          _patch(clearBgm: true);
-                        } else {
-                          _patch(bgmId: value);
-                        }
-                      },
-                    ),
-                  ),
-                ],
+            ),
+          ],
+          const SizedBox(height: 16),
+          // 定时停止
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: 56,
+                child: Text('定时', style: TextStyle(color: fg)),
               ),
-              if (settings.bgmId != null) ...[
-                const SizedBox(height: 8),
-                Row(
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SizedBox(
-                      width: 56,
-                      child: Text('音量', style: TextStyle(color: fg)),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final m in const [0, 5, 15, 30, 60, 90])
+                          AppFilterChip(
+                            key: ValueKey('tts-settings-timer-$m'),
+                            label: m == 0 ? '关' : '$m 分',
+                            selected: settings.timerMinutes == m,
+                            readingTheme: theme,
+                            onTap: () => _patch(timerMinutes: m),
+                          ),
+                      ],
                     ),
-                    Expanded(
-                      child: Slider(
-                        key: const ValueKey('tts-settings-bgm-volume'),
-                        value: settings.bgmVolume,
-                        min: 0.0,
-                        max: 1.0,
-                        label: '${(settings.bgmVolume * 100).round()}%',
-                        activeColor: theme.accent,
-                        inactiveColor: theme.accent.withValues(alpha: .19),
-                        onChanged: (v) => _patch(bgmVolume: v),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 48,
-                      child: Text(
-                        '${(settings.bgmVolume * 100).round()}%',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(color: fg),
-                      ),
+                    // 倒计时：朗读中（含暂停）选了定时就一直显示
+                    ValueListenableBuilder<Duration?>(
+                      valueListenable: _tts.remaining,
+                      builder: (context, left, _) => left == null
+                          ? const SizedBox.shrink()
+                          : Padding(
+                              key: const ValueKey(
+                                'tts-settings-timer-remaining',
+                              ),
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.alarm_rounded,
+                                    size: 16,
+                                    color: theme.accent,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    tts.status == TtsPlaybackStatus.paused
+                                        ? '剩余 ${formatSleepRemaining(left)}（暂停中不走）'
+                                        : '剩余 ${formatSleepRemaining(left)} 后停止',
+                                    style: TextStyle(
+                                      color: theme.accent,
+                                      fontSize: 13,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                     ),
                   ],
-                ),
-              ],
-              if (isMimoEngine(settings.engine)) ...[
-                const SizedBox(height: 12),
-                MimoKeyCard(theme: theme),
-                const SizedBox(height: 12),
-                TtsPromptCard(theme: theme),
-              ],
-              if (isVolcengineEngine(settings.engine)) ...[
-                const SizedBox(height: 12),
-                VolcengineKeyCard(theme: theme),
-              ],
-              const SizedBox(height: 8),
-              Text(
-                '倍速用底栏的「语速」，音色用「音色」入口调整；切换音色/引擎会从当前句重新读。',
-                style: TextStyle(
-                  color: fg.withValues(alpha: 0.45),
-                  fontSize: 11,
-                  height: 1.35,
                 ),
               ),
             ],
           ),
-        ),
+          const SizedBox(height: 16),
+          // 背景音乐
+          Row(
+            children: [
+              SizedBox(
+                width: 56,
+                child: Text('音乐', style: TextStyle(color: fg)),
+              ),
+              Expanded(
+                child: AppDropdown<String>(
+                  key: const ValueKey('tts-settings-bgm'),
+                  value: bgmValue ?? (settings.bgmId == null ? _noBgm : null),
+                  hint: '无背景音乐',
+                  readingTheme: theme,
+                  isDense: true,
+                  semanticLabel: '背景音乐',
+                  options: [
+                    const AppMenuOption<String>(value: _noBgm, label: '无背景音乐'),
+                    for (final t in tracks)
+                      AppMenuOption<String>(
+                        value: t.id,
+                        label: t.isBuiltin ? '${t.name} · 内置' : t.name,
+                      ),
+                    if (settings.bgmId != null && bgmValue == null)
+                      AppMenuOption<String>(
+                        value: settings.bgmId!,
+                        label: '${settings.bgmId}（已删除）',
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    if (value == _noBgm) {
+                      _patch(clearBgm: true);
+                    } else {
+                      _patch(bgmId: value);
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+          if (settings.bgmId != null) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                SizedBox(
+                  width: 56,
+                  child: Text('音量', style: TextStyle(color: fg)),
+                ),
+                Expanded(
+                  child: Slider(
+                    key: const ValueKey('tts-settings-bgm-volume'),
+                    value: settings.bgmVolume,
+                    min: 0.0,
+                    max: 1.0,
+                    label: '${(settings.bgmVolume * 100).round()}%',
+                    activeColor: theme.accent,
+                    inactiveColor: theme.accent.withValues(alpha: .19),
+                    onChanged: (v) => _patch(bgmVolume: v),
+                  ),
+                ),
+                SizedBox(
+                  width: 48,
+                  child: Text(
+                    '${(settings.bgmVolume * 100).round()}%',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(color: fg),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (isMimoEngine(settings.engine)) ...[
+            const SizedBox(height: 12),
+            MimoKeyCard(theme: theme),
+            const SizedBox(height: 12),
+            TtsPromptCard(theme: theme),
+          ],
+          if (isVolcengineEngine(settings.engine)) ...[
+            const SizedBox(height: 12),
+            VolcengineKeyCard(theme: theme),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            '倍速用底栏的「语速」，音色用「音色」入口调整；切换音色/引擎会从当前句重新读。',
+            style: TextStyle(
+              color: fg.withValues(alpha: 0.45),
+              fontSize: 11,
+              height: 1.35,
+            ),
+          ),
+        ],
       ),
     );
   }

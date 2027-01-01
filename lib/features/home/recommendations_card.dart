@@ -1,6 +1,8 @@
 /// 首页微信读书个性化推荐。
 library;
 
+import '../../core/widgets/app_sheet.dart';
+import '../../app/theme/motion.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -113,6 +115,7 @@ class RecommendationsCard extends ConsumerWidget {
                       child: InkWell(
                         onTap: () => showDialog<void>(
                           context: context,
+                          animationStyle: kSmoothSheetAnimation,
                           builder: (context) =>
                               _RecommendationDialog(book: book),
                         ),
@@ -558,7 +561,7 @@ class _BookSummary extends StatelessWidget {
             runSpacing: 6,
             children: [
               for (final name in tagNames.toSet())
-                Chip(label: Text(name), visualDensity: VisualDensity.compact),
+                AppFilterChip(label: name, selected: false, onTap: null),
             ],
           ),
         ],

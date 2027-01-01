@@ -412,51 +412,40 @@ class _AnnotationTabState extends State<AnnotationTab> {
   Future<void> _showLocateSheet(Annotation a) async {
     final action = await showAppSheet<_LocateAction>(
       context: context,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: Column(
+      builder: (ctx) => SheetLayout(
+        maxHeightFactor: .62,
+        header: const SheetHeader('定位这条标注', icon: Icons.my_location_outlined),
+        body: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '定位这条标注',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '「${(a.quotedText ?? '').trim()}」',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Theme.of(
-                        ctx,
-                      ).colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-                      fontSize: 12.5,
-                    ),
-                  ),
-                ],
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+              child: Text(
+                '「${(a.quotedText ?? '').trim()}」',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                  height: 1.4,
+                ),
               ),
             ),
-            ListTile(
+            AppMenuItemButton(
               key: const ValueKey('annotation-auto-locate'),
-              leading: const Icon(Icons.travel_explore),
-              title: const Text('自动查询定位'),
-              subtitle: const Text('在本书里搜索原文，找到后跳过去'),
+              icon: Icons.travel_explore,
+              label: '自动查询定位',
+              subtitle: '在本书里搜索原文，找到后跳过去',
               onTap: () => Navigator.of(ctx).pop(_LocateAction.auto),
             ),
-            ListTile(
+            const SizedBox(height: 2),
+            AppMenuItemButton(
               key: const ValueKey('annotation-manual-locate'),
-              leading: const Icon(Icons.my_location_outlined),
-              title: const Text('手动定位'),
-              subtitle: const Text('收起列表，翻到目标页后点「设为当前页」'),
+              icon: Icons.my_location_outlined,
+              label: '手动定位',
+              subtitle: '收起列表，翻到目标页后点「设为当前页」',
               onTap: () => Navigator.of(ctx).pop(_LocateAction.manual),
             ),
-            const SizedBox(height: 8),
           ],
         ),
       ),

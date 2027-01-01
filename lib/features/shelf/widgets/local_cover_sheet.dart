@@ -1,6 +1,7 @@
 /// 从本地选择并预览更换书籍封面。
 library;
 
+import '../../../core/widgets/app_dialog.dart';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -41,9 +42,7 @@ Future<bool> showLocalCoverPicker(
     sourcePath = await (pickFile ?? _defaultPickLocalCoverPath)();
   } catch (_) {
     if (messenger != null && messenger.mounted) {
-      messenger.showSnackBar(
-        const SnackBar(content: Text('无法打开图片选择器，请重试')),
-      );
+      messenger.showSnackBar(const SnackBar(content: Text('无法打开图片选择器，请重试')));
     }
     return false;
   }
@@ -57,41 +56,27 @@ Future<bool> showLocalCoverPicker(
   } catch (e) {
     if (messenger != null && messenger.mounted) {
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(e is CoverError ? e.message : '无法读取该图片，请重试'),
-        ),
+        SnackBar(content: Text(e is CoverError ? e.message : '无法读取该图片，请重试')),
       );
     }
     return false;
   }
   if (!context.mounted) return false;
 
-  final confirm = await showDialog<bool>(
+  final confirm = await showAppConfirmDialog(
     context: context,
-    builder: (dialog) => AlertDialog(
-      title: const Text('更换封面？'),
-      scrollable: true,
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Image.memory(jpeg, height: 240, fit: BoxFit.contain),
-          const SizedBox(height: 12),
-          Text('仅替换《${book.title}》的封面，保留书名、作者和阅读进度。'),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(dialog, false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.pop(dialog, true),
-          child: const Text('确认更换'),
-        ),
+    title: '更换封面？',
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Image.memory(jpeg, height: 240, fit: BoxFit.contain),
+        const SizedBox(height: 12),
+        Text('仅替换《${book.title}》的封面，保留书名、作者和阅读进度。'),
       ],
     ),
+    confirmLabel: '确认更换',
   );
-  if (confirm != true || !context.mounted) return false;
+  if (!confirm || !context.mounted) return false;
 
   try {
     final repo = await ref.read(bookRepositoryProvider.future);

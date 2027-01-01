@@ -1,6 +1,7 @@
 /// 朗读风格提示词配置卡：支持自定义提示词，并提供「恢复默认」入口。
 library;
 
+import '../../../core/widgets/app_input.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -124,14 +125,10 @@ class _TtsPromptCardState extends ConsumerState<TtsPromptCard> {
             minLines: 2,
             maxLines: 3,
             style: TextStyle(color: fg, fontSize: 13),
-            decoration: InputDecoration(
+            decoration: appReadingInputDecoration(
+              widget.theme,
               isDense: true,
               hintText: '输入朗读风格提示词（留空则不附加提示词）',
-              hintStyle: TextStyle(
-                color: fg.withValues(alpha: 0.35),
-                fontSize: 12,
-              ),
-              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 8),

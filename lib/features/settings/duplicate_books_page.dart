@@ -4,6 +4,7 @@
 /// 按阅读状态 / 分类筛选、勾选后批量删除，单组至少保留一本。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -278,24 +279,14 @@ class _DuplicateBooksPageState extends ConsumerState<DuplicateBooksPage> {
   }
 
   Future<void> _deleteOne(Book book) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除这本书？'),
-        content: Text('《${book.title}》的笔记和书签会一起删除，无法恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除这本书？',
+      message: '《${book.title}》的笔记和书签会一起删除，无法恢复。',
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _deleteIds({book.id}, success: '已删除《${book.title}》');
   }
 
@@ -308,24 +299,14 @@ class _DuplicateBooksPageState extends ConsumerState<DuplicateBooksPage> {
         return;
       }
     }
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('删除选中的重复书籍？'),
-        content: Text('将删除 ${_selected.length} 本书，笔记和书签会一起删除，无法恢复。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除选中的重复书籍？',
+      message: '将删除 ${_selected.length} 本书，笔记和书签会一起删除，无法恢复。',
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _deleteIds({..._selected}, success: '已删除 ${_selected.length} 本重复书籍');
   }
 
@@ -411,7 +392,6 @@ class _DuplicateBooksPageState extends ConsumerState<DuplicateBooksPage> {
     }.toList()..sort();
     final result = await showAppSheet<_FilterSelection>(
       context: context,
-      isScrollControlled: true,
       builder: (context) => _FilterSheet(
         categories: categories,
         statuses: _statuses,
@@ -1102,37 +1082,25 @@ class _OptionSheet<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppMenuPalette.of(context);
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-              child: SheetHeader(title),
+    return SheetLayout(
+      maxHeightFactor: .75,
+      header: SheetHeader(title, icon: Icons.tune_rounded),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < options.length; i++) ...[
+            if (i > 0) const SizedBox(height: 2),
+            AppMenuItemButton(
+              key: ValueKey('duplicate-option-${options[i].title}'),
+              label: options[i].title,
+              subtitle: options[i].subtitle,
+              selected: options[i].selected,
+              palette: palette,
+              onTap: () => Navigator.of(context).pop(options[i].value),
             ),
-            for (var i = 0; i < options.length; i++) ...[
-              if (i > 0) const SizedBox(height: 2),
-              Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                  key: ValueKey('duplicate-option-${options[i].title}'),
-                  borderRadius: BorderRadius.circular(AppMenuTokens.itemRadius),
-                  onTap: () => Navigator.of(context).pop(options[i].value),
-                  child: AppMenuItemTile(
-                    label: options[i].title,
-                    subtitle: options[i].subtitle,
-                    selected: options[i].selected,
-                    palette: palette,
-                  ),
-                ),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
@@ -1164,104 +1132,95 @@ class _FilterSheetState extends State<_FilterSheet> {
   late Set<BookReadStatus> _statuses = {...widget.statuses};
   late String? _category = widget.category;
 
+  void _clear() {
+    setState(() {
+      _statuses = {};
+      _category = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+    final hintStyle = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+      height: 1.4,
+    );
+    return SheetLayout(
+      maxHeightFactor: .82,
+      header: SheetHeader(
+        '书籍筛选',
+        icon: Icons.filter_list_rounded,
+        trailing: TextButton(
+          key: const ValueKey('duplicate-filter-clear'),
+          onPressed: _clear,
+          child: const Text('清除筛选'),
         ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SheetSectionHeader('阅读状态'),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Text(
-                '书籍筛选',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
+              for (final status in BookReadStatus.values)
+                AppFilterChip(
+                  key: ValueKey('duplicate-filter-status-${status.name}'),
+                  label: status.label,
+                  selected: _statuses.contains(status),
+                  onTap: () => setState(() {
+                    if (!_statuses.remove(status)) _statuses.add(status);
+                  }),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Text('阅读状态', style: theme.textTheme.titleSmall),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final status in BookReadStatus.values)
-                    FilterChip(
-                      label: Text(status.label),
-                      selected: _statuses.contains(status),
-                      onSelected: (selected) => setState(() {
-                        if (selected) {
-                          _statuses.add(status);
-                        } else {
-                          _statuses.remove(status);
-                        }
-                      }),
-                    ),
-                ],
-              ),
-              if (widget.categories.isNotEmpty) ...[
-                const SizedBox(height: 18),
-                Text('分类', style: theme.textTheme.titleSmall),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('全部分类'),
-                      selected: _category == null,
-                      onSelected: (_) => setState(() => _category = null),
-                    ),
-                    for (final category in widget.categories)
-                      ChoiceChip(
-                        label: Text(category),
-                        selected: _category == category,
-                        onSelected: (_) => setState(() => _category = category),
-                      ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  TextButton(
-                    key: const ValueKey('duplicate-filter-clear'),
-                    onPressed: () => setState(() {
-                      _statuses = {};
-                      _category = null;
-                    }),
-                    child: const Text('清除筛选'),
-                  ),
-                  const Spacer(),
-                  FilledButton(
-                    key: const ValueKey('duplicate-filter-apply'),
-                    onPressed: () => Navigator.of(context).pop(
-                      _FilterSelection(
-                        statuses: _statuses,
-                        category: _category,
-                      ),
-                    ),
-                    child: const Text('应用'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '筛选只影响本次整理的候选书籍，不会修改书架。',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
             ],
           ),
+          if (widget.categories.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            const SheetSectionHeader('分类'),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                AppFilterChip(
+                  key: const ValueKey('duplicate-filter-category-all'),
+                  label: '全部分类',
+                  selected: _category == null,
+                  onTap: () => setState(() => _category = null),
+                ),
+                for (final category in widget.categories)
+                  AppFilterChip(
+                    key: ValueKey('duplicate-filter-category-$category'),
+                    label: category,
+                    selected: _category == category,
+                    onTap: () => setState(() => _category = category),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 18),
+          Text('筛选只影响本次整理的候选书籍，不会修改书架。', style: hintStyle),
+        ],
+      ),
+      footer: SheetFooter(
+        leading: TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
         ),
+        children: [
+          FilledButton(
+            key: const ValueKey('duplicate-filter-apply'),
+            style: FilledButton.styleFrom(minimumSize: const Size(96, 44)),
+            onPressed: () => Navigator.of(
+              context,
+            ).pop(_FilterSelection(statuses: _statuses, category: _category)),
+            child: const Text('应用'),
+          ),
+        ],
       ),
     );
   }

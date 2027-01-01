@@ -3,6 +3,9 @@
 /// 弹窗自身从阅读设置里取主题色，阅读页排版面板与设置页共用同一入口。
 library;
 
+import '../../../core/widgets/app_menu.dart';
+import '../../../core/widgets/app_input.dart';
+import '../../../core/widgets/app_dialog.dart';
 import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
@@ -177,25 +180,14 @@ class _FontPickerSheetState extends ConsumerState<FontPickerSheet>
   }
 
   Future<void> _delete(ReaderFont font) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除字体'),
-        content: Text('删除「${font.name}」？正在使用时会切回系统默认字体。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除字体',
+      message: '删除「${font.name}」？正在使用时会切回系统默认字体。',
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     final settings = ref.read(readingSettingsControllerProvider);
     if (settings.fontFamily == font.family) {
       await ref
@@ -467,13 +459,12 @@ Future<String?> _showCategoryPickerDialog(
               controller: controller,
               autofocus: true,
               maxLength: 40,
-              decoration: const InputDecoration(
+              decoration: appInputDecoration(
+                ctx,
                 labelText: '分类名称',
                 hintText: '留空表示未分类',
-                border: OutlineInputBorder(),
                 isDense: true,
-                counterText: '',
-              ),
+              ).copyWith(counterText: ''),
               onSubmitted: (v) =>
                   Navigator.of(ctx).pop(normalizeFontCategory(v)),
             ),
@@ -482,14 +473,16 @@ Future<String?> _showCategoryPickerDialog(
               spacing: 8,
               runSpacing: 8,
               children: [
-                ActionChip(
-                  label: const Text('未分类'),
-                  onPressed: () => Navigator.of(ctx).pop(''),
+                AppFilterChip(
+                  label: '未分类',
+                  selected: false,
+                  onTap: () => Navigator.of(ctx).pop(''),
                 ),
                 for (final name in suggestions)
-                  ActionChip(
-                    label: Text(name),
-                    onPressed: () => Navigator.of(ctx).pop(name),
+                  AppFilterChip(
+                    label: name,
+                    selected: false,
+                    onTap: () => Navigator.of(ctx).pop(name),
                   ),
               ],
             ),
@@ -538,38 +531,16 @@ class _FontCategoryManagerDialogState
   }
 
   Future<void> _rename(String oldName) async {
-    final ctrl = TextEditingController(text: oldName);
-    final next = await showDialog<String>(
+    final raw = await showAppPromptDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('重命名分类'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          maxLength: 40,
-          decoration: const InputDecoration(
-            labelText: '新分类名称',
-            border: OutlineInputBorder(),
-            isDense: true,
-            counterText: '',
-          ),
-          onSubmitted: (v) => Navigator.of(ctx).pop(normalizeFontCategory(v)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(ctx).pop(normalizeFontCategory(ctrl.text)),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      title: '重命名分类',
+      initialValue: oldName,
+      labelText: '新分类名称',
+      maxLength: 40,
+      confirmLabel: '保存',
     );
-    if (next == null || next.isEmpty || !mounted) return;
+    final next = normalizeFontCategory(raw ?? '');
+    if (next.isEmpty || !mounted) return;
     await ref
         .read(readerFontsControllerProvider.notifier)
         .renameCategory(oldName, next);
@@ -606,12 +577,11 @@ class _FontCategoryManagerDialogState
                       key: const ValueKey('font-new-category-input'),
                       controller: _newController,
                       maxLength: 40,
-                      decoration: const InputDecoration(
+                      decoration: appInputDecoration(
+                        context,
                         hintText: '输入新分类名称',
-                        border: OutlineInputBorder(),
                         isDense: true,
-                        counterText: '',
-                      ),
+                      ).copyWith(counterText: ''),
                       onSubmitted: _add,
                     ),
                   ),
@@ -629,10 +599,11 @@ class _FontCategoryManagerDialogState
                   runSpacing: 6,
                   children: [
                     for (final name in presetsToAdd)
-                      ActionChip(
-                        avatar: const Icon(Icons.add, size: 16),
-                        label: Text(name),
-                        onPressed: () => _add(name),
+                      AppFilterChip(
+                        icon: Icons.add_rounded,
+                        label: name,
+                        selected: false,
+                        onTap: () => _add(name),
                       ),
                   ],
                 ),
@@ -645,13 +616,11 @@ class _FontCategoryManagerDialogState
                 )
               else
                 for (final cat in categories)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(cat),
-                    subtitle: Text(
-                      '${fonts.where((f) => f.category == cat).length} 个字体',
-                    ),
+                  AppMenuItemButton(
+                    icon: Icons.folder_outlined,
+                    label: cat,
+                    subtitle:
+                        '${fonts.where((f) => f.category == cat).length} 个字体',
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [

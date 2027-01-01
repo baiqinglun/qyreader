@@ -4,6 +4,7 @@
 /// 保存后下一次「开始朗读」生效（控制器每次 start 重新读凭据）。
 library;
 
+import '../../../core/widgets/app_input.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/reading_theme.dart';
@@ -77,9 +78,9 @@ class _VolcengineKeyCardState extends State<VolcengineKeyCard> {
       _configured = true;
       _tokenController.clear();
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已保存火山引擎凭据，下次开始朗读生效')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('已保存火山引擎凭据，下次开始朗读生效')));
   }
 
   Future<void> _clear() async {
@@ -128,9 +129,7 @@ class _VolcengineKeyCardState extends State<VolcengineKeyCard> {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  _configured
-                      ? '火山引擎凭据已配置'
-                      : '还没有配置凭据（火山引擎豆包语音控制台获取）',
+                  _configured ? '火山引擎凭据已配置' : '还没有配置凭据（火山引擎豆包语音控制台获取）',
                   style: TextStyle(
                     color: fg.withValues(alpha: 0.75),
                     fontSize: 12,
@@ -146,14 +145,10 @@ class _VolcengineKeyCardState extends State<VolcengineKeyCard> {
             autocorrect: false,
             enableSuggestions: false,
             style: TextStyle(color: fg, fontSize: 13),
-            decoration: InputDecoration(
+            decoration: appReadingInputDecoration(
+              widget.theme,
               isDense: true,
               hintText: 'AppID',
-              hintStyle: TextStyle(
-                color: fg.withValues(alpha: 0.35),
-                fontSize: 13,
-              ),
-              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 8),
@@ -164,14 +159,12 @@ class _VolcengineKeyCardState extends State<VolcengineKeyCard> {
             autocorrect: false,
             enableSuggestions: false,
             style: TextStyle(color: fg, fontSize: 13),
-            decoration: InputDecoration(
+            decoration: appReadingInputDecoration(
+              widget.theme,
               isDense: true,
-              hintText: _configured ? '粘贴新 Access Token（留空不改则无需重填）' : '粘贴 Access Token',
-              hintStyle: TextStyle(
-                color: fg.withValues(alpha: 0.35),
-                fontSize: 13,
-              ),
-              border: const OutlineInputBorder(),
+              hintText: _configured
+                  ? '粘贴新 Access Token（留空不改则无需重填）'
+                  : '粘贴 Access Token',
             ),
           ),
           const SizedBox(height: 8),
@@ -181,14 +174,10 @@ class _VolcengineKeyCardState extends State<VolcengineKeyCard> {
             autocorrect: false,
             enableSuggestions: false,
             style: TextStyle(color: fg, fontSize: 13),
-            decoration: InputDecoration(
+            decoration: appReadingInputDecoration(
+              widget.theme,
               isDense: true,
               hintText: 'Cluster（默认 volcano_tts）',
-              hintStyle: TextStyle(
-                color: fg.withValues(alpha: 0.35),
-                fontSize: 13,
-              ),
-              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 8),

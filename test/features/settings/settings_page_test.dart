@@ -93,6 +93,18 @@ void main() {
     expect(find.text('3.16.1+269'), findsOneWidget);
   });
 
+  testWidgets('开源协议弹窗使用统一对话框', (tester) async {
+    await pumpSettings(tester);
+    await tester.tap(find.text('开源协议'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('关闭'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
   testWidgets('已移除：阅读主题 / 书架设置 / 每日目标 / 临时文件 / 数据存储', (tester) async {
     await pumpSettings(tester);
 

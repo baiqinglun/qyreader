@@ -25,7 +25,6 @@ Future<void> showReadingShareSheet(
 }) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => ReadingShareSheet(books: books, title: title),
   );
 }
@@ -51,62 +50,60 @@ class _ReadingShareSheetState extends State<ReadingShareSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height * 0.92;
-    return SizedBox(
-      height: height,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            const SizedBox(height: 4),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: Center(
-                  child: AspectRatio(
-                    aspectRatio: 9 / 16,
-                    child: RepaintBoundary(
-                      key: _posterKey,
-                      child: _ReadingPoster(
-                        books: widget.books,
-                        dark: _dark,
-                        title: widget.title,
-                      ),
+    return SheetLayout(
+      maxHeightFactor: .92,
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: Column(
+        children: [
+          const SizedBox(height: 4),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 9 / 16,
+                  child: RepaintBoundary(
+                    key: _posterKey,
+                    child: _ReadingPoster(
+                      books: widget.books,
+                      dark: _dark,
+                      title: widget.title,
                     ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              child: Row(
-                children: [
-                  _Action(
-                    icon: Icons.auto_awesome_mosaic_outlined,
-                    label: '模板',
-                    onTap: _busy ? null : () => setState(() => _dark = !_dark),
-                  ),
-                  _Action(
-                    icon: Icons.download_outlined,
-                    label: '保存',
-                    onTap: _busy ? null : _save,
-                  ),
-                  _Action(
-                    icon: Icons.ios_share_outlined,
-                    label: '分享',
-                    onTap: _busy ? null : _share,
-                  ),
-                  _Action(
-                    icon: Icons.close,
-                    label: '取消',
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Row(
+              children: [
+                _Action(
+                  icon: Icons.auto_awesome_mosaic_outlined,
+                  label: '模板',
+                  onTap: _busy ? null : () => setState(() => _dark = !_dark),
+                ),
+                _Action(
+                  icon: Icons.download_outlined,
+                  label: '保存',
+                  onTap: _busy ? null : _save,
+                ),
+                _Action(
+                  icon: Icons.ios_share_outlined,
+                  label: '分享',
+                  onTap: _busy ? null : _share,
+                ),
+                _Action(
+                  icon: Icons.close,
+                  label: '取消',
+                  onTap: () => Navigator.of(context).pop(),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

@@ -5,6 +5,7 @@
 /// 不占本地缓存、不显示。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -101,27 +102,16 @@ class _AudioCacheViewState extends ConsumerState<AudioCacheView> {
   Future<void> _clearAll() async {
     if (_files.isEmpty || _clearingAll) return;
     final count = _files.length;
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清除全部本地音频'),
-        content: Text(
+      title: '清除全部本地音频',
+      message:
           '将删除 $count 个本地音频文件。\n'
           '云端音频清单与文件都保留，下次同步会重新下载。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('全部清除'),
-          ),
-        ],
-      ),
+      confirmLabel: '全部清除',
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() => _clearingAll = true);
     final controller = ref.read(audioLibraryControllerProvider.notifier);
     var cleared = 0;
@@ -246,10 +236,7 @@ class _AudioCacheViewState extends ConsumerState<AudioCacheView> {
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: ListTile(
-                    leading: Icon(
-                      Icons.music_note,
-                      color: scheme.primary,
-                    ),
+                    leading: Icon(Icons.music_note, color: scheme.primary),
                     title: Text(entry.track.name),
                     subtitle: Text(
                       formatBytes(entry.bytes),

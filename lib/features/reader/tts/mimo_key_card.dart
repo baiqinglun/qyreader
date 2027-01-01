@@ -4,6 +4,7 @@
 /// 保存后下一次「开始朗读」生效（控制器每次 start 重新读 Key）。
 library;
 
+import '../../../core/widgets/app_input.dart';
 import 'package:flutter/material.dart';
 
 import '../../../app/theme/reading_theme.dart';
@@ -115,14 +116,10 @@ class _MimoKeyCardState extends State<MimoKeyCard> {
             autocorrect: false,
             enableSuggestions: false,
             style: TextStyle(color: fg, fontSize: 13),
-            decoration: InputDecoration(
+            decoration: appReadingInputDecoration(
+              widget.theme,
               isDense: true,
               hintText: '粘贴 API Key',
-              hintStyle: TextStyle(
-                color: fg.withValues(alpha: 0.35),
-                fontSize: 13,
-              ),
-              border: const OutlineInputBorder(),
             ),
           ),
           const SizedBox(height: 8),

@@ -1,6 +1,7 @@
 /// 添加书签时填写备注（可留空）。
 library;
 
+import '../../../core/widgets/app_input.dart';
 import 'package:flutter/material.dart';
 import '../../../core/widgets/app_sheet.dart';
 
@@ -83,22 +84,9 @@ class _BookmarkNoteDialogState extends State<_BookmarkNoteDialog> {
                 textInputAction: TextInputAction.newline,
                 style: TextStyle(color: fg, fontSize: 14),
                 cursorColor: theme.accent,
-                decoration: InputDecoration(
+                decoration: appReadingInputDecoration(
+                  theme,
                   hintText: '备注（可选）',
-                  hintStyle: TextStyle(
-                    color: fg.withValues(alpha: 0.4),
-                    fontSize: 14,
-                  ),
-                  filled: true,
-                  fillColor: fg.withValues(alpha: 0.05),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
                 ),
               ),
               const SizedBox(height: 14),

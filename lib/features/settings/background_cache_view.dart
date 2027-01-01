@@ -8,6 +8,7 @@
 /// 清掉后下次同步能拉回来。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -17,7 +18,6 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/widgets/app_progress.dart';
-import '../../app/theme/motion.dart';
 import '../reader/reader_themes.dart';
 
 /// 一张本地背景图。
@@ -198,30 +198,18 @@ class _BackgroundCacheViewState extends ConsumerState<BackgroundCacheView> {
 
   Future<void> _clearAll(List<_Background> entries) async {
     if (entries.isEmpty || _clearingAll) return;
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清除全部本地背景'),
-        content: Text(
+      title: '清除全部本地背景',
+      message:
           '将删除 ${entries.length} 张本地背景图，'
           '用到它们的自定义主题会变回纯色背景。\n'
           '主题名、字号、行距、边距等排版设置都保留；'
           '云端背景保留，下次同步会重新下载。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('全部清除'),
-          ),
-        ],
-      ),
+      confirmLabel: '全部清除',
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     setState(() => _clearingAll = true);
     try {
       await _clearBackgrounds(entries);

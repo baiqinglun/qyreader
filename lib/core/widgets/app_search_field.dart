@@ -8,6 +8,7 @@ class AppSearchField extends StatelessWidget {
     required this.onChanged,
     this.onSubmitted,
     this.fieldKey,
+    this.clearButtonKey,
     super.key,
   });
 
@@ -16,6 +17,7 @@ class AppSearchField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final ValueChanged<String>? onSubmitted;
   final Key? fieldKey;
+  final Key? clearButtonKey;
 
   static double heightOf(BuildContext context) =>
       48 +
@@ -55,6 +57,7 @@ class AppSearchField extends StatelessWidget {
           suffixIcon: controller.text.isEmpty
               ? null
               : IconButton(
+                  key: clearButtonKey,
                   tooltip: '清空搜索',
                   icon: const Icon(Icons.close_rounded, size: 19),
                   onPressed: () {

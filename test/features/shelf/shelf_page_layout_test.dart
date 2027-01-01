@@ -218,7 +218,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('展开书架页签'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, '5 星'));
+    await tester.tap(find.byKey(const ValueKey('shelf-tab-5 星')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('book-a')), findsOneWidget);
     expect(find.byKey(const ValueKey('book-b')), findsNothing);

@@ -19,7 +19,6 @@ import 'sync_backend_settings.dart';
 Future<void> showSyncSheet(BuildContext context) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => const _SyncSheet(),
   );
 }
@@ -121,165 +120,144 @@ class _SyncSheetState extends ConsumerState<_SyncSheet> {
     final scheme = Theme.of(context).colorScheme;
     final fg = scheme.onSurface;
     final status = _status;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.7,
+    return SheetLayout(
+      maxHeightFactor: .7,
+      header: SheetHeader(
+        '同步',
+        icon: Icons.cloud_sync_outlined,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                '空间：${status?.spaceId ?? '…'}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+              ),
+            ),
+            IconButton(
+              tooltip: '同步设置',
+              onPressed: () async {
+                await showSyncBackendSettings(context);
+                await _refreshAfterSettings();
+              },
+              icon: Icon(Icons.settings_outlined, color: fg),
+            ),
+          ],
         ),
-        child: Material(
-          color: Colors.transparent,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      ),
+      bodyPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          if (status == null)
+            Row(
               children: [
-                SheetHeader(
-                  '同步',
-                  icon: Icons.cloud_sync_outlined,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          '空间：${status?.spaceId ?? '…'}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: scheme.onSurfaceVariant,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: '同步设置',
-                        onPressed: () async {
-                          await showSyncBackendSettings(context);
-                          await _refreshAfterSettings();
-                        },
-                        icon: Icon(Icons.settings_outlined, color: fg),
-                      ),
-                    ],
-                  ),
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                const SizedBox(height: 16),
-                if (status == null)
-                  Row(
-                    children: [
-                      const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        '读取同步状态…',
-                        style: TextStyle(color: fg.withValues(alpha: 0.7)),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _InfoRow(
-                    label: '待上传',
-                    value: '${status.pendingOps} 条操作',
-                    fg: fg,
-                  ),
-                  const SizedBox(height: 8),
-                  _InfoRow(
-                    label: '上次同步',
-                    value: status.lastSyncAt == null
-                        ? '从未同步'
-                        : _formatTime(status.lastSyncAt!),
-                    fg: fg,
-                  ),
-                  const SizedBox(height: 8),
-                  _InfoRow(label: '本设备', value: status.deviceId, fg: fg),
-                  if (status.lastError != null &&
-                      status.lastError!.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text(
-                      '上次失败：${status.lastError}',
-                      style: const TextStyle(
-                        color: Colors.redAccent,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ],
-                if (_lastResult != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    _lastResult!.ok
-                        ? '完成：上传 ${_lastResult!.pushed} 条，'
-                              '${_lastResult!.failed > 0 ? '失败 ${_lastResult!.failed} 项，' : ''}'
-                              '拉取 ${_lastResult!.pulled} 条，'
-                              '合并 ${_lastResult!.applied} 条'
-                        : '同步失败：${_lastResult!.error}',
-                    style: TextStyle(
-                      color: _lastResult!.ok && _lastResult!.failed == 0
-                          ? scheme.primary
-                          : Colors.redAccent,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-                if (_pendingBooks.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    '待同步  本书：'
-                    '',
-                    style: TextStyle(
-                      color: fg.withValues(alpha: 0.6),
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-                if (_running) ...[
-                  const SizedBox(height: 10),
-                  AppProgressBar(
-                    value: _progress?.fraction,
-                    color: scheme.primary,
-                    backgroundColor: fg.withValues(alpha: 0.12),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    _progress == null
-                        ? '准备中…'
-                        : (_progress!.total > 0
-                              ? '${_progress!.label}'
-                                    '（${_progress!.done}/${_progress!.total}）'
-                              : _progress!.label),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: fg.withValues(alpha: 0.6),
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 16),
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: scheme.primary,
-                    minimumSize: const Size.fromHeight(46),
-                  ),
-                  onPressed: _running ? null : _syncNow,
-                  icon: _running
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Icon(Icons.sync),
-                  label: Text(_running ? '同步中…' : '立即同步'),
+                const SizedBox(width: 10),
+                Text(
+                  '读取同步状态…',
+                  style: TextStyle(color: fg.withValues(alpha: 0.7)),
                 ),
               ],
+            )
+          else ...[
+            _InfoRow(label: '待上传', value: '${status.pendingOps} 条操作', fg: fg),
+            const SizedBox(height: 8),
+            _InfoRow(
+              label: '上次同步',
+              value: status.lastSyncAt == null
+                  ? '从未同步'
+                  : _formatTime(status.lastSyncAt!),
+              fg: fg,
+            ),
+            const SizedBox(height: 8),
+            _InfoRow(label: '本设备', value: status.deviceId, fg: fg),
+            if (status.lastError != null && status.lastError!.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                '上次失败：${status.lastError}',
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            ],
+          ],
+          if (_lastResult != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _lastResult!.ok
+                  ? '完成：上传 ${_lastResult!.pushed} 条，'
+                        '${_lastResult!.failed > 0 ? '失败 ${_lastResult!.failed} 项，' : ''}'
+                        '拉取 ${_lastResult!.pulled} 条，'
+                        '合并 ${_lastResult!.applied} 条'
+                  : '同步失败：${_lastResult!.error}',
+              style: TextStyle(
+                color: _lastResult!.ok && _lastResult!.failed == 0
+                    ? scheme.primary
+                    : Colors.redAccent,
+                fontSize: 12,
+              ),
+            ),
+          ],
+          if (_pendingBooks.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              '待同步  本书：'
+              '',
+              style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: 12),
+            ),
+          ],
+          if (_running) ...[
+            const SizedBox(height: 10),
+            AppProgressBar(
+              value: _progress?.fraction,
+              color: scheme.primary,
+              backgroundColor: fg.withValues(alpha: 0.12),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _progress == null
+                  ? '准备中…'
+                  : (_progress!.total > 0
+                        ? '${_progress!.label}'
+                              '（${_progress!.done}/${_progress!.total}）'
+                        : _progress!.label),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: fg.withValues(alpha: 0.6), fontSize: 11),
+            ),
+          ],
+        ],
+      ),
+      footer: SheetFooter(
+        children: [
+          Expanded(
+            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.primary,
+                minimumSize: const Size.fromHeight(46),
+              ),
+              onPressed: _running ? null : _syncNow,
+              icon: _running
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.sync),
+              label: Text(_running ? '同步中…' : '立即同步'),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

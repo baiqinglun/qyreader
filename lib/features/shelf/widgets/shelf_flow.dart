@@ -154,9 +154,9 @@ class ShelfFlow extends StatelessWidget {
   Widget _spines() => SliverLayoutBuilder(
     builder: (context, constraints) {
       final width = constraints.crossAxisExtent;
-      const gap = 3.5;
-      // 书脊按实际厚度（22~34px）收窄，单排预留约 34px 槽宽 + 微倾斜余量
-      final count = ((width + gap) / 37.5).floor().clamp(1, 1000);
+      const gap = 2.5;
+      // 左右各保留 2dp，整排都是最厚的书时也要放得下。
+      final count = ((width - 4 + gap) / (34 + gap)).floor().clamp(1, 1000);
       return SliverFixedExtentList.builder(
         itemExtent: 196,
         itemCount: (cells.length + count - 1) ~/ count,

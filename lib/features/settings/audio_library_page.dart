@@ -5,6 +5,7 @@
 /// 并集语义）。删除正在被「背景音乐设置」引用的音频时会把设置一并清掉。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -93,29 +94,17 @@ class _AudioLibraryPageState extends ConsumerState<AudioLibraryPage> {
   Future<void> _delete(AudioTrack track) async {
     final settings = ref.read(ttsSettingsControllerProvider);
     final inUse = settings.bgmId == track.id;
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('删除《${track.name}》'),
-        content: Text(
-          inUse
-              ? '这条音频正被设为背景音乐，删除后会同时清掉该设置。\n'
-                    '云端副本保留，下次同步会重新下载。'
-              : '删除本地音频文件。\n云端副本保留，下次同步会重新下载。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除《${track.name}》',
+      message: inUse
+          ? '这条音频正被设为背景音乐，删除后会同时清掉该设置。\n'
+                '云端副本保留，下次同步会重新下载。'
+          : '删除本地音频文件。\n云端副本保留，下次同步会重新下载。',
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     try {
       await ref
           .read(audioLibraryControllerProvider.notifier)
@@ -124,9 +113,7 @@ class _AudioLibraryPageState extends ConsumerState<AudioLibraryPage> {
         await ref
             .read(ttsSettingsControllerProvider.notifier)
             .update(
-              ref
-                  .read(ttsSettingsControllerProvider)
-                  .copyWith(bgmId: null),
+              ref.read(ttsSettingsControllerProvider).copyWith(bgmId: null),
             );
       }
       // 正在试听/当背景音乐放着的这条停掉
@@ -309,9 +296,9 @@ class _TrackTile extends StatelessWidget {
           title: Text(track.name),
           subtitle: Text(
             subtitle,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
           ),
           trailing: Row(
             mainAxisSize: MainAxisSize.min,

@@ -14,19 +14,29 @@ void main() {
       expect(popup.elevation, AppMenuTokens.elevation);
       expect(popup.position, PopupMenuPosition.under);
       final popupShape = popup.shape as RoundedRectangleBorder;
-      expect(popupShape.borderRadius, BorderRadius.circular(AppMenuTokens.radius));
+      expect(
+        popupShape.borderRadius,
+        BorderRadius.circular(AppMenuTokens.radius),
+      );
       expect(popupShape.side.width, AppMenuTokens.borderWidth);
 
       final menuStyle = theme.menuTheme.style!;
       expect(menuStyle.backgroundColor?.resolve(const {}), theme.cardColor);
       expect(menuStyle.surfaceTintColor?.resolve(const {}), Colors.transparent);
-      final menuShape = menuStyle.shape?.resolve(const {}) as RoundedRectangleBorder;
-      expect(menuShape.borderRadius, BorderRadius.circular(AppMenuTokens.radius));
+      final menuShape =
+          menuStyle.shape?.resolve(const {}) as RoundedRectangleBorder;
+      expect(
+        menuShape.borderRadius,
+        BorderRadius.circular(AppMenuTokens.radius),
+      );
       expect(menuShape.side.width, AppMenuTokens.borderWidth);
 
       final dropdownStyle = theme.dropdownMenuTheme.menuStyle!;
       expect(dropdownStyle.backgroundColor?.resolve(const {}), theme.cardColor);
-      expect(dropdownStyle.surfaceTintColor?.resolve(const {}), Colors.transparent);
+      expect(
+        dropdownStyle.surfaceTintColor?.resolve(const {}),
+        Colors.transparent,
+      );
     }
   });
 
@@ -162,10 +172,7 @@ void main() {
                       readingTheme: readingTheme,
                       options: const [
                         AppMenuOption(value: 'a', label: '选项甲'),
-                        AppMenuOption(
-                          value: 'b',
-                          label: '选项乙（超长名称验证省略表现不会溢出）',
-                        ),
+                        AppMenuOption(value: 'b', label: '选项乙（超长名称验证省略表现不会溢出）'),
                         AppMenuOption(
                           value: 'c',
                           label: '已禁用选项',
@@ -271,5 +278,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(result, 'category');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AppMenuItemButton 支持自定义前置组件、禁用态与点击', (tester) async {
+    var tapped = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Column(
+            children: [
+              AppMenuItemButton(
+                key: const ValueKey('menu-leading'),
+                leading: Container(
+                  key: const ValueKey('menu-bar'),
+                  width: 4,
+                  height: 32,
+                  color: Colors.red,
+                ),
+                label: '标注',
+                subtitle: '副标题',
+                onTap: () => tapped++,
+              ),
+              AppMenuItemButton(
+                key: const ValueKey('menu-disabled'),
+                label: '禁用项',
+                enabled: false,
+                onTap: () => tapped++,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('menu-bar')), findsOneWidget);
+    expect(find.text('标注'), findsOneWidget);
+    expect(find.text('副标题'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('menu-leading')));
+    await tester.pump();
+    expect(tapped, 1);
+    await tester.tap(find.byKey(const ValueKey('menu-disabled')));
+    await tester.pump();
+    expect(tapped, 1);
   });
 }

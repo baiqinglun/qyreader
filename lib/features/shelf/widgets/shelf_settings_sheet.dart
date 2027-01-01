@@ -22,7 +22,6 @@ import '../shelf_prefs.dart';
 Future<void> showShelfSettingsSheet(BuildContext context) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => const ShelfSettingsSheet(),
   );
 }
@@ -89,245 +88,243 @@ class _ShelfSettingsSheetState extends ConsumerState<ShelfSettingsSheet>
     final fg = scheme.onSurface;
     final bg = scheme.surface;
 
-    return SizedBox(
+    return SheetLayout(
       height: 448,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-              child: const SheetHeader('书架设置', icon: Icons.tune),
+      maxHeightFactor: .82,
+      headerPadding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+      header: const SheetHeader('书架设置', icon: Icons.tune),
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: Column(
+        children: [
+          // 排序对所有展示形式生效，放在页签上方（网格/列表共用）。
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 2, 12, 2),
+            child: Row(
+              children: [
+                Text(
+                  '排序',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: fg.withValues(alpha: 0.7),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: AppDropdown<ShelfSortField>(
+                    key: const ValueKey('shelf-sort-field'),
+                    value: prefs.sortField,
+                    isDense: true,
+                    semanticLabel: '排序方式',
+                    options: [
+                      for (final field in ShelfSortField.values)
+                        AppMenuOption<ShelfSortField>(
+                          value: field,
+                          label: field.label,
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value == null) return;
+                      unawaited(controller.setSortField(value));
+                    },
+                  ),
+                ),
+                TextButton.icon(
+                  key: const ValueKey('shelf-sort-direction'),
+                  onPressed: () => unawaited(
+                    controller.setSortAscending(!prefs.sortAscending),
+                  ),
+                  icon: Icon(
+                    prefs.sortAscending
+                        ? Icons.arrow_upward
+                        : Icons.arrow_downward,
+                    size: 16,
+                  ),
+                  label: Text(prefs.sortAscending ? '升序' : '降序'),
+                ),
+              ],
             ),
-            // 排序对所有展示形式生效，放在页签上方（网格/列表共用）。
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 2, 12, 2),
-              child: Row(
-                children: [
-                  Text(
-                    '排序',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: fg.withValues(alpha: 0.7),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: AppDropdown<ShelfSortField>(
-                      key: const ValueKey('shelf-sort-field'),
-                      value: prefs.sortField,
-                      isDense: true,
-                      semanticLabel: '排序方式',
-                      options: [
-                        for (final field in ShelfSortField.values)
-                          AppMenuOption<ShelfSortField>(
-                            value: field,
-                            label: field.label,
-                          ),
-                      ],
-                      onChanged: (value) {
-                        if (value == null) return;
-                        unawaited(controller.setSortField(value));
-                      },
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('shelf-sort-direction'),
-                    onPressed: () => unawaited(
-                      controller.setSortAscending(!prefs.sortAscending),
-                    ),
-                    icon: Icon(
-                      prefs.sortAscending
-                          ? Icons.arrow_upward
-                          : Icons.arrow_downward,
-                      size: 16,
-                    ),
-                    label: Text(prefs.sortAscending ? '升序' : '降序'),
+          ),
+          // 分段胶囊：选中项是浮在浅色轨道上的实心药丸。
+          Container(
+            margin: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: fg.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: TabBar(
+              controller: _tabs,
+              onTap: _selectMode,
+              labelColor: fg,
+              unselectedLabelColor: fg.withValues(alpha: 0.55),
+              indicator: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(18),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.06),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
                   ),
                 ],
               ),
-            ),
-            // 分段胶囊：选中项是浮在浅色轨道上的实心药丸。
-            Container(
-              margin: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-              padding: const EdgeInsets.all(4),
-              decoration: BoxDecoration(
-                color: fg.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(22),
+              indicatorSize: TabBarIndicatorSize.tab,
+              dividerColor: Colors.transparent,
+              labelStyle: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
               ),
-              child: TabBar(
-                controller: _tabs,
-                onTap: _selectMode,
-                labelColor: fg,
-                unselectedLabelColor: fg.withValues(alpha: 0.55),
-                indicator: BoxDecoration(
-                  color: bg,
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.06),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
+              unselectedLabelStyle: const TextStyle(fontSize: 12.5),
+              labelPadding: EdgeInsets.zero,
+              tabs: const [
+                Tab(text: '网格'),
+                Tab(text: '列表'),
+                Tab(text: '书脊'),
+              ],
+            ),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: _tabs,
+              // 只靠点页签切换：横向滑页会跟圆角滑杆抢手势。
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                _tab(
+                  children: [
+                    _SliderRow(
+                      sliderKey: const ValueKey('shelf-cover-radius'),
+                      label: '封面圆角',
+                      value: prefs.coverRadius.toDouble(),
+                      min: 0,
+                      max: ShelfPrefsController.maxCoverRadius.toDouble(),
+                      divisions: ShelfPrefsController.maxCoverRadius,
+                      display: '${prefs.coverRadius}',
+                      onChanged: (value) =>
+                          unawaited(controller.setCoverRadius(value.round())),
+                    ),
+                    _ChoiceRow<ShelfColumnCount>(
+                      dropdownKey: const ValueKey('shelf-columns'),
+                      label: '单行数量',
+                      options: {
+                        for (final option in ShelfColumnCount.values)
+                          option: option.label,
+                      },
+                      selected: prefs.columns,
+                      onSelect: (value) =>
+                          unawaited(controller.setColumns(value)),
+                    ),
+                    _ChoiceRow<ShelfPlankStyle>(
+                      dropdownKey: const ValueKey('shelf-plank-style'),
+                      label: '架板样式',
+                      options: {
+                        for (final option in ShelfPlankStyle.values)
+                          option: option.label,
+                      },
+                      selected: prefs.plankStyle,
+                      onSelect: (value) =>
+                          unawaited(controller.setPlankStyle(value)),
+                    ),
+                    _ToggleRow(
+                      switchKey: const ValueKey('shelf-show-progress'),
+                      label: '显示阅读进度',
+                      value: prefs.showGridProgress,
+                      onChanged: (value) =>
+                          unawaited(controller.setShowGridProgress(value)),
+                    ),
+                    _ToggleRow(
+                      switchKey: const ValueKey('shelf-show-grid-title'),
+                      label: '显示名称',
+                      value: prefs.showGridTitle,
+                      onChanged: (value) =>
+                          unawaited(controller.setShowGridTitle(value)),
                     ),
                   ],
                 ),
-                indicatorSize: TabBarIndicatorSize.tab,
-                dividerColor: Colors.transparent,
-                labelStyle: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+                _tab(
+                  children: [
+                    _ToggleRow(
+                      switchKey: const ValueKey('shelf-show-rating'),
+                      label: '显示星级',
+                      value: prefs.showRating,
+                      onChanged: (value) =>
+                          unawaited(controller.setShowRating(value)),
+                    ),
+                    _ToggleRow(
+                      switchKey: const ValueKey('shelf-show-tags'),
+                      label: '显示标签',
+                      value: prefs.showTags,
+                      onChanged: (value) =>
+                          unawaited(controller.setShowTags(value)),
+                    ),
+                    _ToggleRow(
+                      switchKey: const ValueKey('shelf-show-description'),
+                      label: '显示简介',
+                      value: prefs.showDescription,
+                      onChanged: (value) =>
+                          unawaited(controller.setShowDescription(value)),
+                    ),
+                    _SliderRow(
+                      sliderKey: const ValueKey('shelf-description-lines'),
+                      label: '简介行数',
+                      value: prefs.descriptionLines.toDouble(),
+                      min: 1,
+                      max: ShelfPrefsController.maxTextLines.toDouble(),
+                      divisions: ShelfPrefsController.maxTextLines - 1,
+                      display: '${prefs.descriptionLines} 行',
+                      onChanged: (value) => unawaited(
+                        controller.setDescriptionLines(value.round()),
+                      ),
+                    ),
+                    _ToggleRow(
+                      switchKey: const ValueKey('shelf-show-review'),
+                      label: '显示书评',
+                      value: prefs.showReview,
+                      onChanged: (value) =>
+                          unawaited(controller.setShowReview(value)),
+                    ),
+                    _SliderRow(
+                      sliderKey: const ValueKey('shelf-review-lines'),
+                      label: '书评行数',
+                      value: prefs.reviewLines.toDouble(),
+                      min: 1,
+                      max: ShelfPrefsController.maxTextLines.toDouble(),
+                      divisions: ShelfPrefsController.maxTextLines - 1,
+                      display: '${prefs.reviewLines} 行',
+                      onChanged: (value) =>
+                          unawaited(controller.setReviewLines(value.round())),
+                    ),
+                  ],
                 ),
-                unselectedLabelStyle: const TextStyle(fontSize: 12.5),
-                labelPadding: EdgeInsets.zero,
-                tabs: const [
-                  Tab(text: '网格'),
-                  Tab(text: '列表'),
-                  Tab(text: '书脊'),
-                ],
-              ),
+                _tab(
+                  children: [
+                    _ChoiceRow<ShelfPlankStyle>(
+                      dropdownKey: const ValueKey('spine-plank-style'),
+                      label: '架板样式',
+                      options: {
+                        for (final option in ShelfPlankStyle.values)
+                          option: option.label,
+                      },
+                      selected: prefs.plankStyle,
+                      onSelect: (value) =>
+                          unawaited(controller.setPlankStyle(value)),
+                    ),
+                    _ToggleRow(
+                      switchKey: const ValueKey('shelf-show-spine-title'),
+                      label: '显示书名',
+                      value: prefs.showSpineTitle,
+                      onChanged: (value) =>
+                          unawaited(controller.setShowSpineTitle(value)),
+                    ),
+                    Text(
+                      '书脊模式展示全部书籍（不含分类）。每排本数随屏幕宽度调整，架板样式与网格共用。',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ],
             ),
-            Expanded(
-              child: TabBarView(
-                controller: _tabs,
-                // 只靠点页签切换：横向滑页会跟圆角滑杆抢手势。
-                physics: const NeverScrollableScrollPhysics(),
-                children: [
-                  _tab(
-                    children: [
-                      _SliderRow(
-                        sliderKey: const ValueKey('shelf-cover-radius'),
-                        label: '封面圆角',
-                        value: prefs.coverRadius.toDouble(),
-                        min: 0,
-                        max: ShelfPrefsController.maxCoverRadius.toDouble(),
-                        divisions: ShelfPrefsController.maxCoverRadius,
-                        display: '${prefs.coverRadius}',
-                        onChanged: (value) =>
-                            unawaited(controller.setCoverRadius(value.round())),
-                      ),
-                      _ChoiceRow<ShelfColumnCount>(
-                        dropdownKey: const ValueKey('shelf-columns'),
-                        label: '单行数量',
-                        options: {
-                          for (final option in ShelfColumnCount.values)
-                            option: option.label,
-                        },
-                        selected: prefs.columns,
-                        onSelect: (value) =>
-                            unawaited(controller.setColumns(value)),
-                      ),
-                      _ChoiceRow<ShelfPlankStyle>(
-                        dropdownKey: const ValueKey('shelf-plank-style'),
-                        label: '架板样式',
-                        options: {
-                          for (final option in ShelfPlankStyle.values)
-                            option: option.label,
-                        },
-                        selected: prefs.plankStyle,
-                        onSelect: (value) =>
-                            unawaited(controller.setPlankStyle(value)),
-                      ),
-                      _ToggleRow(
-                        switchKey: const ValueKey('shelf-show-progress'),
-                        label: '显示阅读进度',
-                        value: prefs.showGridProgress,
-                        onChanged: (value) =>
-                            unawaited(controller.setShowGridProgress(value)),
-                      ),
-                      _ToggleRow(
-                        switchKey: const ValueKey('shelf-show-grid-title'),
-                        label: '显示名称',
-                        value: prefs.showGridTitle,
-                        onChanged: (value) =>
-                            unawaited(controller.setShowGridTitle(value)),
-                      ),
-                    ],
-                  ),
-                  _tab(
-                    children: [
-                      _ToggleRow(
-                        switchKey: const ValueKey('shelf-show-rating'),
-                        label: '显示星级',
-                        value: prefs.showRating,
-                        onChanged: (value) =>
-                            unawaited(controller.setShowRating(value)),
-                      ),
-                      _ToggleRow(
-                        switchKey: const ValueKey('shelf-show-tags'),
-                        label: '显示标签',
-                        value: prefs.showTags,
-                        onChanged: (value) =>
-                            unawaited(controller.setShowTags(value)),
-                      ),
-                      _ToggleRow(
-                        switchKey: const ValueKey('shelf-show-description'),
-                        label: '显示简介',
-                        value: prefs.showDescription,
-                        onChanged: (value) =>
-                            unawaited(controller.setShowDescription(value)),
-                      ),
-                      _SliderRow(
-                        sliderKey: const ValueKey('shelf-description-lines'),
-                        label: '简介行数',
-                        value: prefs.descriptionLines.toDouble(),
-                        min: 1,
-                        max: ShelfPrefsController.maxTextLines.toDouble(),
-                        divisions: ShelfPrefsController.maxTextLines - 1,
-                        display: '${prefs.descriptionLines} 行',
-                        onChanged: (value) => unawaited(
-                          controller.setDescriptionLines(value.round()),
-                        ),
-                      ),
-                      _ToggleRow(
-                        switchKey: const ValueKey('shelf-show-review'),
-                        label: '显示书评',
-                        value: prefs.showReview,
-                        onChanged: (value) =>
-                            unawaited(controller.setShowReview(value)),
-                      ),
-                      _SliderRow(
-                        sliderKey: const ValueKey('shelf-review-lines'),
-                        label: '书评行数',
-                        value: prefs.reviewLines.toDouble(),
-                        min: 1,
-                        max: ShelfPrefsController.maxTextLines.toDouble(),
-                        divisions: ShelfPrefsController.maxTextLines - 1,
-                        display: '${prefs.reviewLines} 行',
-                        onChanged: (value) =>
-                            unawaited(controller.setReviewLines(value.round())),
-                      ),
-                    ],
-                  ),
-                  _tab(
-                    children: [
-                      _ChoiceRow<ShelfPlankStyle>(
-                        dropdownKey: const ValueKey('spine-plank-style'),
-                        label: '架板样式',
-                        options: {
-                          for (final option in ShelfPlankStyle.values)
-                            option: option.label,
-                        },
-                        selected: prefs.plankStyle,
-                        onSelect: (value) =>
-                            unawaited(controller.setPlankStyle(value)),
-                      ),
-                      _ToggleRow(
-                        switchKey: const ValueKey('shelf-show-spine-title'),
-                        label: '显示书名',
-                        value: prefs.showSpineTitle,
-                        onChanged: (value) =>
-                            unawaited(controller.setShowSpineTitle(value)),
-                      ),
-                      Text(
-                        '书脊模式展示全部书籍（不含分类）。每排本数随屏幕宽度调整，架板样式与网格共用。',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

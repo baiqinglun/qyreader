@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../core/widgets/app_search_field.dart';
 import '../../core/widgets/app_sheet.dart';
 import '../shelf/widgets/tag_capsule.dart';
 import 'tag_library.dart';
@@ -23,7 +24,6 @@ Future<void> showTagPickerSheet(
 }) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     builder: (_) =>
         TagPickerSheet(tags: tags, selected: selected, onToggle: onToggle),
   );
@@ -93,87 +93,68 @@ class _TagPickerSheetState extends State<TagPickerSheet> {
               if (tag.name.toLowerCase().contains(q)) tag,
           ];
 
-    return SizedBox(
+    return SheetLayout(
       height: 520,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-              child: SheetHeader(
-                '选择标签',
-                icon: Icons.sell_outlined,
-                trailing: Text(
-                  '已选 ${_selected.length}/$kMaxTagsPerBook',
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                ),
-              ),
+      maxHeightFactor: .86,
+      header: SheetHeader(
+        '选择标签',
+        icon: Icons.sell_outlined,
+        trailing: Text(
+          '已选 ${_selected.length}/$kMaxTagsPerBook',
+          style: theme.textTheme.bodySmall?.copyWith(color: muted),
+        ),
+      ),
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: AppSearchField(
+              controller: _searchCtrl,
+              hint: '搜索标签',
+              onChanged: (value) => setState(() => _query = value.trim()),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-              child: SizedBox(
-                height: 42,
-                child: TextField(
-                  controller: _searchCtrl,
-                  onChanged: (value) => setState(() => _query = value.trim()),
-                  style: const TextStyle(fontSize: 14),
-                  decoration: InputDecoration(
-                    hintText: '搜索标签',
-                    hintStyle: TextStyle(fontSize: 14, color: muted),
-                    isDense: true,
-                    filled: true,
-                    fillColor: scheme.surfaceContainerHighest.withValues(
-                      alpha: 0.55,
+          ),
+          Expanded(
+            child: filtered.isEmpty
+                ? Center(
+                    child: Text(
+                      q.isEmpty ? '标签库是空的' : '没有找到「$_query」',
+                      style: TextStyle(color: muted, fontSize: 13),
                     ),
-                    contentPadding: const EdgeInsets.symmetric(vertical: 10),
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    prefixIconConstraints: const BoxConstraints(minWidth: 40),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final tag in filtered)
+                          TagCapsule(
+                            tag: tag.name,
+                            count: tag.count,
+                            selected: _selected.contains(tag.name),
+                            onTap: () => _toggle(tag.name),
+                          ),
+                      ],
                     ),
                   ),
-                ),
+          ),
+        ],
+      ),
+      footer: SheetFooter(
+        children: [
+          Expanded(
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(46),
               ),
+              onPressed: () => unawaited(Navigator.of(context).maybePop()),
+              child: const Text('完成'),
             ),
-            Expanded(
-              child: filtered.isEmpty
-                  ? Center(
-                      child: Text(
-                        q.isEmpty ? '标签库是空的' : '没有找到「$_query」',
-                        style: TextStyle(color: muted, fontSize: 13),
-                      ),
-                    )
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final tag in filtered)
-                            TagCapsule(
-                              tag: tag.name,
-                              count: tag.count,
-                              selected: _selected.contains(tag.name),
-                              onTap: () => _toggle(tag.name),
-                            ),
-                        ],
-                      ),
-                    ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(44),
-                ),
-                onPressed: () => unawaited(Navigator.of(context).maybePop()),
-                child: const Text('完成'),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

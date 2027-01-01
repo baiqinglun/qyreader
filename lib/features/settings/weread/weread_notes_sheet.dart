@@ -18,11 +18,8 @@ Future<void> showWeReadNotesSheet(
 }) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
-    builder: (context) => FractionallySizedBox(
-      heightFactor: 0.86,
-      child: _WeReadNotesSheet(bookTitle: bookTitle, loader: loader),
-    ),
+    builder: (context) =>
+        _WeReadNotesSheet(bookTitle: bookTitle, loader: loader),
   );
 }
 
@@ -72,47 +69,50 @@ class _WeReadNotesSheetState extends State<_WeReadNotesSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = theme.colorScheme;
-    return Column(
+    return SheetLayout(
       key: const ValueKey('weread-notes-sheet'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-          child: Row(
-            children: <Widget>[
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      widget.bookTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    Text(
-                      _loading ? '正在读取划线 / 想法…' : '${_notes.length} 条划线 / 想法',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: color.onSurface.withValues(alpha: 0.6),
-                      ),
-                    ),
-                  ],
+      height: MediaQuery.sizeOf(context).height * .86,
+      maxHeightFactor: .86,
+      headerPadding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
+      header: Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  widget.bookTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              IconButton(
-                key: const ValueKey('weread-notes-close'),
-                tooltip: '关闭',
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close),
-              ),
-            ],
+                Text(
+                  _loading ? '正在读取划线 / 想法…' : '${_notes.length} 条划线 / 想法',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: color.onSurface.withValues(alpha: 0.6),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const Divider(height: 1),
-        Expanded(child: _body(theme)),
-      ],
+          IconButton(
+            key: const ValueKey('weread-notes-close'),
+            tooltip: '关闭',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close),
+          ),
+        ],
+      ),
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: Column(
+        children: <Widget>[
+          const Divider(height: 1),
+          Expanded(child: _body(theme)),
+        ],
+      ),
     );
   }
 

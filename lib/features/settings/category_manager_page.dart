@@ -7,6 +7,7 @@
 /// `categories.extra`，与书的分类合并展示。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -16,7 +17,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/widgets/app_menu.dart';
 import '../../core/widgets/app_sheet.dart';
 import '../../app/providers.dart';
-import '../../app/theme/motion.dart';
 import '../../domain/entities/book.dart' show ShelfItem;
 import '../shelf/shelf_controller.dart';
 import 'category_tree.dart';
@@ -131,7 +131,8 @@ class _CategoryManagerPageState extends ConsumerState<CategoryManagerPage> {
     final totalNodes = _countNodes(roots);
     final allExpandablePaths = _allExpandablePaths(roots);
     final allCollapsed =
-        allExpandablePaths.isEmpty || allExpandablePaths.every(_collapsed.contains);
+        allExpandablePaths.isEmpty ||
+        allExpandablePaths.every(_collapsed.contains);
 
     return Scaffold(
       appBar: AppBar(
@@ -236,10 +237,10 @@ class _CategoryManagerPageState extends ConsumerState<CategoryManagerPage> {
                         expanded: _collapsed.contains(node.path),
                         onToggle: node.hasChildren
                             ? () => setState(() {
-                                  _collapsed = _collapsed.contains(node.path)
-                                      ? (_collapsed..remove(node.path))
-                                      : {..._collapsed, node.path};
-                                })
+                                _collapsed = _collapsed.contains(node.path)
+                                    ? (_collapsed..remove(node.path))
+                                    : {..._collapsed, node.path};
+                              })
                             : null,
                         onMenu: () => unawaited(_showActions(context, node)),
                       );
@@ -273,79 +274,46 @@ class _CategoryManagerPageState extends ConsumerState<CategoryManagerPage> {
   Future<void> _showActions(BuildContext context, CategoryNode node) async {
     final action = await showAppSheet<String>(
       context: context,
-      builder: (ctx) {
-        final palette = AppMenuPalette.of(ctx);
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-                  child: SheetHeader(node.name, icon: Icons.folder_outlined),
-                ),
-                Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(
-                      AppMenuTokens.itemRadius,
-                    ),
-                    onTap: () => Navigator.of(ctx).pop('rename'),
-                    child: AppMenuItemTile(
-                      label: '重命名',
-                      subtitle: node.path,
-                      icon: Icons.edit_outlined,
-                      palette: palette,
-                    ),
-                  ),
-                ),
-                Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(
-                      AppMenuTokens.itemRadius,
-                    ),
-                    onTap: () => Navigator.of(ctx).pop('addsub'),
-                    child: AppMenuItemTile(
-                      label: '添加子分类',
-                      icon: Icons.create_new_folder_outlined,
-                      palette: palette,
-                    ),
-                  ),
-                ),
-                Divider(
-                  height: 12,
-                  thickness: AppMenuTokens.borderWidth,
-                  indent: 10,
-                  endIndent: 10,
-                  color: palette.border,
-                ),
-                Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(
-                      AppMenuTokens.itemRadius,
-                    ),
-                    onTap: () => Navigator.of(ctx).pop('delete'),
-                    child: AppMenuItemTile(
-                      label: '删除分类',
-                      subtitle: node.totalCount > 0
-                          ? '将清空 ${node.totalCount} 本书的该分类（含子分类），书籍本身不删除'
-                          : '该分类下没有书',
-                      icon: Icons.delete_outline,
-                      destructive: true,
-                      palette: palette,
-                    ),
-                  ),
-                ),
-              ],
+      builder: (ctx) => SheetLayout(
+        maxHeightFactor: .68,
+        header: SheetHeader(node.name, icon: Icons.folder_outlined),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AppMenuItemButton(
+              label: '重命名',
+              subtitle: node.path,
+              icon: Icons.edit_outlined,
+              onTap: () => Navigator.of(ctx).pop('rename'),
             ),
-          ),
-        );
-      },
+            const SizedBox(height: 2),
+            AppMenuItemButton(
+              label: '添加子分类',
+              icon: Icons.create_new_folder_outlined,
+              onTap: () => Navigator.of(ctx).pop('addsub'),
+            ),
+            const SizedBox(height: 6),
+            Divider(
+              height: 1,
+              thickness: AppMenuTokens.borderWidth,
+              indent: 10,
+              endIndent: 10,
+              color: AppMenuPalette.of(ctx).border,
+            ),
+            const SizedBox(height: 6),
+            AppMenuItemButton(
+              label: '删除分类',
+              subtitle: node.totalCount > 0
+                  ? '将清空 ${node.totalCount} 本书的该分类（含子分类），书籍本身不删除'
+                  : '该分类下没有书',
+              icon: Icons.delete_outline,
+              destructive: true,
+              onTap: () => Navigator.of(ctx).pop('delete'),
+            ),
+          ],
+        ),
+      ),
     );
     if (action == null || !context.mounted) return;
     if (action == 'rename') {
@@ -365,11 +333,7 @@ class _CategoryManagerPageState extends ConsumerState<CategoryManagerPage> {
         messenger.showSnackBar(SnackBar(content: Text('重命名失败：$e')));
       }
     } else if (action == 'addsub') {
-      final next = await _promptName(
-        context,
-        title: '添加子分类',
-        label: '子分类名',
-      );
+      final next = await _promptName(context, title: '添加子分类', label: '子分类名');
       if (next == null || next.isEmpty || !context.mounted) return;
       final path = '${node.path}/$next';
       await _addCategory(path);
@@ -380,29 +344,16 @@ class _CategoryManagerPageState extends ConsumerState<CategoryManagerPage> {
         ).showSnackBar(SnackBar(content: Text('已创建「$path」')));
       }
     } else if (action == 'delete') {
-      final ok = await showDialog<bool>(
+      final ok = await showAppConfirmDialog(
         context: context,
-        animationStyle: kSmoothSheetAnimation,
-        builder: (ctx) => AlertDialog(
-          title: const Text('删除分类'),
-          content: Text(
-            node.hasChildren
-                ? '将删除「${node.path}」及其所有子分类，清空这些书的分类，书籍本身不删除。'
-                : '将清空 ${node.totalCount} 本书的「${node.name}」分类，书籍本身不删除。',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('删除分类'),
-            ),
-          ],
-        ),
+        title: '删除分类',
+        message: node.hasChildren
+            ? '将删除「${node.path}」及其所有子分类，清空这些书的分类，书籍本身不删除。'
+            : '将清空 ${node.totalCount} 本书的「${node.name}」分类，书籍本身不删除。',
+        confirmLabel: '删除分类',
+        destructive: true,
       );
-      if (ok != true || !context.mounted) return;
+      if (!ok || !context.mounted) return;
       final messenger = ScaffoldMessenger.of(context);
       try {
         await _deletePath(node.path);
@@ -419,35 +370,16 @@ class _CategoryManagerPageState extends ConsumerState<CategoryManagerPage> {
     required String label,
     String? initial,
   }) {
-    final controller = TextEditingController(text: initial ?? '');
-    final next = showDialog<String>(
+    return showAppPromptDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 30,
-          decoration: InputDecoration(
-            labelText: label,
-            helperText: '可用「/」建立层级，如：小说/科幻',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const ValueKey('category-name-confirm'),
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      title: title,
+      initialValue: initial ?? '',
+      labelText: label,
+      helperText: '可用「/」建立层级，如：小说/科幻',
+      maxLength: 30,
+      confirmKey: const ValueKey('category-name-confirm'),
+      confirmLabel: '保存',
     );
-    return next;
   }
 }
 
@@ -484,7 +416,9 @@ class _CategoryRow extends StatelessWidget {
               visualDensity: VisualDensity.compact,
               onPressed: onToggle,
               icon: Icon(
-                expanded ? Icons.keyboard_arrow_down : Icons.keyboard_arrow_right,
+                expanded
+                    ? Icons.keyboard_arrow_down
+                    : Icons.keyboard_arrow_right,
                 color: muted,
               ),
             )
@@ -511,7 +445,10 @@ class _CategoryRow extends StatelessWidget {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('${node.totalCount}', style: TextStyle(color: muted, fontSize: 14)),
+          Text(
+            '${node.totalCount}',
+            style: TextStyle(color: muted, fontSize: 14),
+          ),
           const SizedBox(width: 4),
           IconButton(
             key: ValueKey('category-menu-${node.path}'),

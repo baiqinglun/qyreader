@@ -4,6 +4,7 @@
 /// 建表。页面常驻在 `IndexedStack` 里，切回首页时重新拉一次统计。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -81,6 +82,7 @@ class _HomePageState extends ConsumerState<HomePage> {
     final hidden = Set<String>.of(_hiddenCards);
     final save = await showDialog<bool>(
       context: context,
+      animationStyle: kSmoothSheetAnimation,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: const Text('首页卡片'),
@@ -239,33 +241,17 @@ class _HomePageState extends ConsumerState<HomePage> {
   /// 改每日目标（与统计页同一份数据）。
   Future<void> _editDailyGoal() async {
     final current = _stats?.dailyGoalMinutes ?? 30;
-    var value = '$current';
-    final result = await showDialog<int>(
+    final raw = await showAppPromptDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('今日阅读目标'),
-        content: TextFormField(
-          initialValue: value,
-          keyboardType: TextInputType.number,
-          onChanged: (text) => value = text,
-          decoration: const InputDecoration(
-            suffixText: '分钟',
-            helperText: '填 0 表示不设目标',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(int.tryParse(value.trim())),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      title: '今日阅读目标',
+      initialValue: '$current',
+      keyboardType: TextInputType.number,
+      suffixText: '分钟',
+      helperText: '填 0 表示不设目标',
+      confirmLabel: '保存',
     );
+    if (raw == null) return;
+    final result = int.tryParse(raw);
     if (result == null) return;
     final repo = await ref.read(statsRepositoryProvider.future);
     await repo.setDailyGoalMinutes(result);
@@ -274,33 +260,17 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   /// 改年度目标（首页自己的展示偏好）。
   Future<void> _editYearlyGoal() async {
-    var value = '$_yearlyGoal';
-    final result = await showDialog<int>(
+    final raw = await showAppPromptDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('年度阅读目标'),
-        content: TextFormField(
-          initialValue: value,
-          keyboardType: TextInputType.number,
-          onChanged: (text) => value = text,
-          decoration: const InputDecoration(
-            suffixText: '本',
-            helperText: '今年计划读完多少本书',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(int.tryParse(value.trim())),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      title: '年度阅读目标',
+      initialValue: '$_yearlyGoal',
+      keyboardType: TextInputType.number,
+      suffixText: '本',
+      helperText: '今年计划读完多少本书',
+      confirmLabel: '保存',
     );
+    if (raw == null) return;
+    final result = int.tryParse(raw);
     if (result == null) return;
     await HomePrefs.saveYearlyGoal(result);
     if (!mounted) return;

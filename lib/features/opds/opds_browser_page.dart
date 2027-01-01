@@ -125,11 +125,7 @@ class _OpdsBrowserPageState extends ConsumerState<OpdsBrowserPage> {
         _error = null;
         if (pushHistory) {
           _history.add(
-            _FeedHistoryEntry(
-              url: url,
-              title: feed.title,
-              query: query,
-            ),
+            _FeedHistoryEntry(url: url, title: feed.title, query: query),
           );
         }
       });
@@ -155,7 +151,9 @@ class _OpdsBrowserPageState extends ConsumerState<OpdsBrowserPage> {
       final page = await client.fetchFeed(nextUrl);
       if (!mounted) return;
       setState(() {
-        final seen = {for (final e in _entries) '${e.id}|${e.navigationUrl}|${e.title}'};
+        final seen = {
+          for (final e in _entries) '${e.id}|${e.navigationUrl}|${e.title}',
+        };
         final merged = List<OpdsEntry>.from(_entries);
         for (final entry in page.entries) {
           final key = '${entry.id}|${entry.navigationUrl}|${entry.title}';
@@ -169,9 +167,7 @@ class _OpdsBrowserPageState extends ConsumerState<OpdsBrowserPage> {
       if (!mounted) return;
       setState(() => _loadingMore = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e is OpdsException ? e.message : '加载下一页失败：$e'),
-        ),
+        SnackBar(content: Text(e is OpdsException ? e.message : '加载下一页失败：$e')),
       );
     }
   }
@@ -258,7 +254,6 @@ class _OpdsBrowserPageState extends ConsumerState<OpdsBrowserPage> {
     unawaited(
       showAppSheet<void>(
         context: context,
-        isScrollControlled: true,
         builder: (_) => _OpdsBookSheet(
           entry: entry,
           client: client,
@@ -288,11 +283,7 @@ class _OpdsBrowserPageState extends ConsumerState<OpdsBrowserPage> {
             icon: const Icon(Icons.arrow_back),
             onPressed: _navigateBackInFeed,
           ),
-          title: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
             IconButton(
               tooltip: '刷新',
@@ -367,8 +358,7 @@ class _OpdsBrowserPageState extends ConsumerState<OpdsBrowserPage> {
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 32),
         children: [
           if (navs.isNotEmpty) ...[
-            if (books.isNotEmpty)
-              _SectionLabel(label: '目录 (${navs.length})'),
+            if (books.isNotEmpty) _SectionLabel(label: '目录 (${navs.length})'),
             for (final entry in navs)
               _OpdsNavTile(
                 entry: entry,
@@ -478,10 +468,7 @@ class _OpdsNavTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-        trailing: Icon(
-          Icons.chevron_right,
-          color: scheme.onSurfaceVariant,
-        ),
+        trailing: Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
         onTap: onTap,
       ),
     );
@@ -560,7 +547,9 @@ class _OpdsBookTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
-                          color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
+                          color: scheme.onSurfaceVariant.withValues(
+                            alpha: 0.85,
+                          ),
                           height: 1.35,
                         ),
                       ),
@@ -640,10 +629,7 @@ class _OpdsCoverThumb extends StatelessWidget {
 
     final coverUrl = url;
     if (coverUrl == null || coverUrl.isEmpty) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: fallback,
-      );
+      return ClipRRect(borderRadius: BorderRadius.circular(8), child: fallback);
     }
 
     return ClipRRect(
@@ -698,7 +684,9 @@ class _OpdsBookSheetState extends ConsumerState<_OpdsBookSheet> {
   void initState() {
     super.initState();
     final supported = widget.entry.supportedAcquisitionLinks;
-    _links = supported.isNotEmpty ? supported : widget.entry.sortedAcquisitionLinks;
+    _links = supported.isNotEmpty
+        ? supported
+        : widget.entry.sortedAcquisitionLinks;
   }
 
   Future<void> _downloadAndImport() async {
@@ -803,200 +791,188 @@ class _OpdsBookSheetState extends ConsumerState<_OpdsBookSheet> {
     final hasSupported = entry.supportedAcquisitionLinks.isNotEmpty;
     final progress = _total > 0 ? (_received / _total).clamp(0.0, 1.0) : null;
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    return SheetLayout(
+      maxHeightFactor: .86,
+      header: const SheetHeader('书籍详情', icon: Icons.menu_book_outlined),
+      bodyPadding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SheetHeader(
-                '书籍详情',
-                icon: Icons.menu_book_outlined,
+              _OpdsCoverThumb(
+                title: entry.title,
+                url: entry.detailCoverUrl,
+                coverLoader: widget.coverLoader,
+                width: 84,
+                height: 118,
               ),
-              const SizedBox(height: 14),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _OpdsCoverThumb(
-                    title: entry.title,
-                    url: entry.detailCoverUrl,
-                    coverLoader: widget.coverLoader,
-                    width: 84,
-                    height: 118,
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          entry.title,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            height: 1.3,
-                          ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.title,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        height: 1.3,
+                      ),
+                    ),
+                    if (entry.authorText.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        entry.authorText,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: scheme.onSurfaceVariant,
                         ),
-                        if (entry.authorText.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            entry.authorText,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                        if (entry.publisher != null &&
-                            entry.publisher!.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            entry.publisher!,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                        if (entry.categories.isNotEmpty) ...[
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              for (final cat in entry.categories.take(4))
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: scheme.surfaceContainerHighest,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 7,
-                                      vertical: 2,
-                                    ),
-                                    child: Text(
-                                      cat,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: scheme.onSurfaceVariant,
-                                      ),
-                                    ),
+                      ),
+                    ],
+                    if (entry.publisher != null &&
+                        entry.publisher!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        entry.publisher!,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if (entry.categories.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (final cat in entry.categories.take(4))
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: scheme.surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                child: Text(
+                                  cat,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: scheme.onSurfaceVariant,
                                   ),
                                 ),
-                            ],
-                          ),
+                              ),
+                            ),
                         ],
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              if (entry.summary != null && entry.summary!.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(
-                  entry.summary!,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.55,
-                    color: scheme.onSurface.withValues(alpha: 0.9),
-                  ),
-                ),
-              ],
-              if (_links.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Text(
-                  '选择下载格式',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (var i = 0; i < _links.length; i++)
-                      ChoiceChip(
-                        label: Text(
-                          _links[i].inferredFormat ??
-                              _links[i].title ??
-                              '格式 ${i + 1}',
-                        ),
-                        selected: _selectedIndex == i,
-                        onSelected: _downloading
-                            ? null
-                            : (_) => setState(() => _selectedIndex = i),
                       ),
+                    ],
                   ],
                 ),
-                if (!hasSupported)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      '提示：当前书源提供的格式可能暂不支持直接阅读，QYReader 支持 EPUB / AZW3 / MOBI / TXT / Markdown。',
-                      style: TextStyle(fontSize: 12, color: scheme.error),
-                    ),
-                  ),
-              ],
-              if (_downloading) ...[
-                const SizedBox(height: 16),
-                AppProgressBar(value: progress),
-                const SizedBox(height: 6),
-                Text(
-                  _total > 0
-                      ? '${_statusText ?? '下载中…'} ${_formatBytes(_received)} / ${_formatBytes(_total)}'
-                      : '${_statusText ?? '下载中…'} ${_formatBytes(_received)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-              if (_errorText != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _errorText!,
-                  style: TextStyle(fontSize: 13, color: scheme.error),
-                ),
-              ],
-              if (_statusText != null && !_downloading) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _statusText!,
-                  style: TextStyle(fontSize: 13, color: scheme.primary),
-                ),
-              ],
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: _importedBookId != null
-                    ? FilledButton.icon(
-                        onPressed: () {
-                          final id = _importedBookId!;
-                          Navigator.of(context).pop();
-                          context.push(readerPath(id));
-                        },
-                        icon: const Icon(Icons.menu_book),
-                        label: const Text('立即阅读'),
-                      )
-                    : FilledButton.icon(
-                        onPressed: (_links.isEmpty || _downloading)
-                            ? null
-                            : () => unawaited(_downloadAndImport()),
-                        icon: const Icon(Icons.download_rounded),
-                        label: Text(
-                          _downloading ? '处理中…' : '下载并加入书架',
-                        ),
-                      ),
               ),
             ],
           ),
-        ),
+          if (entry.summary != null && entry.summary!.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              entry.summary!,
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.55,
+                color: scheme.onSurface.withValues(alpha: 0.9),
+              ),
+            ),
+          ],
+          if (_links.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Text(
+              '选择下载格式',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (var i = 0; i < _links.length; i++)
+                  AppFilterChip(
+                    label:
+                        _links[i].inferredFormat ??
+                        _links[i].title ??
+                        '格式 ${i + 1}',
+                    selected: _selectedIndex == i,
+                    enabled: !_downloading,
+                    onTap: () => setState(() => _selectedIndex = i),
+                  ),
+              ],
+            ),
+            if (!hasSupported)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  '提示：当前书源提供的格式可能暂不支持直接阅读，QYReader 支持 EPUB / AZW3 / MOBI / TXT / Markdown。',
+                  style: TextStyle(fontSize: 12, color: scheme.error),
+                ),
+              ),
+          ],
+          if (_downloading) ...[
+            const SizedBox(height: 16),
+            AppProgressBar(value: progress),
+            const SizedBox(height: 6),
+            Text(
+              _total > 0
+                  ? '${_statusText ?? '下载中…'} ${_formatBytes(_received)} / ${_formatBytes(_total)}'
+                  : '${_statusText ?? '下载中…'} ${_formatBytes(_received)}',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ],
+          if (_errorText != null) ...[
+            const SizedBox(height: 12),
+            Text(
+              _errorText!,
+              style: TextStyle(fontSize: 13, color: scheme.error),
+            ),
+          ],
+          if (_statusText != null && !_downloading) ...[
+            const SizedBox(height: 12),
+            Text(
+              _statusText!,
+              style: TextStyle(fontSize: 13, color: scheme.primary),
+            ),
+          ],
+        ],
+      ),
+      footer: SheetFooter(
+        children: [
+          Expanded(
+            child: _importedBookId != null
+                ? FilledButton.icon(
+                    onPressed: () {
+                      final id = _importedBookId!;
+                      Navigator.of(context).pop();
+                      context.push(readerPath(id));
+                    },
+                    icon: const Icon(Icons.menu_book),
+                    label: const Text('立即阅读'),
+                  )
+                : FilledButton.icon(
+                    onPressed: (_links.isEmpty || _downloading)
+                        ? null
+                        : () => unawaited(_downloadAndImport()),
+                    icon: const Icon(Icons.download_rounded),
+                    label: Text(_downloading ? '处理中…' : '下载并加入书架'),
+                  ),
+          ),
+        ],
       ),
     );
   }

@@ -64,7 +64,6 @@ Future<void> showAnnotationShareSheet(
 ) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => AnnotationShareSheet(data: data),
   );
 }
@@ -90,83 +89,69 @@ class _AnnotationShareSheetState extends State<AnnotationShareSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final height = MediaQuery.sizeOf(context).height * 0.9;
-    return SizedBox(
-      height: height,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            const SizedBox(height: 4),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 28),
-                child: Center(
-                  child: AspectRatio(
-                    aspectRatio: 4 / 5,
-                    child: RepaintBoundary(
-                      key: _posterKey,
-                      child: _buildPoster(),
-                    ),
+    return SheetLayout(
+      maxHeightFactor: .9,
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: Column(
+        children: [
+          const SizedBox(height: 4),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: 4 / 5,
+                  child: RepaintBoundary(
+                    key: _posterKey,
+                    child: _buildPoster(),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 12),
-            // 模板切换
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (var i = 0; i < _templateNames.length; i++)
-                  Padding(
-                    key: ValueKey('annotation-template-$i'),
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: ChoiceChip(
-                      label: Text(_templateNames[i]),
-                      selected: _template == i,
-                      selectedColor: theme.colorScheme.primary.withValues(
-                        alpha: 0.2,
-                      ),
-                      labelStyle: TextStyle(
-                        color: _template == i
-                            ? theme.colorScheme.primary
-                            : theme.colorScheme.onSurface.withValues(
-                                alpha: 0.7,
-                              ),
-                        fontSize: 13,
-                      ),
-                      onSelected: (_) => setState(() => _template = i),
-                    ),
+          ),
+          const SizedBox(height: 12),
+          // 模板切换
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (var i = 0; i < _templateNames.length; i++)
+                Padding(
+                  key: ValueKey('annotation-template-$i'),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: AppFilterChip(
+                    label: _templateNames[i],
+                    selected: _template == i,
+                    onTap: () => setState(() => _template = i),
                   ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // 动作行
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Row(
+              children: [
+                _Action(
+                  icon: Icons.download_outlined,
+                  label: '保存',
+                  onTap: _busy ? null : _save,
+                ),
+                _Action(
+                  icon: Icons.ios_share_outlined,
+                  label: '分享',
+                  onTap: _busy ? null : _share,
+                ),
+                _Action(
+                  icon: Icons.close,
+                  label: '取消',
+                  onTap: () => Navigator.of(context).pop(),
+                ),
               ],
             ),
-            const SizedBox(height: 8),
-            // 动作行
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              child: Row(
-                children: [
-                  _Action(
-                    icon: Icons.download_outlined,
-                    label: '保存',
-                    onTap: _busy ? null : _save,
-                  ),
-                  _Action(
-                    icon: Icons.ios_share_outlined,
-                    label: '分享',
-                    onTap: _busy ? null : _share,
-                  ),
-                  _Action(
-                    icon: Icons.close,
-                    label: '取消',
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

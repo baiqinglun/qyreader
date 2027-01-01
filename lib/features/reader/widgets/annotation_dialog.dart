@@ -1,6 +1,7 @@
 /// 标注编辑弹窗：改颜色、复制、擦除、添加笔记。
 library;
 
+import '../../../core/widgets/app_input.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -152,7 +153,6 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
     final theme = widget.theme;
     final fg = theme.chromeForeground;
     final quote = widget.annotation.quotedText ?? '';
-    final hint = fg.withValues(alpha: 0.45);
 
     return Dialog(
       backgroundColor: theme.chromeSurface,
@@ -216,11 +216,11 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
                             (AnnotationType.wavy, '波浪线'),
                             (AnnotationType.marker, '荧光笔'),
                           ])
-                            ChoiceChip(
-                              label: Text(choice.$2),
+                            AppFilterChip(
+                              label: choice.$2,
                               selected: _style == choice.$1,
-                              onSelected: (_) =>
-                                  setState(() => _style = choice.$1),
+                              readingTheme: theme,
+                              onTap: () => setState(() => _style = choice.$1),
                             ),
                         ],
                       ),
@@ -246,7 +246,9 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
                                 button: true,
                                 label: '标注颜色 ${kAnnotationColorNames[color]}',
                                 child: InkWell(
-                                  key: ValueKey('annotation-color-${color.name}'),
+                                  key: ValueKey(
+                                    'annotation-color-${color.name}',
+                                  ),
                                   customBorder: const CircleBorder(),
                                   onTap: () => setState(() => _color = color),
                                   child: Container(
@@ -323,25 +325,10 @@ class _AnnotationEditDialogState extends State<AnnotationEditDialog> {
                         keyboardType: TextInputType.multiline,
                         textInputAction: TextInputAction.newline,
                         style: TextStyle(color: fg, height: 1.45),
-                        decoration: InputDecoration(
+                        decoration: appReadingInputDecoration(
+                          theme,
                           hintText: '写点笔记吧~',
-                          hintStyle: TextStyle(color: hint),
-                          filled: true,
-                          fillColor: fg.withValues(alpha: 0.04),
                           contentPadding: const EdgeInsets.all(12),
-                          enabledBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(
-                              color: fg.withValues(alpha: 0.18),
-                            ),
-                          ),
-                          focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide(
-                              color: theme.accent,
-                              width: 1.4,
-                            ),
-                          ),
                         ),
                       ),
                     ],

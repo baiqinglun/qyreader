@@ -5,6 +5,10 @@
 /// 「排版」面板里，避免同一项配置出现在两个地方。
 library;
 
+import '../../core/widgets/app_dialog.dart';
+import 'package:flutter/foundation.dart';
+import '../../core/widgets/app_menu.dart';
+import '../../app/theme/motion.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'dart:async';
@@ -178,7 +182,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _Setting(
           '开源协议',
           Icons.description_outlined,
-          () => _showLicenses(context),
+          () => unawaited(_showLicenses(context)),
         ),
       ],
     };
@@ -371,17 +375,18 @@ void _showCommunityDialog(BuildContext context) {
 
   showDialog<void>(
     context: context,
+    animationStyle: kSmoothSheetAnimation,
     builder: (ctx) => AlertDialog(
       title: const Text('交流'),
       scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.code_outlined),
-            title: const Text('GitHub 项目主页'),
-            subtitle: const Text(_kGithubRepoUrl),
+          AppMenuItemButton(
+            icon: Icons.code_outlined,
+            label: 'GitHub 项目主页',
+            subtitle: _kGithubRepoUrl,
             trailing: IconButton(
               tooltip: '复制链接',
               icon: const Icon(Icons.copy_outlined, size: 18),
@@ -389,11 +394,11 @@ void _showCommunityDialog(BuildContext context) {
             ),
             onTap: () => unawaited(openGithub()),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.person_outline),
-            title: const Text('小红书账号'),
-            subtitle: const Text(_kXiaohongshuId),
+          const SizedBox(height: 2),
+          AppMenuItemButton(
+            icon: Icons.person_outline,
+            label: '小红书账号',
+            subtitle: _kXiaohongshuId,
             trailing: IconButton(
               tooltip: '复制账号',
               icon: const Icon(Icons.copy_outlined, size: 18),
@@ -401,11 +406,11 @@ void _showCommunityDialog(BuildContext context) {
             ),
             onTap: () => copy('小红书账号', _kXiaohongshuId),
           ),
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.groups_outlined),
-            title: const Text('小红书交流群'),
-            subtitle: const Text('在小红书搜索账号 $_kXiaohongshuId 进入主页加群'),
+          const SizedBox(height: 2),
+          AppMenuItemButton(
+            icon: Icons.groups_outlined,
+            label: '小红书交流群',
+            subtitle: '在小红书搜索账号 $_kXiaohongshuId 进入主页加群',
             trailing: IconButton(
               tooltip: '复制账号',
               icon: const Icon(Icons.copy_outlined, size: 18),
@@ -436,22 +441,113 @@ Future<void> _showAbout(BuildContext context) async {
     version = null;
   }
   if (!context.mounted) return;
-  showAboutDialog(
+  final theme = Theme.of(context);
+  await showAppConfirmDialog(
     context: context,
-    applicationName: 'QYReader',
-    applicationVersion: version,
-    applicationIcon: const Icon(Icons.menu_book_outlined, size: 36),
-    applicationLegalese:
-        '本地优先的 EPUB 阅读器\n'
-        '书籍、进度、标注保存在本机，可选同步到自建对象存储。',
+    title: '关于 QYReader',
+    icon: Icons.menu_book_outlined,
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'QYReader',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (version != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            version,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Text(
+          '本地优先的 EPUB 阅读器\n'
+          '书籍、进度、标注保存在本机，可选同步到自建对象存储。',
+          style: theme.textTheme.bodyMedium?.copyWith(height: 1.5),
+        ),
+      ],
+    ),
+    confirmLabel: '关闭',
+    showCancel: false,
   );
 }
 
-void _showLicenses(BuildContext context) {
-  showLicensePage(
+Future<List<({String name, String text})>> _loadLicenses() async {
+  final items = <({String name, String text})>[];
+  try {
+    await for (final license in LicenseRegistry.licenses) {
+      final packages = license.packages.toList()..sort();
+      items.add((
+        name: packages.isEmpty ? '其他组件' : packages.join('、'),
+        text: license.paragraphs.map((p) => p.text).join('\n\n'),
+      ));
+    }
+  } catch (_) {
+    // 读取协议失败时显示空态，不影响弹窗关闭
+  }
+  items.sort((a, b) => a.name.compareTo(b.name));
+  return items;
+}
+
+Future<void> _showLicenses(BuildContext context) async {
+  final future = _loadLicenses();
+  await showAppConfirmDialog(
     context: context,
-    applicationName: 'QYReader',
-    applicationLegalese: '本地优先的 EPUB 阅读器',
+    title: '开源协议',
+    icon: Icons.description_outlined,
+    content: SizedBox(
+      width: double.maxFinite,
+      height: 360,
+      child: FutureBuilder<List<({String name, String text})>>(
+        future: future,
+        builder: (context, snapshot) {
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final items = snapshot.data!;
+          if (items.isEmpty) {
+            return const Center(child: Text('暂无协议信息'));
+          }
+          final theme = Theme.of(context);
+          return ListView.separated(
+            padding: EdgeInsets.zero,
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (_, index) {
+              final item = items[index];
+              return ExpansionTile(
+                tilePadding: const EdgeInsets.symmetric(horizontal: 4),
+                childrenPadding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                title: Text(
+                  item.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                children: [
+                  SelectableText(
+                    item.text,
+                    style: theme.textTheme.bodySmall?.copyWith(height: 1.5),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    ),
+    confirmLabel: '关闭',
+    showCancel: false,
   );
 }
 

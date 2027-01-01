@@ -7,6 +7,9 @@
 /// 星级 / 书评 / 置顶（改动即存）；底部一个主按钮：从当前章节继续阅读。
 library;
 
+import '../../core/widgets/app_sheet.dart';
+import '../../core/widgets/app_input.dart';
+import '../../core/widgets/app_dialog.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -216,8 +219,6 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage>
   Future<void> _editMetaDialog() async {
     final book = _book;
     if (book == null) return;
-    final theme = Theme.of(context);
-    final fg = theme.colorScheme.onSurface;
     // 不用 TextEditingController：showDialog 返回时弹层还在退场动画里，
     // 立刻 dispose 会在动画帧里用到已销毁的 controller。
     var title = book.title;
@@ -234,23 +235,15 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage>
               initialValue: title,
               autofocus: true,
               maxLength: 120,
-              style: TextStyle(color: fg),
               onChanged: (value) => title = value,
-              decoration: const InputDecoration(
-                labelText: '书名',
-                border: OutlineInputBorder(),
-              ),
+              decoration: appInputDecoration(ctx, labelText: '书名'),
             ),
             const SizedBox(height: 12),
             TextFormField(
               initialValue: author,
               maxLength: 60,
-              style: TextStyle(color: fg),
               onChanged: (value) => author = value,
-              decoration: const InputDecoration(
-                labelText: '作者（清空 = 无作者）',
-                border: OutlineInputBorder(),
-              ),
+              decoration: appInputDecoration(ctx, labelText: '作者（清空 = 无作者）'),
             ),
           ],
         ),
@@ -370,42 +363,18 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage>
   /// 新增 / 编辑一条书评；[index] 为 null = 新增。
   Future<void> _editReview({int? index}) async {
     final initial = index == null ? '' : _reviews[index];
-    final controller = TextEditingController(text: initial);
-    final saved = await showDialog<bool>(
+    final text = await showAppPromptDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: Text(index == null ? '添加书评' : '编辑书评'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: TextField(
-            key: const ValueKey('book-review-input'),
-            controller: controller,
-            autofocus: true,
-            minLines: 4,
-            maxLines: 10,
-            maxLength: 500,
-            decoration: const InputDecoration(
-              hintText: '写下这本书给你的感受…',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      title: index == null ? '添加书评' : '编辑书评',
+      initialValue: initial,
+      hintText: '写下这本书给你的感受…',
+      fieldKey: const ValueKey('book-review-input'),
+      maxLength: 500,
+      minLines: 4,
+      maxLines: 10,
+      confirmLabel: '保存',
     );
-    controller.dispose();
-    if (saved != true || !mounted) return;
-    final text = controller.text.trim();
+    if (text == null || !mounted) return;
     final next = [..._reviews];
     if (text.isEmpty) {
       if (index != null) next.removeAt(index);
@@ -761,11 +730,11 @@ class _BookDetailPageState extends ConsumerState<BookDetailPage>
           runSpacing: 4,
           children: [
             for (final status in BookReadStatus.values)
-              ChoiceChip(
+              AppFilterChip(
                 key: ValueKey('book-status-${status.name}'),
-                label: Text(status.label),
+                label: status.label,
                 selected: _readStatus == status,
-                onSelected: (_) => _setReadStatus(status),
+                onTap: () => _setReadStatus(status),
               ),
           ],
         ),
@@ -1880,18 +1849,16 @@ class _CategoryEditorState extends State<_CategoryEditor> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            ChoiceChip(
-              label: const Text('无书架'),
+            AppFilterChip(
+              label: '无书架',
               selected: category == null,
-              visualDensity: VisualDensity.compact,
-              onSelected: (_) => widget.onSelect(null),
+              onTap: () => widget.onSelect(null),
             ),
             for (final cat in options)
-              ChoiceChip(
-                label: Text(cat),
+              AppFilterChip(
+                label: cat,
                 selected: category == cat,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => widget.onSelect(cat),
+                onTap: () => widget.onSelect(cat),
               ),
           ],
         ),

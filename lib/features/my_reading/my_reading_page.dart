@@ -148,40 +148,22 @@ class _MyReadingPageState extends ConsumerState<MyReadingPage> {
   Future<void> _pickFilter() async {
     final picked = await showAppSheet<MyReadingFilter>(
       context: context,
-      builder: (context) {
-        final palette = AppMenuPalette.of(context);
-        return SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(6, 0, 6, 8),
-                  child: SheetHeader('阅读状态', icon: Icons.filter_list_rounded),
-                ),
-                for (final filter in MyReadingFilter.values)
-                  Material(
-                    type: MaterialType.transparency,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(
-                        AppMenuTokens.itemRadius,
-                      ),
-                      onTap: () => Navigator.of(context).pop(filter),
-                      child: AppMenuItemTile(
-                        label: filter.label,
-                        selected: filter == _filter,
-                        palette: palette,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
+      builder: (context) => SheetLayout(
+        maxHeightFactor: .68,
+        header: const SheetHeader('阅读状态', icon: Icons.filter_list_rounded),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final filter in MyReadingFilter.values)
+              AppMenuItemButton(
+                label: filter.label,
+                selected: filter == _filter,
+                onTap: () => Navigator.of(context).pop(filter),
+              ),
+          ],
+        ),
+      ),
     );
     if (picked != null && mounted) setState(() => _filter = picked);
   }

@@ -4,13 +4,13 @@
 /// 下次打开这本书会从同步库自动拉回。没有云端备份的书不允许清除（避免丢失）。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
-import '../../app/theme/motion.dart';
 import '../../domain/entities/book.dart';
 
 /// 一本有本地缓存的书籍。
@@ -103,28 +103,16 @@ class _BookCacheViewState extends ConsumerState<BookCacheView> {
   Future<void> _clearAll() async {
     if (_books.isEmpty || _clearingAll) return;
     final total = _books.length;
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清除全部本地书籍'),
-        content: Text(
+      title: '清除全部本地书籍',
+      message:
           '将清除 $total 本书的本地书源文件。\n'
           '云端书籍、封面、阅读进度和笔记都会保留，下次打开时自动拉回。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('全部清除'),
-          ),
-        ],
-      ),
+      confirmLabel: '全部清除',
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
 
     setState(() => _clearingAll = true);
     var cleared = 0;

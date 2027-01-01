@@ -1,3 +1,4 @@
+import '../../../app/theme/motion.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ Future<bool> showFootnoteBubble(
   final anchor = overlay.globalToLocal(point);
   return await showDialog<bool>(
         context: context,
+        animationStyle: kSmoothSheetAnimation,
         useRootNavigator: false,
         useSafeArea: false,
         barrierColor: Colors.black12,

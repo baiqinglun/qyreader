@@ -147,60 +147,59 @@ class _TtsPageState extends ConsumerState<TtsPage> {
         builder: (context, sheetRef, _) {
           final rate = sheetRef.watch(ttsSettingsControllerProvider).rate;
           final fg = theme.chromeForeground;
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SheetHeader(
-                    '语速',
-                    icon: Icons.speed,
-                    foreground: fg,
-                    accent: theme.accent,
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      SizedBox(
-                        width: 56,
-                        child: Text('倍速', style: TextStyle(color: fg)),
-                      ),
-                      Expanded(
-                        child: Slider(
-                          key: const ValueKey('tts-page-rate'),
-                          value: rate,
-                          min: 0.5,
-                          max: 2.0,
-                          divisions: 15,
-                          label: '${rate.toStringAsFixed(1)}×',
-                          activeColor: theme.accent,
-                          inactiveColor: theme.accent.withValues(alpha: .19),
-                          onChanged: (v) => sheetRef
-                              .read(ttsPlaybackProvider.notifier)
-                              .updateRate(v),
-                        ),
-                      ),
-                      SizedBox(
-                        width: 48,
-                        child: Text(
-                          '${rate.toStringAsFixed(1)}×',
-                          textAlign: TextAlign.right,
-                          style: TextStyle(color: fg),
-                        ),
-                      ),
-                    ],
-                  ),
-                  Text(
-                    '0.1 步进；MiMo 云端当前句即时变速。',
-                    style: TextStyle(
-                      color: fg.withValues(alpha: 0.45),
-                      fontSize: 11,
+          return SheetLayout(
+            maxHeightFactor: .55,
+            header: SheetHeader(
+              '语速',
+              icon: Icons.speed,
+              foreground: fg,
+              accent: theme.accent,
+            ),
+            bodyPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 56,
+                      child: Text('倍速', style: TextStyle(color: fg)),
                     ),
+                    Expanded(
+                      child: Slider(
+                        key: const ValueKey('tts-page-rate'),
+                        value: rate,
+                        min: 0.5,
+                        max: 2.0,
+                        divisions: 15,
+                        label: '${rate.toStringAsFixed(1)}×',
+                        activeColor: theme.accent,
+                        inactiveColor: theme.accent.withValues(alpha: .19),
+                        onChanged: (v) => sheetRef
+                            .read(ttsPlaybackProvider.notifier)
+                            .updateRate(v),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 48,
+                      child: Text(
+                        '${rate.toStringAsFixed(1)}×',
+                        textAlign: TextAlign.right,
+                        style: TextStyle(color: fg),
+                      ),
+                    ),
+                  ],
+                ),
+                Text(
+                  '0.1 步进；MiMo 云端当前句即时变速。',
+                  style: TextStyle(
+                    color: fg.withValues(alpha: 0.45),
+                    fontSize: 11,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           );
         },

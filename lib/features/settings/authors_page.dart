@@ -4,6 +4,7 @@
 /// 其余按书数降序；点作者卡查看名下全部书籍，菜单可批量重命名作者。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -42,8 +43,8 @@ class _AuthorsPageState extends ConsumerState<AuthorsPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final items = ref.watch(shelfItemsProvider).valueOrNull ??
-        const <ShelfItem>[];
+    final items =
+        ref.watch(shelfItemsProvider).valueOrNull ?? const <ShelfItem>[];
     final allGroups = groupBooksByAuthor(items);
     final groups = filterAuthorGroups(allGroups, _query);
 
@@ -56,7 +57,9 @@ class _AuthorsPageState extends ConsumerState<AuthorsPage> {
             child: AppSearchField(
               fieldKey: const ValueKey('authors-search'),
               controller: _search,
-              hint: allGroups.isEmpty ? '搜索作者或书名' : '搜索 ${allGroups.length} 位作者',
+              hint: allGroups.isEmpty
+                  ? '搜索作者或书名'
+                  : '搜索 ${allGroups.length} 位作者',
               onChanged: (_) => setState(() {}),
             ),
           ),
@@ -66,9 +69,7 @@ class _AuthorsPageState extends ConsumerState<AuthorsPage> {
                     child: Padding(
                       padding: const EdgeInsets.all(32),
                       child: Text(
-                        _query.isEmpty
-                            ? '书架上还没有书籍\n导入书籍后会自动按作者归组'
-                            : '没有匹配的作者',
+                        _query.isEmpty ? '书架上还没有书籍\n导入书籍后会自动按作者归组' : '没有匹配的作者',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: scheme.onSurfaceVariant),
                       ),
@@ -90,9 +91,14 @@ class _AuthorsPageState extends ConsumerState<AuthorsPage> {
 
   /// 批量重命名：把该组所有书籍的作者改成同一个名字（清空 = 未知作者）。
   Future<void> _renameGroup(AuthorGroup group) async {
-    final newName = await showDialog<String>(
+    final newName = await showAppPromptDialog(
       context: context,
-      builder: (context) => _AuthorRenameDialog(initial: group.key),
+      title: '重命名作者',
+      initialValue: group.key,
+      labelText: '作者名（清空 = 未知作者）',
+      fieldKey: const ValueKey('author-rename-field'),
+      confirmKey: const ValueKey('author-rename-save'),
+      confirmLabel: '保存',
     );
     if (newName == null || !mounted) return;
     final repo = await ref.read(bookRepositoryProvider.future);
@@ -103,11 +109,15 @@ class _AuthorsPageState extends ConsumerState<AuthorsPage> {
     final count = group.books.length;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: Text(
-          newName.isEmpty ? '已清空 $count 本书籍的作者' : '已把 $count 本书籍的作者改为「$newName」',
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            newName.isEmpty
+                ? '已清空 $count 本书籍的作者'
+                : '已把 $count 本书籍的作者改为「$newName」',
+          ),
         ),
-      ));
+      );
   }
 }
 
@@ -203,7 +213,6 @@ class _AuthorCard extends StatelessWidget {
       ),
     );
   }
-
 }
 
 /// 2×2 封面预览：摆该作者前 4 本书的封面，空位显示灰色占位。
@@ -286,61 +295,6 @@ class _AuthorCoverGrid extends StatelessWidget {
 }
 
 /// 批量重命名作者弹窗；返回新作者名（可能为空串 = 清空），取消返回 null。
-class _AuthorRenameDialog extends StatefulWidget {
-  const _AuthorRenameDialog({required this.initial});
-
-  /// 当前作者名。
-  final String initial;
-
-  @override
-  State<_AuthorRenameDialog> createState() => _AuthorRenameDialogState();
-}
-
-class _AuthorRenameDialogState extends State<_AuthorRenameDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initial);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('重命名作者'),
-      content: TextField(
-        key: const ValueKey('author-rename-field'),
-        controller: _controller,
-        autofocus: true,
-        decoration: const InputDecoration(
-          labelText: '作者名（清空 = 未知作者）',
-          border: OutlineInputBorder(),
-        ),
-        onChanged: (_) => setState(() {}),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('author-rename-save'),
-          onPressed: () =>
-              Navigator.of(context).pop(_controller.text.trim()),
-          child: const Text('保存'),
-        ),
-      ],
-    );
-  }
-}
-
 /// 某位作者名下的全部书籍。
 ///
 /// [authorKey] 为作者名（trim 后）；空字符串 = 未知作者。
@@ -355,8 +309,8 @@ class AuthorBooksPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final items = ref.watch(shelfItemsProvider).valueOrNull ??
-        const <ShelfItem>[];
+    final items =
+        ref.watch(shelfItemsProvider).valueOrNull ?? const <ShelfItem>[];
     final groups = groupBooksByAuthor(items);
     AuthorGroup? group;
     for (final candidate in groups) {
@@ -369,9 +323,7 @@ class AuthorBooksPage extends ConsumerWidget {
     final isUnknown = authorKey.isEmpty;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(group?.displayName ?? kUnknownAuthorLabel),
-      ),
+      appBar: AppBar(title: Text(group?.displayName ?? kUnknownAuthorLabel)),
       body: books.isEmpty
           ? Center(
               child: Padding(

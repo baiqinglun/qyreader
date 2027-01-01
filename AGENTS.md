@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.24.0+288`（versionName 3.24.0 / versionCode 288），定义在 `pubspec.yaml` |
+| 当前版本 | `3.24.8+296`（versionName 3.24.8 / versionCode 296），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,24 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2027-01-01：README 更新：版本刷新为 `3.24.8+296`，下载归档改为 `qyreader/QYReader-v3.24.8-20270101-sheet-polish.apk`，测试数更新为 1059，新增「弹窗与界面统一」功能行与「界面与弹层统一」章节，补充 v3.24.1 – v3.24.8 的书脊、筛选 / 选择弹层、对话框、输入框、Chip、操作菜单与弹层细节统一说明；仅文档更新，未递增版本，同版重建与归档一致（SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`）。
+
+- 2027-01-01（v3.24.8+296）：收口弹层细节：`showAppSheet` 移除 `isScrollControlled` / `useSafeArea` / `constraints` 参数，统一开启 `isScrollControlled` 并由 `SheetLayout` 控制最大高度与键盘避让；清理所有调用点参数。统一弹层水平内边距为 20（标签选择、笔记筛选菜单、批量分组/移动到书架、书籍长按菜单、分享动作行、待审批卡、书架设置页签），补齐 `SheetLayout` 无标题/固定高度回归。「关于 QYReader」与「开源协议」改用统一应用对话框（协议内容经 `LicenseRegistry` 读取并在弹窗内分组展开）。`flutter analyze --no-pub` 0 issues，全量 1059 项测试通过（新增关于协议弹窗与 SheetLayout 固定高度用例）。正式签名通用包 `qyreader/QYReader-v3.24.8-20270101-sheet-polish.apk`（38,183,358 字节，SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
+
+- 2027-01-01（v3.24.7+295）：`SheetLayout` 扩展支持可选 `header` 与固定 `height`；将剩余底部弹层全部迁入统一骨架：标签选择、我的阅读/笔记漫游筛选、阅读分享与卡片分享、OPDS 书籍详情、阅读器排版面板与背景库、朗读/朗读设置/选择声音/问 AI/笔记编辑/语速/跳页面板、页面布局动作选择、书籍长按操作菜单、豆瓣封面、书架设置、同步面板、微信读书笔记面板、AI 模型配置、分类操作、导出选书器。`flutter analyze --no-pub` 0 issues，全量 1057 项测试通过。正式签名通用包 `qyreader/QYReader-v3.24.7-20270101-sheet-layout.apk`（38,266,114 字节，SHA256 `AD9F590D76FB5DFF9EF024C40A8D2F70A65CFE0ED2D5D06E08EFD950934EB776`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
+
+- 2027-01-01（v3.24.6+294）：统一原生 Material Chip：`AppFilterChip` 新增 `readingTheme` （跟随阅读器 5 套纸面前景/强调色）、`enabled` 与 `labelStyle`（保留字体预览字族）。已将 排版面板字体选择、标注编辑样式、听书页/朗读设置定时、问 AI 快捷提问、字体分类选择/管理推荐、笔记分享模板、书籍详情阅读状态与书架分类、微信读书差异筛选、OPDS 下载格式、首页推荐标签中的 原生 `ChoiceChip`/`ActionChip`/`Chip` 全部替换为统一胶囊；全库已无原生 Material Chip 直接调用。`flutter analyze --no-pub` 0 issues，全量 1057 项测试通过（新增 `app_filter_chip_test.dart` 1 项）。正式签名通用包 `qyreader/QYReader-v3.24.6-20270101-unified-chips.apk`（38,271,838 字节，SHA256 `973A591F545B5E4AEC8A05F5FAE226C8488E5E0B31BD87F75DCA3594793C1A16`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
+
+- 2027-01-01（v3.24.5+293）：统一剩余操作菜单的列表项样式：`AppMenuItemTile`/`AppMenuItemButton` 新增自定义 `leading`（如标注颜色条）、`labelMaxLines`、`subtitleMaxLines` 与可选 `onTap`。将书籍长按操作菜单、未定位标注自动/手动定位面板、选区定位未定位笔记面板、键盘与鼠标翻页弹窗、字体分类管理弹窗、设置页交流弹窗、AI 书架对话历史与待审批卡列表全部从 `ListTile` 迁到 `AppMenuItemButton`。`flutter analyze --no-pub` 0 issues，全量 1056 项测试通过（新增 `app_menu_test.dart` AppMenuItemButton 用例，AI 审批测试适配新组件）。正式签名通用包 `qyreader/QYReader-v3.24.5-20270101-menu-tiles.apk`（38,342,650 字节，SHA256 `3EE285F454581B45F285D20E385157CAB162DD627540A239A73455EEE9A692CB`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
+
+- 2027-01-01（v3.24.4+292）：新增统一输入框装饰 `core/widgets/app_input.dart`：`appInputDecoration`（应用主题浅填充底、圆角 14、无边框、聚焦主题色 1.5px 描边、错误描边）与 `appReadingInputDecoration`（跟随阅读器 5 套纸面主题前景/强调色）。`showAppPromptDialog` 及 书籍信息编辑、OPDS 书源编辑、标签编辑、字体分类选择/管理、微信读书验证码、豆瓣封面搜索、批量加标签/分组、移动到书架、AI 模型配置等弹窗/面板输入框、以及问 AI、笔记编辑、书签备注、标注编辑、听书音色 ID、MiMo/火山引擎凭据、朗读提示词等阅读器弹层输入框全部接入统一装饰。`flutter analyze --no-pub` 0 issues，全量 1055 项测试通过（新增 `app_input_test.dart` 2 项）。正式签名通用包 `qyreader/QYReader-v3.24.4-20270101-input-style.apk`（38,340,946 字节，SHA256 `1F29CE17B5B32D113CEAC293595F46EDEBEF850EAF237F814181DD28CB3058B3`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
+
+- 2027-01-01（v3.24.3+291）：新增统一对话框组件 `core/widgets/app_dialog.dart`：`showAppConfirmDialog`（确认/提示，支持 destructive 红色确认、错误标题、图标）、`showAppMessageDialog`（单按钮提示）与 `showAppPromptDialog`（预填、校验、多行、maxLength、trim、统一填充输入框），统一走 `kSmoothSheetAnimation`。已迁移标签删除/新建、作者重命名、重复书籍删除、分类删除/新建、主题删除/重命名、书籍/字体/音频/背景缓存清理、OPDS 删除、AI 撤销、首页/统计目标设置、书评编辑、覆盖导入确认与笔记匹配、导入记录清空、本地/豆瓣封面预览、危险删除确认、云端下载确认、字体删除与分类重命名、检查更新提示/错误/备用入口等；全库 `showDialog` 均已带统一动效曲线。`flutter analyze --no-pub` 0 issues，全量 1053 项测试通过（新增 `app_dialog_test.dart` 4 项）。正式签名通用包 `qyreader/QYReader-v3.24.3-20270101-dialog-style.apk`（38,339,898 字节，SHA256 `23629C58EAB8B0000140A61594969506689DF2B57E7EEA101754F021CAD5396F`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
+
+- 2027-01-01（v3.24.2+290）：统一筛选与选择类弹层的视觉：新增 `AppFilterChip`、`SheetSectionHeader`、`SheetFooter`、`SheetLayout` 与 `AppMenuItemButton`，重构书架筛选、重复书籍筛选、导出选书筛选、批量标签/分组、标签选择、页签分组、分类操作、书籍分享与主题背景等弹层，统一圆角胶囊、分组标题、底部分隔操作栏与选中勾选态；`AppSearchField` 支持清空按钮 key。`flutter analyze --no-pub` 0 issues，全量 1049 项测试通过（新增书架筛选弹层窄屏/重置/应用与重复书籍筛选回归）。正式签名通用包 `qyreader/QYReader-v3.24.2-20270101-filter-sheets.apk`（38,366,526 字节，SHA256 `0C35F3B5A5C7D676FB156E54641123E4477D68FC6176FD8D1FDB0731E21093A0`），证书与 `+288`/`+289` 一致。只读 Android 36 模拟器验证 `+288 -> +290` 覆盖升级、冷启动及筛选弹层渲染，截图 `qyreader/QYReader-v3.24.2-filter-sheet-android.png`。仍有 NDK 和 SDK XML 版本提示，未测真机。
+
+- 2027-01-01（v3.24.1+289）：书架与最近在读共用书布纹理、装订压痕、书口光影和素装/菱花/双线装饰。封面靠装订边取样，书名按底色调节明暗，厚度按字数估算，收小倾角避免书顶相叠。flutter analyze --no-pub 无问题，全量 1045 项测试通过。正式签名通用包 qyreader/QYReader-v3.24.1-20270101-realistic-spines.apk（38,347,430 字节，SHA256 1DAFD6A45F3F3C062B52E8A134BAC5A08DA27D438C2DA384523CFBA210921B9F），证书与 +288 一致，DEX 未变。只读 Android 36 模拟器验证 +288 覆盖升级、冷启动、导入 12 本 TXT、木纹架板书脊模式和点击开书。截图 qyreader/QYReader-v3.24.1-spines-android.png。仍有 NDK 和 SDK XML 版本提示，未测真机。
 
 - 2027-01-01：新增 GitHub 发布技能 `.agents/skills/github-release/SKILL.md` 并复制到全局 `C:/Users/bql/.agents/skills/github-release/SKILL.md`，用于提交推送代码、编译发布产物、询问正式版/预览版等发布类型，并按「摘要、新增、优化、修复、其他、说明」六段式生成 GitHub Release 说明。
 
@@ -2141,3 +2159,21 @@ qyreader/        APK 归档目录
 - 2027-01-01：发布 https://github.com/baiqinglun/qyreader/releases/tag/v3.24.0 ，核对中文说明、附件和 Latest 状态。仅文档更新，未递增版本，同版重建与归档一致。
 
 - 2027-01-01：编写 GitHub 推送与 Release 发布技能（`.agents/skills/github-release/SKILL.md`）并复制到全局 `C:/Users/bql/.agents/skills/github-release/SKILL.md`，规定先确认版本类型，执行门禁与构建，六段式发布说明，Draft 核对后再公开；仅技能/文档更新，未递增版本，同版重建与归档一致（SHA256 A5F42AAA72B3606A5B1DAABC41EE54C05F7F8E924ACCD3BBFE1D5798B710E8A2）。
+
+- 2027-01-01（v3.24.1+289）：优化书脊材质、厚度、倾角及书名排版，新增厚度与整排防遮挡测试，归档 qyreader/QYReader-v3.24.1-20270101-realistic-spines.apk。
+
+- 2027-01-01（v3.24.2+290）：统一筛选/选择/操作类弹窗样式，新增通用筛选胶囊与底部弹层骨架，更新相关测试并归档 `qyreader/QYReader-v3.24.2-20270101-filter-sheets.apk`，模拟器验证筛选弹层显示与覆盖启动。
+
+- 2027-01-01（v3.24.3+291）：新增统一确认/提示/输入对话框与动效，迁移各类确认、输入弹窗并补齐所有 showDialog 平滑动画，归档 `qyreader/QYReader-v3.24.3-20270101-dialog-style.apk`，验证覆盖安装与冷启动。
+
+- 2027-01-01（v3.24.4+292）：新增应用/阅读主题两套统一输入框装饰并接入全部输入弹窗与相关面板，归档 `qyreader/QYReader-v3.24.4-20270101-input-style.apk`，验证覆盖安装与冷启动。
+
+- 2027-01-01（v3.24.5+293）：扩展统一菜单项组件并迁移剩余操作菜单 ListTile，归档 `qyreader/QYReader-v3.24.5-20270101-menu-tiles.apk`，验证覆盖安装与冷启动。
+
+- 2027-01-01（v3.24.6+294）：扩展 AppFilterChip 阅读主题配色并替换全库原生 Material Chip，归档 `qyreader/QYReader-v3.24.6-20270101-unified-chips.apk`，验证覆盖安装与冷启动。
+
+- 2027-01-01（v3.24.7+295）：扩展 SheetLayout 并将剩余底部弹层全部迁入统一骨架，归档 `qyreader/QYReader-v3.24.7-20270101-sheet-layout.apk`，验证覆盖安装与冷启动。
+
+- 2027-01-01（v3.24.8+296）：收口 showAppSheet 参数与弹层水平留白细节，关于/开源协议迁移到统一对话框，归档 `qyreader/QYReader-v3.24.8-20270101-sheet-polish.apk`，验证覆盖安装与冷启动。
+
+- 2027-01-01：更新 README，刷新版本 / 下载归档 / 测试数并补充「弹窗与界面统一 / 界面与弹层统一」说明；仅文档更新，未递增版本，同版重建与归档一致（SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`）。

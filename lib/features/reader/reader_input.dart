@@ -1,8 +1,10 @@
+import '../../app/theme/motion.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/widgets/app_menu.dart';
 import '../../core/widgets/app_switch.dart';
 
 /// 阅读器键盘和鼠标翻页；快捷键在本机保存。
@@ -54,11 +56,13 @@ class ReaderInputState extends State<ReaderInput> {
     if (!mounted) return;
     final result = await showDialog<bool>(
       context: context,
+      animationStyle: kSmoothSheetAnimation,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) {
           Future<void> record(bool isPrevious) async {
             final key = await showDialog<LogicalKeyboardKey>(
               context: context,
+              animationStyle: kSmoothSheetAnimation,
               builder: (ctx) => AlertDialog(
                 title: Text(isPrevious ? '设置上一页按键' : '设置下一页按键'),
                 content: Focus(
@@ -100,27 +104,33 @@ class ReaderInputState extends State<ReaderInput> {
               LogicalKeyboardKey.findKeyByKeyId(id)?.keyLabel ?? '按键 $id';
           return AlertDialog(
             title: const Text('键盘与鼠标翻页'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  title: const Text('上一页'),
-                  subtitle: Text(label(previous)),
-                  trailing: const Icon(Icons.edit),
-                  onTap: () => record(true),
-                ),
-                ListTile(
-                  title: const Text('下一页'),
-                  subtitle: Text(label(next)),
-                  trailing: const Icon(Icons.edit),
-                  onTap: () => record(false),
-                ),
-                AppSwitchListTile(
-                  title: const Text('鼠标滚轮翻页'),
-                  value: wheel,
-                  onChanged: (v) => setDialogState(() => wheel = v),
-                ),
-              ],
+            content: SizedBox(
+              width: 300,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppMenuItemButton(
+                    label: '上一页',
+                    subtitle: label(previous),
+                    trailing: const Icon(Icons.edit_outlined, size: 18),
+                    onTap: () => record(true),
+                  ),
+                  const SizedBox(height: 2),
+                  AppMenuItemButton(
+                    label: '下一页',
+                    subtitle: label(next),
+                    trailing: const Icon(Icons.edit_outlined, size: 18),
+                    onTap: () => record(false),
+                  ),
+                  const SizedBox(height: 6),
+                  AppSwitchListTile(
+                    title: const Text('鼠标滚轮翻页'),
+                    value: wheel,
+                    onChanged: (v) => setDialogState(() => wheel = v),
+                  ),
+                ],
+              ),
             ),
             actions: [
               TextButton(

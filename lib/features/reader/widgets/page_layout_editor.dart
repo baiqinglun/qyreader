@@ -1,6 +1,7 @@
 /// 页面布局编辑器：九宫格 + 页眉/页脚左右区域。
 library;
 
+import '../../../app/theme/motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,6 +13,7 @@ import '../page_layout.dart';
 Future<void> showPageLayoutEditor(BuildContext context) {
   return showDialog<void>(
     context: context,
+    animationStyle: kSmoothSheetAnimation,
     barrierDismissible: false,
     builder: (_) => const PageLayoutEditor(),
   );
@@ -37,39 +39,27 @@ class _PageLayoutEditorState extends ConsumerState<PageLayoutEditor> {
   Future<void> _pickZone(int index) async {
     final action = await showAppSheet<TapZoneAction>(
       context: context,
-      builder: (ctx) {
-        final palette = AppMenuPalette.of(ctx);
-        return SafeArea(
-          top: false,
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-                child: SheetHeader('区域 ${index + 1} 的动作'),
+      builder: (ctx) => SheetLayout(
+        maxHeightFactor: .68,
+        header: SheetHeader(
+          '区域 ${index + 1} 的动作',
+          icon: Icons.touch_app_outlined,
+        ),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final action in TapZoneAction.values)
+              AppMenuItemButton(
+                key: ValueKey('page-layout-zone-option-${action.name}'),
+                label: action.label,
+                icon: _zoneIcon(action),
+                selected: _draft.zones[index] == action,
+                onTap: () => Navigator.of(ctx).pop(action),
               ),
-              for (final action in TapZoneAction.values)
-                Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    key: ValueKey('page-layout-zone-option-${action.name}'),
-                    borderRadius: BorderRadius.circular(
-                      AppMenuTokens.itemRadius,
-                    ),
-                    onTap: () => Navigator.of(ctx).pop(action),
-                    child: AppMenuItemTile(
-                      label: action.label,
-                      icon: _zoneIcon(action),
-                      selected: _draft.zones[index] == action,
-                      palette: palette,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
     if (action == null || !mounted) return;
     setState(() => _draft = _draft.withZone(index, action));
@@ -82,39 +72,24 @@ class _PageLayoutEditorState extends ConsumerState<PageLayoutEditor> {
   }) async {
     final action = await showAppSheet<EdgeZoneAction>(
       context: context,
-      builder: (ctx) {
-        final palette = AppMenuPalette.of(ctx);
-        return SafeArea(
-          top: false,
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-                child: SheetHeader('$title的动作'),
+      builder: (ctx) => SheetLayout(
+        maxHeightFactor: .68,
+        header: SheetHeader('$title的动作', icon: Icons.touch_app_outlined),
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final action in EdgeZoneAction.values)
+              AppMenuItemButton(
+                key: ValueKey('page-layout-edge-option-${action.name}'),
+                label: action.label,
+                icon: _edgeIcon(action),
+                selected: current == action,
+                onTap: () => Navigator.of(ctx).pop(action),
               ),
-              for (final action in EdgeZoneAction.values)
-                Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    key: ValueKey('page-layout-edge-option-${action.name}'),
-                    borderRadius: BorderRadius.circular(
-                      AppMenuTokens.itemRadius,
-                    ),
-                    onTap: () => Navigator.of(ctx).pop(action),
-                    child: AppMenuItemTile(
-                      label: action.label,
-                      icon: _edgeIcon(action),
-                      selected: current == action,
-                      palette: palette,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
     if (action == null || !mounted) return;
     setState(() => onPicked(action));

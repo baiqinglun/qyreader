@@ -1,6 +1,9 @@
 /// OPDS 书源管理页：列表展示 + 新增 / 编辑 / 删除 + 进入浏览。
 library;
 
+import '../../core/widgets/app_input.dart';
+import '../../core/widgets/app_dialog.dart';
+import '../../app/theme/motion.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -82,9 +85,7 @@ class OpdsCatalogsPage extends ConsumerWidget {
 
   void _openBrowser(BuildContext context, OpdsServer server) {
     Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => OpdsBrowserPage(server: server),
-      ),
+      MaterialPageRoute<void>(builder: (_) => OpdsBrowserPage(server: server)),
     );
   }
 
@@ -95,6 +96,7 @@ class OpdsCatalogsPage extends ConsumerWidget {
   }) async {
     final result = await showDialog<_OpdsServerDraft>(
       context: context,
+      animationStyle: kSmoothSheetAnimation,
       builder: (_) => _OpdsServerDialog(initial: initial),
     );
     if (result == null) return;
@@ -112,7 +114,9 @@ class OpdsCatalogsPage extends ConsumerWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              initial == null ? '已添加书源「${result.name}」' : '已更新书源「${result.name}」',
+              initial == null
+                  ? '已添加书源「${result.name}」'
+                  : '已更新书源「${result.name}」',
             ),
           ),
         );
@@ -131,29 +135,19 @@ class OpdsCatalogsPage extends ConsumerWidget {
     WidgetRef ref,
     OpdsServer server,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppConfirmDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除书源'),
-        content: Text('确定删除「${server.name}」吗？已下载到书架的书籍不会受影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除书源',
+      message: '确定删除「${server.name}」吗？已下载到书架的书籍不会受影响。',
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await ref.read(opdsServersProvider.notifier).remove(server.id);
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('已删除书源「${server.name}」')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('已删除书源「${server.name}」')));
     }
   }
 }
@@ -355,7 +349,8 @@ class _OpdsServerDialogState extends State<_OpdsServerDialog> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.initial != null;
-    final hasSavedPassword = (widget.initial?.hasPassword ?? false) && !_clearPassword;
+    final hasSavedPassword =
+        (widget.initial?.hasPassword ?? false) && !_clearPassword;
     final scheme = Theme.of(context).colorScheme;
 
     return AlertDialog(
@@ -378,7 +373,8 @@ class _OpdsServerDialogState extends State<_OpdsServerDialog> {
               const SizedBox(height: 14),
               TextFormField(
                 controller: _name,
-                decoration: const InputDecoration(
+                decoration: appInputDecoration(
+                  context,
                   labelText: '名称',
                   hintText: '例如：我的书库 / Z-Lib',
                 ),
@@ -387,7 +383,8 @@ class _OpdsServerDialogState extends State<_OpdsServerDialog> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _url,
-                decoration: const InputDecoration(
+                decoration: appInputDecoration(
+                  context,
                   labelText: 'OPDS 地址',
                   hintText: 'http://192.168.1.2:8080/opds',
                 ),
@@ -398,7 +395,8 @@ class _OpdsServerDialogState extends State<_OpdsServerDialog> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _username,
-                decoration: const InputDecoration(
+                decoration: appInputDecoration(
+                  context,
                   labelText: '用户名（可选）',
                   hintText: '不需要认证可留空',
                 ),
@@ -413,7 +411,8 @@ class _OpdsServerDialogState extends State<_OpdsServerDialog> {
                     setState(() => _clearPassword = false);
                   }
                 },
-                decoration: InputDecoration(
+                decoration: appInputDecoration(
+                  context,
                   labelText: '密码 / Token（可选）',
                   hintText: hasSavedPassword ? '已保存密码，留空保持不变' : '不需要认证可留空',
                   suffixIcon: Row(
@@ -431,7 +430,9 @@ class _OpdsServerDialogState extends State<_OpdsServerDialog> {
                       IconButton(
                         tooltip: _obscure ? '显示密码' : '隐藏密码',
                         icon: Icon(
-                          _obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                          _obscure
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
                           size: 18,
                         ),
                         onPressed: () => setState(() => _obscure = !_obscure),
@@ -458,10 +459,7 @@ class _OpdsServerDialogState extends State<_OpdsServerDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('取消'),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(isEdit ? '保存' : '添加'),
-        ),
+        FilledButton(onPressed: _submit, child: Text(isEdit ? '保存' : '添加')),
       ],
     );
   }

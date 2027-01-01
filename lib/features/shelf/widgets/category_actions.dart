@@ -5,13 +5,14 @@
 /// 「移动到」= 把该分类及其子分类整体挪到另一个分类下（或移到顶层）。
 library;
 
+import '../../../core/widgets/app_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/widgets/app_menu.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../app/providers.dart';
-import '../../../app/theme/motion.dart';
 import '../../../domain/entities/book.dart' show ShelfItem;
 import '../../settings/category_tree.dart';
 import '../shelf_controller.dart';
@@ -25,28 +26,32 @@ Future<void> manageCategory(
   final parent = parentCategoryOf(category);
   final action = await showAppSheet<String>(
     context: context,
-    builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    builder: (ctx) => SheetLayout(
+      maxHeightFactor: .68,
+      header: SheetHeader('分类', icon: Icons.folder_outlined),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
+          AppMenuItemButton(
             key: const ValueKey('category-action-add-child'),
-            leading: const Icon(Icons.create_new_folder_outlined),
-            title: const Text('新建子分类'),
+            icon: Icons.create_new_folder_outlined,
+            label: '新建子分类',
             onTap: () => Navigator.of(ctx).pop('add'),
           ),
-          ListTile(
+          const SizedBox(height: 2),
+          AppMenuItemButton(
             key: const ValueKey('category-action-rename'),
-            leading: const Icon(Icons.drive_file_rename_outline),
-            title: const Text('修改名称'),
-            subtitle: Text(category),
+            icon: Icons.drive_file_rename_outline,
+            label: '修改名称',
+            subtitle: category,
             onTap: () => Navigator.of(ctx).pop('rename'),
           ),
-          ListTile(
+          const SizedBox(height: 2),
+          AppMenuItemButton(
             key: const ValueKey('category-action-move'),
-            leading: const Icon(Icons.drive_file_move_outline),
-            title: const Text('移动到'),
-            subtitle: Text(parent.isEmpty ? '当前是顶层分类' : '当前在「$parent」下'),
+            icon: Icons.drive_file_move_outline,
+            label: '移动到',
+            subtitle: parent.isEmpty ? '当前是顶层分类' : '当前在「$parent」下',
             onTap: () => Navigator.of(ctx).pop('move'),
           ),
         ],
@@ -127,32 +132,34 @@ Future<void> _moveFlow(
   if (!context.mounted) return;
   final parent = await showAppSheet<String>(
     context: context,
-    builder: (ctx) => SafeArea(
-      child: ListView(
-        shrinkWrap: true,
+    builder: (ctx) => SheetLayout(
+      maxHeightFactor: .72,
+      header: SheetHeader(
+        '移动「${category.split('/').last}」到',
+        icon: Icons.drive_file_move_outline,
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-            child: Text(
-              '移动「${category.split('/').last}」到',
-              style: Theme.of(ctx).textTheme.titleMedium,
-            ),
-          ),
-          if (currentParent.isNotEmpty)
-            ListTile(
+          if (currentParent.isNotEmpty) ...[
+            AppMenuItemButton(
               key: const ValueKey('category-move-root'),
-              leading: const Icon(Icons.reply_outlined),
-              title: const Text('顶层分类'),
-              subtitle: Text('移出「$currentParent」'),
+              icon: Icons.reply_outlined,
+              label: '顶层分类',
+              subtitle: '移出「$currentParent」',
               onTap: () => Navigator.of(ctx).pop(''),
             ),
-          for (final p in candidates)
-            ListTile(
+            const SizedBox(height: 2),
+          ],
+          for (final p in candidates) ...[
+            AppMenuItemButton(
               key: ValueKey('category-move-$p'),
-              leading: const Icon(Icons.folder_outlined),
-              title: Text(p),
+              icon: Icons.folder_outlined,
+              label: p,
               onTap: () => Navigator.of(ctx).pop(p),
             ),
+            if (p != candidates.last) const SizedBox(height: 2),
+          ],
         ],
       ),
     ),
@@ -230,30 +237,15 @@ Future<String?> _promptName(
   required String helper,
   String title = '修改分类名称',
 }) {
-  final controller = TextEditingController(text: initial);
-  return showDialog<String>(
+  return showAppPromptDialog(
     context: context,
-    animationStyle: kSmoothSheetAnimation,
-    builder: (ctx) => AlertDialog(
-      title: Text(title),
-      content: TextField(
-        key: const ValueKey('category-rename-field'),
-        controller: controller,
-        autofocus: true,
-        maxLength: 30,
-        decoration: InputDecoration(labelText: '分类名', helperText: helper),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('category-rename-confirm'),
-          onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-          child: const Text('保存'),
-        ),
-      ],
-    ),
+    title: title,
+    initialValue: initial,
+    labelText: '分类名',
+    helperText: helper,
+    maxLength: 30,
+    fieldKey: const ValueKey('category-rename-field'),
+    confirmKey: const ValueKey('category-rename-confirm'),
+    confirmLabel: '保存',
   );
 }

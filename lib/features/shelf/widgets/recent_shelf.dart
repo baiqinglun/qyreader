@@ -10,7 +10,7 @@ import '../../../domain/entities/book.dart';
 import 'book_spine.dart';
 
 double recentShelfSpineWidth(ShelfItem item) =>
-    BookSpine.widthFor(item.book.title);
+    BookSpine.widthFor(item.book, recent: true);
 
 /// 最近在读的展示书目：按屏幕宽度从前往后取，放不下就停。
 ///

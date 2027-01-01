@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/app/providers.dart';
 import 'package:qy_reader/domain/entities/book.dart';
+import 'package:qy_reader/core/widgets/app_sheet.dart';
 import 'package:qy_reader/domain/repositories/book_repository.dart';
 import 'package:qy_reader/features/settings/duplicate_books_page.dart';
 
@@ -115,6 +116,44 @@ void main() {
 
     expect(repo.deleted, ['1']);
     expect(find.text('没有发现重复书籍'), findsOneWidget);
+  });
+
+  testWidgets('书籍筛选弹层使用统一筛选胶囊并可清除应用', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final repo = _FakeBookRepository([_item('1', '三体'), _item('2', '三体（全3册）')]);
+    await tester.pumpWidget(_app(repo));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('书籍筛选'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppFilterChip), findsNWidgets(4));
+    await tester.tap(
+      find.byKey(const ValueKey('duplicate-filter-status-unread')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<AppFilterChip>(
+            find.byKey(const ValueKey('duplicate-filter-status-unread')),
+          )
+          .selected,
+      isTrue,
+    );
+    await tester.tap(find.byKey(const ValueKey('duplicate-filter-clear')));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<AppFilterChip>(
+            find.byKey(const ValueKey('duplicate-filter-status-unread')),
+          )
+          .selected,
+      isFalse,
+    );
+    await tester.tap(find.byKey(const ValueKey('duplicate-filter-apply')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('duplicate-filter-apply')), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('匹配范围切到强匹配后隐藏疑似分组', (tester) async {

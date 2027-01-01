@@ -4,6 +4,8 @@
 /// 进度与笔记；导入完成后如果书里有笔记，会问要不要按原文重新匹配位置。
 library;
 
+import '../../../core/widgets/app_dialog.dart';
+import '../../../app/theme/motion.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,28 +36,16 @@ Future<void> startOverwriteImport(
   if (!context.mounted) return;
 
   final fileName = p.basename(path);
-  final confirmed = await showDialog<bool>(
+  final confirmed = await showAppConfirmDialog(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('覆盖导入'),
-      content: Text(
+    title: '覆盖导入',
+    message:
         '将用「$fileName」替换《${book.title}》的正文。\n\n'
         '书籍信息、阅读进度和笔记都会保留；导入后可以再自动匹配笔记位置。',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('book-overwrite-confirm'),
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text('覆盖导入'),
-        ),
-      ],
-    ),
+    confirmLabel: '覆盖导入',
+    confirmKey: const ValueKey('book-overwrite-confirm'),
   );
-  if (confirmed != true || !context.mounted) return;
+  if (!confirmed || !context.mounted) return;
 
   final repo = await ref.read(bookRepositoryProvider.future);
   final progressRepo = await ref.read(progressRepositoryProvider.future);
@@ -66,6 +56,7 @@ Future<void> startOverwriteImport(
 
   final outcome = await showDialog<_TaskOutcome<Result<Book>>>(
     context: context,
+    animationStyle: kSmoothSheetAnimation,
     barrierDismissible: false,
     builder: (_) => _TaskDialog<Result<Book>>(
       message: '正在覆盖导入…',
@@ -109,36 +100,26 @@ Future<void> startOverwriteImport(
     return;
   }
 
-  final shouldMatch = await showDialog<bool>(
+  final shouldMatch = await showAppConfirmDialog(
     context: context,
-    builder: (ctx) => AlertDialog(
-      title: const Text('匹配笔记位置'),
-      content: Text(
+    title: '匹配笔记位置',
+    message:
         '这本书有 $quotable 条带原文的笔记。要在这本新书里自动查找它们的位置吗？\n\n'
         '会先用完整原文搜索；搜不到时再一点点减少文字继续匹配，'
         '仍找不到的保持原位置。',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: const Text('暂不匹配'),
-        ),
-        FilledButton(
-          key: const ValueKey('book-overwrite-match-notes'),
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text('匹配笔记位置'),
-        ),
-      ],
-    ),
+    confirmLabel: '匹配笔记位置',
+    cancelLabel: '暂不匹配',
+    confirmKey: const ValueKey('book-overwrite-match-notes'),
   );
   if (!context.mounted) return;
-  if (shouldMatch != true) {
+  if (!shouldMatch) {
     _toast(context, '覆盖导入完成，笔记保持原位置');
     return;
   }
 
   final matchOutcome = await showDialog<_TaskOutcome<NoteRematchPlan>>(
     context: context,
+    animationStyle: kSmoothSheetAnimation,
     barrierDismissible: false,
     builder: (_) => _TaskDialog<NoteRematchPlan>(
       message: '正在新书里查找笔记位置…',

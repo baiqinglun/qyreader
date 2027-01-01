@@ -109,8 +109,9 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
             IconButton(
               key: const ValueKey('notes-export-markdown'),
               tooltip: '导出 Markdown 笔记',
-              onPressed: () =>
-                  unawaited(_exportBookNotes(books[_bookFilter]!.book, annotations)),
+              onPressed: () => unawaited(
+                _exportBookNotes(books[_bookFilter]!.book, annotations),
+              ),
               icon: const Icon(Icons.download_outlined),
             ),
           IconButton(
@@ -243,81 +244,49 @@ class _NotesWanderPageState extends ConsumerState<NotesWanderPage> {
     );
     final picked = await showAppSheet<String>(
       context: context,
-      isScrollControlled: true,
       builder: (context) {
         final palette = AppMenuPalette.of(context);
-        return FractionallySizedBox(
-          heightFactor: 0.6,
-          child: SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Padding(
-                    padding: EdgeInsets.fromLTRB(6, 0, 6, 8),
-                    child: SheetHeader('按书籍筛选', icon: Icons.menu_book_outlined),
-                  ),
-                  Expanded(
-                    child: ListView(
-                      children: [
-                        Material(
-                          type: MaterialType.transparency,
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(
-                              AppMenuTokens.itemRadius,
-                            ),
-                            onTap: () => Navigator.of(context).pop(''),
-                            child: AppMenuItemTile(
-                              label: '全部书籍',
-                              selected: _bookFilter == null,
-                              palette: palette,
-                            ),
-                          ),
-                        ),
-                        for (final summary in summaries)
-                          Material(
-                            type: MaterialType.transparency,
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(
-                                AppMenuTokens.itemRadius,
-                              ),
-                              onTap: () =>
-                                  Navigator.of(context).pop(summary.book.id),
-                              child: AppMenuItemTile(
-                                label: summary.book.title,
-                                selected: _bookFilter == summary.book.id,
-                                palette: palette,
-                                trailing: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      '${summary.count} 条',
-                                      style: TextStyle(
-                                        color: palette.mutedForeground,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                    if (_bookFilter == summary.book.id) ...[
-                                      const SizedBox(width: 6),
-                                      Icon(
-                                        Icons.check_rounded,
-                                        size: AppMenuTokens.checkIconSize,
-                                        color: palette.accent,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
+        return SheetLayout(
+          maxHeightFactor: .6,
+          header: const SheetHeader('按书籍筛选', icon: Icons.menu_book_outlined),
+          body: ListView(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            children: [
+              AppMenuItemButton(
+                label: '全部书籍',
+                selected: _bookFilter == null,
+                palette: palette,
+                onTap: () => Navigator.of(context).pop(''),
               ),
-            ),
+              for (final summary in summaries)
+                AppMenuItemButton(
+                  label: summary.book.title,
+                  selected: _bookFilter == summary.book.id,
+                  palette: palette,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '${summary.count} 条',
+                        style: TextStyle(
+                          color: palette.mutedForeground,
+                          fontSize: 12.5,
+                        ),
+                      ),
+                      if (_bookFilter == summary.book.id) ...[
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.check_rounded,
+                          size: AppMenuTokens.checkIconSize,
+                          color: palette.accent,
+                        ),
+                      ],
+                    ],
+                  ),
+                  onTap: () => Navigator.of(context).pop(summary.book.id),
+                ),
+            ],
           ),
         );
       },

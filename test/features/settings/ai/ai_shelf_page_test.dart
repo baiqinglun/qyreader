@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/app/providers.dart';
+import 'package:qy_reader/core/widgets/app_menu.dart';
 import 'package:qy_reader/domain/entities/book.dart';
 import 'package:qy_reader/domain/entities/ai_batch_item.dart';
 import 'package:qy_reader/domain/repositories/book_repository.dart';
@@ -202,7 +203,7 @@ void main() {
     await tester.tap(find.byTooltip('查看待审批卡'));
     await tester.pumpAndSettle();
     expect(find.text('待审批（2 张）'), findsOneWidget);
-    final historical = find.widgetWithText(ListTile, '历史标签方案 · 第 1/1 批');
+    final historical = find.widgetWithText(AppMenuItemButton, '历史标签方案 · 第 1/1 批');
     await tester.tap(historical);
     await tester.pumpAndSettle();
     expect(find.text('标签：小说 → 科幻'), findsOneWidget);
@@ -218,7 +219,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(books.applied, ['a']);
     expect(find.text('待审批（1 张）'), findsOneWidget);
-    await tester.tap(find.widgetWithText(ListTile, '当前标签方案 · 第 1/1 批'));
+    await tester.tap(find.widgetWithText(AppMenuItemButton, '当前标签方案 · 第 1/1 批'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('跳过本卡'));
     await tester.pumpAndSettle();

@@ -9,6 +9,8 @@
 ///   系统引擎音色不提供试听。
 library;
 
+import '../../../core/widgets/app_input.dart';
+import '../../../app/theme/motion.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -31,7 +33,6 @@ Future<void> showVoicePickerSheet(
 }) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     backgroundColor: theme.chromeSurface,
     builder: (_) => const VoicePickerSheet(),
   );
@@ -197,6 +198,7 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
     final fg = theme.chromeForeground;
     final entered = await showDialog<String>(
       context: context,
+      animationStyle: kSmoothSheetAnimation,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: theme.chromeSurface,
         title: Text('自定义火山引擎音色 ID', style: TextStyle(color: fg)),
@@ -205,13 +207,9 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
           controller: controller,
           autofocus: true,
           style: TextStyle(color: fg, fontSize: 14),
-          decoration: InputDecoration(
+          decoration: appReadingInputDecoration(
+            theme,
             hintText: '如 zh_female_qingxinnvsheng_mars_bigtts 或复刻音色 ID',
-            hintStyle: TextStyle(
-              color: fg.withValues(alpha: 0.4),
-              fontSize: 12,
-            ),
-            border: const OutlineInputBorder(),
           ),
         ),
         actions: [
@@ -249,46 +247,41 @@ class _VoicePickerSheetState extends ConsumerState<VoicePickerSheet> {
     final fg = theme.chromeForeground;
     final engineLabel = _engineDisplayName(settings.engine);
 
-    return SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-        child: SizedBox(
-          height: MediaQuery.sizeOf(context).height * 0.72,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SheetHeader(
-                _engineMode ? '选择引擎' : '选择声音',
-                icon: Icons.record_voice_over_outlined,
-                foreground: fg,
-                accent: theme.accent,
-                leading: _engineMode
-                    ? IconButton(
-                        tooltip: '返回音色列表',
-                        onPressed: () => setState(() => _engineMode = false),
-                        icon: Icon(Icons.arrow_back, color: fg, size: 22),
-                      )
-                    : null,
-              ),
-              const SizedBox(height: 12),
-              // 引擎卡片行（音色模式下显示）
-              if (!_engineMode) ...[
-                _EngineCard(
-                  label: engineLabel,
-                  fg: fg,
-                  onTap: () => setState(() => _engineMode = true),
-                ),
-                const SizedBox(height: 12),
-              ],
-              // 列表
-              Expanded(
-                child: _engineMode
-                    ? _buildEngineList(fg)
-                    : _buildVoiceList(theme, fg, settings),
-              ),
-            ],
+    return SheetLayout(
+      maxHeightFactor: .72,
+      header: SheetHeader(
+        _engineMode ? '选择引擎' : '选择声音',
+        icon: Icons.record_voice_over_outlined,
+        foreground: fg,
+        accent: theme.accent,
+        leading: _engineMode
+            ? IconButton(
+                tooltip: '返回音色列表',
+                onPressed: () => setState(() => _engineMode = false),
+                icon: Icon(Icons.arrow_back, color: fg, size: 22),
+              )
+            : null,
+      ),
+      bodyPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      scrollable: false,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 8),
+          if (!_engineMode) ...[
+            _EngineCard(
+              label: engineLabel,
+              fg: fg,
+              onTap: () => setState(() => _engineMode = true),
+            ),
+            const SizedBox(height: 12),
+          ],
+          Expanded(
+            child: _engineMode
+                ? _buildEngineList(fg)
+                : _buildVoiceList(theme, fg, settings),
           ),
-        ),
+        ],
       ),
     );
   }

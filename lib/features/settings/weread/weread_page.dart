@@ -4,6 +4,8 @@
 /// 可更新项写回本机。微信读书有而本机没有的书只展示，不自动下载正文。
 library;
 
+import '../../../core/widgets/app_sheet.dart';
+import '../../../app/theme/motion.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -109,6 +111,7 @@ class _WeReadPageState extends ConsumerState<WeReadPage> {
     }
     final action = await showDialog<_AccountAction>(
       context: context,
+      animationStyle: kSmoothSheetAnimation,
       builder: (context) => _AccountDialog(
         accountName: _accountName,
         onLogout: () => Navigator.of(context).pop(_AccountAction.logout),
@@ -903,13 +906,12 @@ class _FilterBar extends StatelessWidget {
       child: Row(
         children: <Widget>[
           for (final option in options) ...<Widget>[
-            ChoiceChip(
+            AppFilterChip(
               key: ValueKey('weread-filter-${option.$1?.name ?? 'all'}'),
-              label: Text(
-                '${option.$2} ${option.$1 == null ? diffs.length : diffs.where((diff) => diff.kind == option.$1).length}',
-              ),
+              label:
+                  '${option.$2} ${option.$1 == null ? diffs.length : diffs.where((diff) => diff.kind == option.$1).length}',
               selected: selected == option.$1,
-              onSelected: (_) => onSelect(option.$1),
+              onTap: () => onSelect(option.$1),
             ),
             const SizedBox(width: 8),
           ],

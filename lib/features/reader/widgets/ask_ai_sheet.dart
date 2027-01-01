@@ -4,6 +4,7 @@
 /// 未配置时引导前往设置页完成配置。
 library;
 
+import '../../../core/widgets/app_input.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -35,7 +36,6 @@ Future<void> showAskAiSheet(
 }) {
   return showAppSheet<void>(
     context: context,
-    isScrollControlled: true,
     backgroundColor: theme.chromeSurface,
     builder: (_) => AskAiSheet(
       theme: theme,
@@ -190,222 +190,208 @@ class _AskAiSheetState extends State<AskAiSheet> {
   Widget build(BuildContext context) {
     final fg = widget.theme.chromeForeground;
     final accent = widget.theme.accent;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.78,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SheetHeader(
-                  '问 AI',
-                  icon: Icons.auto_awesome_outlined,
-                  foreground: fg,
-                  accent: accent,
-                  trailing: !_loadingConfig && _hasConfig
-                      ? Text(
-                          _model,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: fg.withValues(alpha: .55),
-                            fontSize: 12,
-                          ),
-                        )
-                      : null,
+    return SheetLayout(
+      maxHeightFactor: .78,
+      header: SheetHeader(
+        '问 AI',
+        icon: Icons.auto_awesome_outlined,
+        foreground: fg,
+        accent: accent,
+        trailing: !_loadingConfig && _hasConfig
+            ? Text(
+                _model,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: fg.withValues(alpha: .55),
+                  fontSize: 12,
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: fg.withValues(alpha: 0.06),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    widget.selectedText,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+              )
+            : null,
+      ),
+      bodyPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      scrollable: false,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: fg.withValues(alpha: 0.06),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              widget.selectedText,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg.withValues(alpha: 0.8),
+                fontSize: 13,
+                height: 1.4,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (!_loadingConfig && !_hasConfig) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: fg.withValues(alpha: 0.05),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '尚未配置 AI 模型服务（与「AI 书架助手」共用配置）。',
                     style: TextStyle(
                       color: fg.withValues(alpha: 0.8),
                       fontSize: 13,
-                      height: 1.4,
                     ),
                   ),
-                ),
-                const SizedBox(height: 10),
-                if (!_loadingConfig && !_hasConfig) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: fg.withValues(alpha: 0.05),
-                      borderRadius: BorderRadius.circular(10),
+                  const SizedBox(height: 8),
+                  FilledButton.tonal(
+                    key: const ValueKey('ask-ai-open-settings'),
+                    onPressed: _openSettings,
+                    child: const Text('去配置 AI 模型'),
+                  ),
+                ],
+              ),
+            ),
+          ] else ...[
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final prompt in _quickPrompts) ...[
+                    AppFilterChip(
+                      key: ValueKey('ask-ai-quick-$prompt'),
+                      label: prompt,
+                      selected: false,
+                      readingTheme: widget.theme,
+                      enabled: !_busy,
+                      onTap: () => _ask(prompt),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '尚未配置 AI 模型服务（与「AI 书架助手」共用配置）。',
+                    const SizedBox(width: 6),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (_messages.isNotEmpty || _busy || _error != null)
+              Flexible(
+                child: ListView(
+                  controller: _scroll,
+                  shrinkWrap: true,
+                  children: [
+                    for (final m in _messages)
+                      Align(
+                        alignment: m.role == 'user'
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 8),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: m.role == 'user'
+                                ? accent.withValues(alpha: 0.16)
+                                : fg.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: m.role == 'user'
+                              ? SelectableText(
+                                  m.content,
+                                  style: TextStyle(
+                                    color: fg,
+                                    fontSize: 14,
+                                    height: 1.45,
+                                  ),
+                                )
+                              : AiMarkdownBody(
+                                  data: m.content,
+                                  accentColor: accent,
+                                  textStyle: TextStyle(
+                                    color: fg,
+                                    fontSize: 14,
+                                    height: 1.45,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    if (_busy)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: accent,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              'AI 正在思考…',
+                              style: TextStyle(
+                                color: fg.withValues(alpha: 0.65),
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          _error!,
                           style: TextStyle(
-                            color: fg.withValues(alpha: 0.8),
+                            color: Theme.of(context).colorScheme.error,
                             fontSize: 13,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        FilledButton.tonal(
-                          key: const ValueKey('ask-ai-open-settings'),
-                          onPressed: _openSettings,
-                          child: const Text('去配置 AI 模型'),
-                        ),
-                      ],
+                      ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('ask-ai-input'),
+                    controller: _input,
+                    enabled: !_busy && !_loadingConfig,
+                    minLines: 1,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: _ask,
+                    style: TextStyle(color: fg, fontSize: 14),
+                    decoration: appReadingInputDecoration(
+                      widget.theme,
+                      isDense: true,
+                      hintText: '针对选中内容向 AI 提问…',
                     ),
                   ),
-                ] else ...[
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final prompt in _quickPrompts) ...[
-                          ActionChip(
-                            key: ValueKey('ask-ai-quick-$prompt'),
-                            label: Text(
-                              prompt,
-                              style: TextStyle(color: fg, fontSize: 12),
-                            ),
-                            onPressed: _busy ? null : () => _ask(prompt),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_messages.isNotEmpty || _busy || _error != null)
-                    Flexible(
-                      child: ListView(
-                        controller: _scroll,
-                        shrinkWrap: true,
-                        children: [
-                          for (final m in _messages)
-                            Align(
-                              alignment: m.role == 'user'
-                                  ? Alignment.centerRight
-                                  : Alignment.centerLeft,
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: m.role == 'user'
-                                      ? accent.withValues(alpha: 0.16)
-                                      : fg.withValues(alpha: 0.06),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: m.role == 'user'
-                                    ? SelectableText(
-                                        m.content,
-                                        style: TextStyle(
-                                          color: fg,
-                                          fontSize: 14,
-                                          height: 1.45,
-                                        ),
-                                      )
-                                    : AiMarkdownBody(
-                                        data: m.content,
-                                        accentColor: accent,
-                                        textStyle: TextStyle(
-                                          color: fg,
-                                          fontSize: 14,
-                                          height: 1.45,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                          if (_busy)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 8),
-                              child: Row(
-                                children: [
-                                  SizedBox(
-                                    width: 16,
-                                    height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: accent,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'AI 正在思考…',
-                                    style: TextStyle(
-                                      color: fg.withValues(alpha: 0.65),
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          if (_error != null)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                _error!,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          key: const ValueKey('ask-ai-input'),
-                          controller: _input,
-                          enabled: !_busy && !_loadingConfig,
-                          minLines: 1,
-                          maxLines: 3,
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: _ask,
-                          style: TextStyle(color: fg, fontSize: 14),
-                          decoration: InputDecoration(
-                            isDense: true,
-                            hintText: '针对选中内容向 AI 提问…',
-                            hintStyle: TextStyle(
-                              color: fg.withValues(alpha: 0.4),
-                              fontSize: 13,
-                            ),
-                            border: const OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                        key: const ValueKey('ask-ai-send'),
-                        tooltip: '发送',
-                        onPressed: _busy || _loadingConfig
-                            ? null
-                            : () => _ask(_input.text),
-                        icon: const Icon(Icons.send_rounded),
-                      ),
-                    ],
-                  ),
-                ],
+                ),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  key: const ValueKey('ask-ai-send'),
+                  tooltip: '发送',
+                  onPressed: _busy || _loadingConfig
+                      ? null
+                      : () => _ask(_input.text),
+                  icon: const Icon(Icons.send_rounded),
+                ),
               ],
             ),
-          ),
-        ),
+          ],
+        ],
       ),
     );
   }

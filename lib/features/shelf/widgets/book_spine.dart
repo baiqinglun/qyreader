@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
@@ -27,46 +30,36 @@ class BookSpine extends StatelessWidget {
 
   static String _title(String raw) => raw.trim().isEmpty ? '无题' : raw.trim();
 
-  /// 最近在读书脊宽度（24 / 28 / 32 三档，修长自然）。
-  static double widthFor(String title) =>
-      24.0 + (_title(title).hashCode.abs() % 3) * 4;
+  /// 按全书字数估算厚度，尚未解析的书沿用书名决定的稳定宽度。
+  static double widthFor(Book book, {bool recent = false}) {
+    final band = switch (book.wordCount) {
+      <= 0 => _title(book.title).hashCode.abs() % (recent ? 3 : 4),
+      < 100000 => 0,
+      < 210000 => 1,
+      < 400000 => 2,
+      _ => 3,
+    };
+    return recent ? 24.0 + math.min(band, 2) * 4 : 22.0 + band * 4;
+  }
 
-  /// 全书架书脊宽度（22 / 26 / 30 / 34 四档，模拟真实书本厚薄）。
-  static double shelfWidthFor(String title) =>
-      22.0 + (_title(title).hashCode.abs() % 4) * 4;
+  // 书头最大横移 166 × sin(.007) ≈ 1.16dp，向内倾斜的两本书仍留有缝隙。
+  static const _angles = [0.0, -.007, .003, 0.0, -.004, .007, 0.0];
 
-  /// 自然微倾斜角度（弧度，以书脚为轴心，确定性不抖动）。
-  static const List<double> _angles = [
-    0.0,
-    -0.036,
-    0.022,
-    0.0,
-    -0.020,
-    0.042,
-    -0.046,
-    0.0,
-    0.028,
-    -0.014,
-  ];
-
-  static double _angleFor(int seed) => _angles[(seed ~/ 5) % _angles.length];
-
-  /// 书脊配色：柔和低饱和书布色系，明暗和谐、白字清晰。
-  static const List<Color> _palette = [
-    Color(0xFF7D3B46), // 暗玫
-    Color(0xFF334C6B), // 暮蓝
-    Color(0xFF3E6351), // 松绿
-    Color(0xFF5E4B72), // 烟紫
-    Color(0xFF7D6547), // 胡桃
-    Color(0xFF366C66), // 黛青
-    Color(0xFF915B3C), // 陶土
-    Color(0xFF4C515C), // 岩灰
-    Color(0xFF6E435A), // 藕紫
-    Color(0xFF3D5E70), // 雾蓝
-    Color(0xFF576645), // 苔绿
-    Color(0xFF6D453B), // 栗棕
-    Color(0xFF48546B), // 靛灰
-    Color(0xFF83583B), // 琥珀
+  static const _palette = [
+    Color(0xFF823D3C), // 朱砂
+    Color(0xFF273F57), // 藏蓝
+    Color(0xFFE6D8B9), // 亚麻
+    Color(0xFF46503F), // 苔绿
+    Color(0xFF93462D), // 陶土
+    Color(0xFF285B5A), // 黛青
+    Color(0xFFDDB675), // 麦黄
+    Color(0xFF34373E), // 墨灰
+    Color(0xFFD8DAD1), // 素纸
+    Color(0xFF37596F), // 靛青
+    Color(0xFF335447), // 松绿
+    Color(0xFF693732), // 栗棕
+    Color(0xFFB8CFCA), // 青瓷
+    Color(0xFF634355), // 藕紫
   ];
 
   @override
@@ -74,26 +67,22 @@ class BookSpine extends StatelessWidget {
     final title = _title(book.title);
     final seed = title.hashCode.abs();
     final base = _palette[seed % _palette.length];
+    final light = base.computeLuminance() > .4;
+    final ink = light ? const Color(0xFF302A23) : const Color(0xFFFFF2D5);
     final height = recent
         ? 122.0 + ((seed ~/ 3) % 3) * 8
         : 142.0 + ((seed ~/ 3) % 4) * 8;
-    final width = recent ? widthFor(title) : shelfWidthFor(title);
-    final angle = recent ? 0.0 : _angleFor(seed);
+    final width = widthFor(book, recent: recent);
+    final angle = recent ? 0.0 : _angles[(seed ~/ 5) % _angles.length];
     final gradient = LinearGradient(
-      colors: [
-        Color.lerp(base, Colors.black, .20)!,
-        base,
-        Color.lerp(base, Colors.white, .08)!,
-        Color.lerp(base, Colors.black, .16)!,
-      ],
-      stops: const [0, .18, .55, 1],
+      colors: [base, Color.lerp(base, Colors.black, .09)!],
     );
     final path = book.coverPath;
     final hasCover = path != null && path.isNotEmpty;
     final scheme = Theme.of(context).colorScheme;
     const radius = BorderRadius.vertical(
-      top: Radius.circular(4),
-      bottom: Radius.circular(1),
+      top: Radius.elliptical(2.2, 1.6),
+      bottom: Radius.circular(.9),
     );
     return BookCoverRectProbe(
       kind: recent ? BookLaunchKind.spine : BookLaunchKind.shelfSpine,
@@ -119,82 +108,61 @@ class BookSpine extends StatelessWidget {
                   gradient: gradient,
                   boxShadow: const [
                     BoxShadow(
-                      color: Color(0x28000000),
-                      blurRadius: 4,
-                      offset: Offset(1.5, 1),
+                      color: Color(0x4D160E07),
+                      blurRadius: 2.4,
+                      offset: Offset(1.2, .6),
+                    ),
+                    BoxShadow(
+                      color: Color(0x75160E07),
+                      blurRadius: 1.6,
+                      spreadRadius: -.6,
+                      offset: Offset(0, 1.5),
                     ),
                   ],
                 ),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    // 封面窄裁：保留原图比例与色彩，失败时回退到下层书布渐变。
+                    // 靠近装订边取样，避开封面中央的大字。解码失败时露出下层书布。
                     if (hasCover)
                       Image.file(
                         File(path),
                         fit: BoxFit.cover,
+                        alignment: const Alignment(-.85, 0),
                         cacheHeight: 360,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
                       ),
-                    // 轻柔竖向衬底：保留封面色彩，同时保证中间白字清晰易读。
                     if (hasCover && showTitle)
-                      const DecoratedBox(
+                      DecoratedBox(
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              Color(0x14000000),
-                              Color(0x52000000),
-                              Color(0x52000000),
-                              Color(0x24000000),
+                              base.withAlpha(30),
+                              base.withAlpha(215),
+                              base.withAlpha(215),
+                              base.withAlpha(30),
                             ],
-                            stops: [0, .18, .82, 1],
+                            stops: const [0, .13, .84, 1],
                           ),
                         ),
                       ),
-                    // 克制的实体书脊弧面光影（避免两侧过黑发脏）。
-                    const DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Color(0x2C000000),
-                            Color(0x1CFFFFFF),
-                            Color(0x00FFFFFF),
-                            Color(0x00000000),
-                            Color(0x26000000),
-                            Color(0x14FFFFFF),
-                          ],
-                          stops: [0, .10, .28, .76, .93, 1],
-                        ),
-                      ),
-                    ),
-                    // 极细的上下书脊压槽线，简洁耐看。
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      top: 10,
-                      child: Container(
-                        height: 0.6,
-                        color: const Color(0x38FFFFFF),
-                      ),
-                    ),
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 12,
-                      child: Container(
-                        height: 0.6,
-                        color: const Color(0x38FFFFFF),
+                    CustomPaint(
+                      painter: _BindingPainter(
+                        light: light,
+                        trim: showTitle ? (seed ~/ 17) % 3 : null,
                       ),
                     ),
                     if (showTitle)
                       Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 3,
-                          vertical: 18,
+                        padding: EdgeInsets.fromLTRB(
+                          3,
+                          selected == null ? 14 : 24,
+                          3,
+                          22,
                         ),
-                        child: SpineTitle(title),
+                        child: SpineTitle(title, color: ink),
                       ),
                     if (selected != null)
                       Align(
@@ -227,6 +195,100 @@ class BookSpine extends StatelessWidget {
   }
 }
 
+/// 书布和包边共用同一光源，压在封面图上方、书名下方。
+class _BindingPainter extends CustomPainter {
+  const _BindingPainter({required this.light, required this.trim});
+
+  final bool light;
+  final int? trim;
+
+  // 一次生成最大书脊范围内的经纬丝，所有尺寸共用，超出部分由外层圆角裁掉。
+  static final _fibres = _makeFibres();
+
+  static Float32List _makeFibres() {
+    final random = math.Random(17);
+    final points = <double>[];
+    for (double x = .3; x < 34; x += .55 + random.nextDouble() * .42) {
+      points.addAll([x, 0, x, 166]);
+    }
+    for (double y = .3; y < 166; y += .6 + random.nextDouble() * .55) {
+      points.addAll([0, y, 34, y]);
+    }
+    return Float32List.fromList(points);
+  }
+
+  static const _curve = LinearGradient(
+    colors: [
+      Color(0x830E0805),
+      Color(0x38FFF4DF),
+      Color(0x350C0600),
+      Color(0x35FFF9ED),
+      Color(0x00FFF9ED),
+      Color(0x00000000),
+      Color(0x420E0805),
+      Color(0x710E0805),
+      Color(0x16FFF5DE),
+      Color(0x790E0805),
+    ],
+    stops: [0, .04, .075, .15, .38, .62, .88, .93, .96, 1],
+  );
+  static const _ends = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      Color(0x590E0805),
+      Color(0x55FFF4DE),
+      Color(0x00000000),
+      Color(0x00000000),
+      Color(0x250E0805),
+      Color(0xA60E0805),
+    ],
+    stops: [0, .007, .027, .93, .984, 1],
+  );
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..color = light ? const Color(0x0E0F0800) : const Color(0x10FFF5DC)
+      ..strokeWidth = .25;
+    canvas.drawRawPoints(ui.PointMode.lines, _fibres, paint);
+    paint.color = Colors.white;
+    canvas.drawRect(rect, paint..shader = _curve.createShader(rect));
+    canvas.drawRect(rect, paint..shader = _ends.createShader(rect));
+
+    // 素装、烫印菱花、双线三种装帧。隐藏书名时只保留材质。
+    if (trim == null || trim == 0) return;
+    paint
+      ..shader = null
+      ..color = light ? const Color(0xBD623D1C) : const Color(0xDBEFC98A)
+      ..strokeWidth = .55;
+    final cx = size.width / 2;
+    final y = size.height - 12;
+    if (trim == 1) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(cx, y - 3.4)
+          ..lineTo(cx + 2.2, y)
+          ..lineTo(cx, y + 3.4)
+          ..lineTo(cx - 2.2, y)
+          ..close(),
+        paint,
+      );
+      canvas.drawCircle(Offset(cx - 4.5, y), .7, paint);
+      canvas.drawCircle(Offset(cx + 4.5, y), .7, paint);
+    } else {
+      for (final dy in [8.0, y, y + 2]) {
+        canvas.drawLine(Offset(3, dy), Offset(size.width - 3, dy), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BindingPainter oldDelegate) =>
+      oldDelegate.light != light || oldDelegate.trim != trim;
+}
+
 /// 中文按字素竖排，西文整行旋转。单个段落限制长标题的布局成本。
 class SpineTitle extends StatelessWidget {
   const SpineTitle(this.title, {this.color = Colors.white, super.key});
@@ -235,17 +297,18 @@ class SpineTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final darkInk = color.computeLuminance() < .4;
     final style = TextStyle(
       fontSize: 11.5,
       height: 1.22,
       fontWeight: FontWeight.w500,
-      letterSpacing: 0.4,
-      color: color.withValues(alpha: 0.96),
-      shadows: const [
+      letterSpacing: .3,
+      color: color,
+      shadows: [
         Shadow(
-          color: Color(0x73000000),
-          blurRadius: 3,
-          offset: Offset(0, 1),
+          color: darkInk ? const Color(0x80FFFFFF) : const Color(0x99000000),
+          blurRadius: .6,
+          offset: Offset(0, darkInk ? .45 : -.45),
         ),
       ],
     );
@@ -268,8 +331,16 @@ class SpineTitle extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, constraints) {
-        final line = MediaQuery.textScalerOf(context).scale(11.5) * 1.22;
-        final limit = (constraints.maxHeight / line).floor().clamp(2, 40);
+        final count = text.characters.length;
+        final fontSize = MediaQuery.textScalerOf(context).scale(11.5);
+        // 长标题先收紧行距，仍放不下才截断。短标题仅在空间充足时疏排。
+        final spacing =
+            (constraints.maxHeight / (fontSize * math.max(count, 1))).clamp(
+              1.1,
+              count <= 4 ? 1.55 : 1.22,
+            );
+        // 差一点能排下完整书名时，由下方 FittedBox 缩小约一成。
+        final limit = (constraints.maxHeight / fontSize).floor().clamp(2, 40);
         final chars = text.characters.take(limit + 1).toList();
         if (chars.length > limit) {
           chars.replaceRange(limit - 1, chars.length, ['…']);
@@ -279,7 +350,7 @@ class SpineTitle extends StatelessWidget {
           child: Text(
             chars.join('\n'),
             textAlign: TextAlign.center,
-            style: style,
+            style: style.copyWith(height: spacing),
           ),
         );
       },

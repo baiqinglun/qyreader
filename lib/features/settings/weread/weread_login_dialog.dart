@@ -1,6 +1,8 @@
 /// 微信读书扫码登录弹窗。
 library;
 
+import '../../../core/widgets/app_input.dart';
+import '../../../app/theme/motion.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -18,6 +20,7 @@ Future<String?> showWeReadLoginDialog(
 ) {
   return showDialog<String>(
     context: context,
+    animationStyle: kSmoothSheetAnimation,
     barrierDismissible: false,
     builder: (context) => WeReadLoginDialog(login: login),
   );
@@ -270,12 +273,11 @@ class _WeReadLoginDialogState extends State<WeReadLoginDialog> {
                   maxLength: 4,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleLarge?.copyWith(letterSpacing: 8),
-                  decoration: InputDecoration(
+                  decoration: appInputDecoration(
+                    context,
                     hintText: '4 位验证码',
-                    counterText: '',
                     errorText: _otpError.isEmpty ? null : _otpError,
-                    border: const OutlineInputBorder(),
-                  ),
+                  ).copyWith(counterText: ''),
                   onSubmitted: (_) => unawaited(_verifyOtp()),
                 ),
                 const SizedBox(height: 8),

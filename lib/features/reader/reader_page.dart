@@ -8,6 +8,7 @@
 ///   首次渲染由 JS 自主完成（loadBook 携带初始定位），不依赖桥时序。
 library;
 
+import '../../app/theme/motion.dart';
 import 'dart:async';
 import 'reader_input.dart';
 import 'dart:math' as math;
@@ -527,6 +528,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     unawaited(
       showDialog<void>(
         context: context,
+        animationStyle: kSmoothSheetAnimation,
         barrierDismissible: false,
         builder: (dialogContextValue) {
           dialogContext.value = dialogContextValue;
@@ -1888,7 +1890,6 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     final marginGroup = await showAppSheet<MarginGroup>(
       context: context,
       backgroundColor: sheetTheme.chromeSurface,
-      isScrollControlled:true,
       builder: (_) => TypesettingPanel(bookId: widget.bookId),
     );
     // 面板关闭：清掉拖动中的预览（未松手就关面板时不残留旧字号）
@@ -1974,76 +1975,75 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
           final targetPage = bookPages > 0
               ? (percent * bookPages).round().clamp(1, bookPages)
               : 0;
-          return SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        '跳转',
-                        style: TextStyle(
-                          color: theme.chromeForeground,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        bookPages > 0
-                            ? '约 $targetPage / $bookPages 页'
-                            : '${(percent * 100).toStringAsFixed(1)}%',
-                        style: TextStyle(
-                          color: theme.chromeForeground.withValues(alpha: 0.7),
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
+          return SheetLayout(
+            maxHeightFactor: .6,
+            headerPadding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            header: Row(
+              children: [
+                Text(
+                  '跳转',
+                  style: TextStyle(
+                    color: theme.chromeForeground,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '本章 ${state.chapterPage} / ${state.chapterPages}'
-                    '${state.book == null ? '' : ' · ${state.book!.title}'}',
-                    style: TextStyle(
-                      color: theme.chromeForeground.withValues(alpha: 0.6),
-                      fontSize: 12,
+                ),
+                const Spacer(),
+                Text(
+                  bookPages > 0
+                      ? '约 $targetPage / $bookPages 页'
+                      : '${(percent * 100).toStringAsFixed(1)}%',
+                  style: TextStyle(
+                    color: theme.chromeForeground.withValues(alpha: 0.7),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            bodyPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            body: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 8),
+                Text(
+                  '本章 ${state.chapterPage} / ${state.chapterPages}'
+                  '${state.book == null ? '' : ' · ${state.book!.title}'}',
+                  style: TextStyle(
+                    color: theme.chromeForeground.withValues(alpha: 0.6),
+                    fontSize: 12,
+                  ),
+                ),
+                Slider(
+                  value: percent,
+                  activeColor: theme.accent,
+                  inactiveColor: theme.accent.withValues(alpha: .19),
+                  onChanged: (v) => setSheet(() => percent = v),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('取消'),
+                      ),
                     ),
-                  ),
-                  Slider(
-                    value: percent,
-                    activeColor: theme.accent,
-                    inactiveColor: theme.accent.withValues(alpha: .19),
-                    onChanged: (v) => setSheet(() => percent = v),
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: const Text('取消'),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: theme.accent,
                         ),
+                        onPressed: () {
+                          Navigator.of(ctx).pop();
+                          _onSeek(percent);
+                        },
+                        child: const Text('跳转'),
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton(
-                          style: FilledButton.styleFrom(
-                            backgroundColor: theme.accent,
-                          ),
-                          onPressed: () {
-                            Navigator.of(ctx).pop();
-                            _onSeek(percent);
-                          },
-                          child: const Text('跳转'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           );
         },
@@ -2413,80 +2413,55 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     }
     final picked = await showAppSheet<Annotation>(
       context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.6,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      '选择未定位的笔记',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '选中文字：${selection.text}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Theme.of(
-                          ctx,
-                        ).colorScheme.onSurfaceVariant.withValues(alpha: 0.8),
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ],
+      builder: (ctx) => SheetLayout(
+        maxHeightFactor: .6,
+        header: const SheetHeader('选择未定位的笔记', icon: Icons.my_location_outlined),
+        bodyPadding: EdgeInsets.zero,
+        scrollable: false,
+        body: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: Text(
+                '选中文字：${selection.text}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                 ),
               ),
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: notes.length,
-                  itemBuilder: (_, index) {
-                    final a = notes[index];
-                    final note = (a.note ?? '').trim();
-                    return ListTile(
-                      key: ValueKey('locate-note-${a.id}'),
-                      leading: Container(
-                        width: 4,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color:
-                              _markFills[a.color.token] ?? _markFills['yellow'],
-                          borderRadius: BorderRadius.circular(2),
-                        ),
+            ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                itemCount: notes.length,
+                itemBuilder: (_, index) {
+                  final a = notes[index];
+                  final note = (a.note ?? '').trim();
+                  return AppMenuItemButton(
+                    key: ValueKey('locate-note-${a.id}'),
+                    leading: Container(
+                      width: 4,
+                      height: 32,
+                      decoration: BoxDecoration(
+                        color:
+                            _markFills[a.color.token] ?? _markFills['yellow'],
+                        borderRadius: BorderRadius.circular(2),
                       ),
-                      title: Text(
-                        (a.quotedText ?? '').trim(),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(
-                        note.isEmpty ? '未定位' : note,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      onTap: () => Navigator.of(ctx).pop(a),
-                    );
-                  },
-                ),
+                    ),
+                    label: (a.quotedText ?? '').trim(),
+                    labelMaxLines: 2,
+                    subtitle: note.isEmpty ? '未定位' : note,
+                    subtitleMaxLines: 1,
+                    onTap: () => Navigator.of(ctx).pop(a),
+                  );
+                },
               ),
-              const SizedBox(height: 8),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -2590,9 +2565,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     AppSystemUi.exitImmersive(this);
     final BookSearchHit? hit;
     try {
-      hit = await context.push<BookSearchHit>(
-        readerSearchPath(widget.bookId),
-      );
+      hit = await context.push<BookSearchHit>(readerSearchPath(widget.bookId));
     } finally {
       if (mounted && !_exiting) AppSystemUi.enterImmersive(this);
     }
@@ -4102,7 +4075,12 @@ class _TopBar extends StatelessWidget {
 /// 底部栏：进度条 + 目录 / 进度 / 排版 / 朗读（主题入口在排版面板首个页签）。
 class _BottomBar extends StatelessWidget {
   static double actionsHeight(BuildContext context) =>
-      56 + (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(0, double.infinity) * 1.3;
+      56 +
+      (MediaQuery.textScalerOf(context).scale(12) - 12).clamp(
+            0,
+            double.infinity,
+          ) *
+          1.3;
 
   const _BottomBar({
     required this.state,
@@ -4251,9 +4229,16 @@ class _BarItem extends StatelessWidget {
             children: [
               Icon(icon, size: 22, color: color),
               const SizedBox(height: 3),
-              Text(label, maxLines: 1, style: TextStyle(
-                height: 1.25, fontSize: 12, fontWeight: FontWeight.w600, color: color,
-              )),
+              Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  height: 1.25,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
             ],
           ),
         ),

@@ -4,6 +4,7 @@
 /// 只有点「清空记录」才会消失（不影响已导入的书）。
 library;
 
+import '../../../core/widgets/app_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -44,26 +45,14 @@ class _ImportResultDialogState extends ConsumerState<ImportResultDialog> {
   bool _clearedBatch = false;
 
   Future<void> _clearHistory() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showAppConfirmDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('清空导入记录？'),
-        content: const Text('只清除记录，已经加入书架的书不受影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const ValueKey('import-history-clear-confirm'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('清空'),
-          ),
-        ],
-      ),
+      title: '清空导入记录？',
+      message: '只清除记录，已经加入书架的书不受影响。',
+      confirmLabel: '清空',
+      confirmKey: const ValueKey('import-history-clear-confirm'),
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     setState(() {
       _clearing = true;
       _clearedBatch = true;

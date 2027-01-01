@@ -1,6 +1,8 @@
 /// 检查 OSS 中的 Android 和 Windows 发布清单。
 library;
 
+import '../../core/widgets/app_dialog.dart';
+import '../../app/theme/motion.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -157,24 +159,18 @@ Future<UpdateManifest> fetchUpdateManifest({Uri? url}) async {
 
 Future<void> checkForAppUpdate(BuildContext context) async {
   if (!Platform.isAndroid && !Platform.isWindows) {
-    await showDialog<void>(
+    await showAppMessageDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('检查更新'),
-        content: const Text('此更新入口适用于 Android 和 Windows。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
+      title: '检查更新',
+      message: '此更新入口适用于 Android 和 Windows。',
+      confirmLabel: '知道了',
     );
     return;
   }
   unawaited(
     showDialog<void>(
       context: context,
+      animationStyle: kSmoothSheetAnimation,
       barrierDismissible: false,
       builder: (_) => const PopScope(
         canPop: false,
@@ -195,41 +191,28 @@ Future<void> checkForAppUpdate(BuildContext context) async {
     Navigator.of(context, rootNavigator: true).pop();
     progressOpen = false;
     if (update.versionCode <= current) {
-      await showDialog<void>(
+      await showAppMessageDialog(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('检查更新'),
-          content: const Text('当前已是最新版本。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('确定'),
-            ),
-          ],
-        ),
+        title: '检查更新',
+        message: '当前已是最新版本。',
+        confirmLabel: '确定',
       );
       return;
     }
     await showDialog<void>(
       context: context,
+      animationStyle: kSmoothSheetAnimation,
       builder: (context) =>
           UpdateDialog(update: update, windows: Platform.isWindows),
     );
   } catch (e) {
     if (!context.mounted) return;
     if (progressOpen) Navigator.of(context, rootNavigator: true).pop();
-    await showDialog<void>(
+    await showAppMessageDialog(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('检查更新失败'),
-        content: Text('$e'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('关闭'),
-          ),
-        ],
-      ),
+      title: '检查更新失败',
+      message: '$e',
+      confirmLabel: '关闭',
     );
   }
 }
@@ -319,26 +302,15 @@ class _UpdateDialogState extends State<UpdateDialog> {
       final fallback = links.where((item) => !item.isApk).toList();
       if (link.isApk && fallback.isNotEmpty) {
         final target = fallback.first;
-        await showDialog<void>(
+        final openFallback = await showAppConfirmDialog(
           context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: const Text('下载失败'),
-            content: const Text('请使用备用下载入口。'),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('取消'),
-              ),
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  unawaited(openLink(links.indexOf(target)));
-                },
-                child: const Text('打开备用入口'),
-              ),
-            ],
-          ),
+          title: '下载失败',
+          message: '请使用备用下载入口。',
+          confirmLabel: '打开备用入口',
         );
+        if (openFallback) {
+          await openLink(links.indexOf(target));
+        }
       } else {
         ScaffoldMessenger.of(
           context,

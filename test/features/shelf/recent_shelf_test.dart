@@ -36,6 +36,87 @@ Widget _host(Widget child) => MaterialApp(
 );
 
 void main() {
+  testWidgets('同名书按字数区分厚度，最近在读预估宽度与实际布局一致', (tester) async {
+    final items = [
+      for (final words in [0, 30000, 120000, 260000, 500000])
+        ShelfItem(
+          book: _book('$words', '选集').copyWith(wordCount: words),
+          percent: .1,
+        ),
+    ];
+    await tester.pumpWidget(
+      _host(
+        Row(
+          children: [
+            for (final recent in [false, true])
+              for (final item in items)
+                BookSpine(
+                  book: item.book,
+                  recent: recent,
+                  onTap: () {},
+                  onLongPress: () {},
+                ),
+          ],
+        ),
+      ),
+    );
+    final spines = find.byType(BookSpine);
+    double width(int i) => tester.getSize(spines.at(i)).width;
+    expect([for (var i = 1; i < items.length; i++) width(i)], [22, 26, 30, 34]);
+    for (var i = 0; i < items.length; i++) {
+      expect(width(i + items.length), recentShelfSpineWidth(items[i]));
+    }
+  });
+
+  testWidgets('整排厚书不溢出，隐藏书名时保留读屏与多选', (tester) async {
+    final cells = [
+      for (var i = 0; i < 10; i++)
+        ShelfBookCell(
+          ShelfItem(
+            book: _book('$i', '长篇第$i卷').copyWith(wordCount: 500000),
+            percent: .1,
+          ),
+        ),
+    ];
+    await tester.pumpWidget(
+      _host(
+        SizedBox(
+          width: 334,
+          child: CustomScrollView(
+            slivers: [
+              ShelfFlow(
+                cells: cells,
+                mode: ShelfViewMode.spine,
+                columns: 3,
+                showSpineTitle: false,
+                selectionMode: true,
+                selectedBookIds: const {'0'},
+                onOpenBook: (_) {},
+                onManageBook: (_) {},
+                onOpenCategory: (_) {},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SpineTitle), findsNothing);
+    expect(find.bySemanticsLabel('长篇第0卷'), findsOneWidget);
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    final spines = find.byType(PressableScale);
+    for (var i = 1; i < 9; i++) {
+      expect(
+        tester.getTopRight(spines.at(i - 1)).dx,
+        lessThan(tester.getTopLeft(spines.at(i)).dx),
+      );
+    }
+    expect(
+      tester.getTopLeft(spines.at(9)).dy,
+      greaterThan(tester.getBottomLeft(spines.first).dy),
+    );
+  });
+
   testWidgets('两个入口共用封面解码，缺图和损坏图片保留书名与渐变', (tester) async {
     const path = 'android/app/src/main/res/mipmap-mdpi/ic_launcher.png';
     final book = _book('a', '封面').copyWith(coverPath: path);

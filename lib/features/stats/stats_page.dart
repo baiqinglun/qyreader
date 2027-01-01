@@ -1,6 +1,7 @@
 /// 统计页：日/周/月/年切换 + 周期汇总 + 时长分布 + 阅读内容明细。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -144,36 +145,17 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   Future<void> _editGoal() async {
     final current = _overview?.dailyGoalMinutes ?? 30;
-    // 不用控制器：对话框退场动画期间还可能用到它。
-    var value = '$current';
-    final result = await showDialog<int>(
+    final raw = await showAppPromptDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('每日阅读目标'),
-        content: TextFormField(
-          initialValue: value,
-          keyboardType: TextInputType.number,
-          onChanged: (text) => value = text,
-          decoration: const InputDecoration(
-            suffixText: '分钟',
-            helperText: '填 0 表示不设目标',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.of(ctx).pop(int.tryParse(value.trim()));
-            },
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      title: '每日阅读目标',
+      initialValue: '$current',
+      keyboardType: TextInputType.number,
+      suffixText: '分钟',
+      helperText: '填 0 表示不设目标',
+      confirmLabel: '保存',
     );
+    if (raw == null) return;
+    final result = int.tryParse(raw);
     if (result == null) return;
     final repo = await ref.read(statsRepositoryProvider.future);
     await repo.setDailyGoalMinutes(result);

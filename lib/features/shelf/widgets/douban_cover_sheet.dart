@@ -1,3 +1,5 @@
+import '../../../core/widgets/app_input.dart';
+import '../../../core/widgets/app_dialog.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -16,8 +18,6 @@ Future<bool> showDoubanCoverSheet(
 }) async {
   final bytes = await showAppSheet<Uint8List>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
     builder: (_) => _CoverSheet(book, client),
   );
   if (bytes == null || !context.mounted) return false;
@@ -98,142 +98,122 @@ class _CoverSheetState extends State<_CoverSheet> {
   }
 
   Future<void> _preview(DoubanEdition edition, Uint8List jpeg) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showAppConfirmDialog(
       context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('更换封面？'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.memory(jpeg, height: 240, fit: BoxFit.contain),
-            const SizedBox(height: 12),
-            Text(edition.title, style: Theme.of(context).textTheme.titleMedium),
-            Text(edition.info),
-            const SizedBox(height: 12),
-            Text('仅替换《${widget.book.title}》的封面，保留书名、作者和阅读进度。'),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialog),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('确认更换'),
-          ),
+      title: '更换封面？',
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Image.memory(jpeg, height: 240, fit: BoxFit.contain),
+          const SizedBox(height: 12),
+          Text(edition.title, style: Theme.of(context).textTheme.titleMedium),
+          Text(edition.info),
+          const SizedBox(height: 12),
+          Text('仅替换《${widget.book.title}》的封面，保留书名、作者和阅读进度。'),
         ],
       ),
+      confirmLabel: '确认更换',
     );
-    if (confirm == true && mounted) Navigator.pop(context, jpeg);
+    if (confirm && mounted) Navigator.pop(context, jpeg);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.viewInsetsOf(context).bottom,
-        ),
-        child: FractionallySizedBox(
-          heightFactor: .88,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-            children: [
-              SheetHeader(
-                '从豆瓣获取封面',
-                icon: Icons.image_search_outlined,
-                trailing: IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                  tooltip: '关闭',
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '点击搜索后向豆瓣发送书名、ISBN 或详情链接并加载封面。作者仅用于本地排序。',
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _query,
-                enabled: !_busy,
-                maxLength: 300,
-                decoration: InputDecoration(
-                  labelText: '书名、ISBN 或豆瓣图书详情链接',
-                  counterText: '',
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.clear),
-                    onPressed: _query.clear,
-                    tooltip: '清空',
-                  ),
-                ),
-                onSubmitted: (_) => _search(),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _author,
-                enabled: !_busy,
-                decoration: const InputDecoration(labelText: '作者（可选）'),
-                onSubmitted: (_) => _search(),
-              ),
-              const SizedBox(height: 12),
-              FilledButton.icon(
-                onPressed: _busy ? null : _search,
-                icon: const Icon(Icons.search),
-                label: Text(_busy ? '正在获取…' : '搜索封面'),
-              ),
-              if (_error != null)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    _error!,
-                    style: TextStyle(color: theme.colorScheme.error),
-                  ),
-                ),
-              for (final (edition, jpeg) in _results)
-                InkWell(
-                  onTap: () => _preview(edition, jpeg),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      children: [
-                        Image.memory(
-                          jpeg,
-                          width: 64,
-                          height: 88,
-                          fit: BoxFit.contain,
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                edition.title,
-                                style: theme.textTheme.titleMedium,
-                              ),
-                              Text(edition.info),
-                              Text(
-                                '预览封面',
-                                style: TextStyle(
-                                  color: theme.colorScheme.primary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const Icon(Icons.chevron_right),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
+    return SheetLayout(
+      maxHeightFactor: .88,
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        children: [
+          SheetHeader(
+            '从豆瓣获取封面',
+            icon: Icons.image_search_outlined,
+            trailing: IconButton(
+              onPressed: () => Navigator.pop(context),
+              icon: const Icon(Icons.close),
+              tooltip: '关闭',
+            ),
           ),
-        ),
+          const SizedBox(height: 8),
+          Text(
+            '点击搜索后向豆瓣发送书名、ISBN 或详情链接并加载封面。作者仅用于本地排序。',
+            style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _query,
+            enabled: !_busy,
+            maxLength: 300,
+            decoration: appInputDecoration(
+              context,
+              labelText: '书名、ISBN 或豆瓣图书详情链接',
+              suffixIcon: IconButton(
+                icon: const Icon(Icons.clear),
+                onPressed: _query.clear,
+                tooltip: '清空',
+              ),
+            ).copyWith(counterText: ''),
+            onSubmitted: (_) => _search(),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _author,
+            enabled: !_busy,
+            decoration: appInputDecoration(context, labelText: '作者（可选）'),
+            onSubmitted: (_) => _search(),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: _busy ? null : _search,
+            icon: const Icon(Icons.search),
+            label: Text(_busy ? '正在获取…' : '搜索封面'),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                _error!,
+                style: TextStyle(color: theme.colorScheme.error),
+              ),
+            ),
+          for (final (edition, jpeg) in _results)
+            InkWell(
+              onTap: () => _preview(edition, jpeg),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  children: [
+                    Image.memory(
+                      jpeg,
+                      width: 64,
+                      height: 88,
+                      fit: BoxFit.contain,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            edition.title,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          Text(edition.info),
+                          Text(
+                            '预览封面',
+                            style: TextStyle(color: theme.colorScheme.primary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

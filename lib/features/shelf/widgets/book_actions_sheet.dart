@@ -6,11 +6,13 @@
 /// 详情页共用。
 library;
 
+import '../../../core/widgets/app_input.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/widgets/app_menu.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../app/providers.dart';
 import '../../../app/theme/motion.dart';
@@ -65,10 +67,6 @@ Future<BookShelfAction?> showBookActionsSheet(
 }) {
   return showAppSheet<BookShelfAction>(
     context: context,
-    isScrollControlled: true,
-    constraints: BoxConstraints(
-      maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-    ),
     builder: (_) => _BookActionsSheet(book: book),
   );
 }
@@ -85,17 +83,19 @@ class _BookActionsSheet extends ConsumerWidget {
     final muted = fg.withValues(alpha: 0.6);
     final pinned = book.pinnedAt != null;
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
+    return SheetLayout(
+      maxHeightFactor: .85,
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // 头部：小封面 + 书名/作者，让人确认操作对象
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 10),
               child: Row(
                 children: [
                   _MiniCover(path: book.coverPath),
@@ -138,7 +138,6 @@ class _BookActionsSheet extends ConsumerWidget {
                     _ActionTile(
                       icon: Icons.auto_stories_outlined,
                       label: '继续阅读',
-                      fg: fg,
                       onTap: () => Navigator.of(
                         context,
                       ).pop(BookShelfAction.continueReading),
@@ -146,28 +145,24 @@ class _BookActionsSheet extends ConsumerWidget {
                   _ActionTile(
                     icon: Icons.edit_outlined,
                     label: '编辑信息',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.edit),
                   ),
                   _ActionTile(
                     icon: Icons.image_search_outlined,
                     label: '从豆瓣获取封面',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.doubanCover),
                   ),
                   _ActionTile(
                     icon: Icons.photo_library_outlined,
                     label: '从本地选择封面',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.localCover),
                   ),
                   _ActionTile(
                     icon: Icons.swap_horiz,
                     label: '覆盖导入',
-                    fg: fg,
                     onTap: () => Navigator.of(
                       context,
                     ).pop(BookShelfAction.overwriteImport),
@@ -175,35 +170,30 @@ class _BookActionsSheet extends ConsumerWidget {
                   _ActionTile(
                     icon: Icons.share_outlined,
                     label: '分享书籍',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.shareBook),
                   ),
                   _ActionTile(
                     icon: Icons.ios_share_outlined,
                     label: '导出阅读数据',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.exportData),
                   ),
                   _ActionTile(
                     icon: Icons.file_open_outlined,
                     label: '导入阅读数据',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.importData),
                   ),
                   _ActionTile(
                     icon: Icons.drive_file_move_outline,
                     label: '移动到书架',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.moveToShelf),
                   ),
                   _ActionTile(
                     icon: Icons.delete_sweep_outlined,
                     label: '清除本地缓存',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.clearCache),
                   ),
@@ -212,20 +202,18 @@ class _BookActionsSheet extends ConsumerWidget {
                         ? Icons.favorite
                         : Icons.favorite_border,
                     label: book.isFavorite ? '取消收藏' : '添加到收藏',
-                    fg: fg,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.favorite),
                   ),
                   _ActionTile(
                     icon: pinned ? Icons.push_pin : Icons.push_pin_outlined,
                     label: pinned ? '取消置顶' : '在书架置顶',
-                    fg: fg,
                     onTap: () => Navigator.of(context).pop(BookShelfAction.pin),
                   ),
                   _ActionTile(
                     icon: Icons.delete_outline,
                     label: '删除这本书',
-                    fg: theme.colorScheme.error,
+                    destructive: true,
                     onTap: () =>
                         Navigator.of(context).pop(BookShelfAction.delete),
                   ),
@@ -285,82 +273,84 @@ class _MoveToShelfSheetState extends State<_MoveToShelfSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final fg = theme.colorScheme.onSurface;
-    final muted = fg.withValues(alpha: 0.6);
+    final scheme = theme.colorScheme;
     final current = widget.book.category;
 
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-              child: SheetHeader(
-                '把《${widget.book.title}》移动到…',
-                icon: Icons.folder_outlined,
+    return SheetLayout(
+      maxHeightFactor: .78,
+      header: SheetHeader(
+        '把《${widget.book.title}》移动到…',
+        icon: Icons.folder_outlined,
+      ),
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              '一本书同一时间只在一个书架；书架可在顶部筛选条切换。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: Text(
-                '一本书同一时间只在一个书架；书架可在顶部筛选条切换。',
-                style: TextStyle(color: muted, fontSize: 11),
-              ),
+          ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              children: [
+                if (current != null && current.isNotEmpty)
+                  AppMenuItemButton(
+                    icon: Icons.remove_circle_outline,
+                    label: '移出书架（未分类）',
+                    onTap: () => _pick(''),
+                  ),
+                for (final s in widget.shelves)
+                  AppMenuItemButton(
+                    icon: s == current ? Icons.folder : Icons.folder_outlined,
+                    label: s,
+                    selected: s == current,
+                    onTap: () => _pick(s),
+                  ),
+              ],
             ),
-            const Divider(height: 1),
-            Flexible(
-              child: ListView(
-                shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                children: [
-                  if (current != null && current.isNotEmpty)
-                    _ActionTile(
-                      icon: Icons.remove_circle_outline,
-                      label: '移出书架（未分类）',
-                      fg: muted,
-                      onTap: () => _pick(''),
-                    ),
-                  for (final s in widget.shelves)
-                    _ActionTile(
-                      icon: s == current ? Icons.folder : Icons.folder_outlined,
-                      label: s,
-                      fg: fg,
-                      onTap: () => _pick(s),
-                    ),
-                ],
-              ),
-            ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _ctrl,
-                      textInputAction: TextInputAction.done,
-                      onSubmitted: (_) => _create(),
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        hintText: '新建书架',
-                        border: OutlineInputBorder(),
-                      ),
+          ),
+        ],
+      ),
+      footer: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _ctrl,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _create(),
+                    decoration: appInputDecoration(
+                      context,
+                      hintText: '新建书架',
+                      isDense: true,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  FilledButton.tonal(
-                    onPressed: _create,
-                    child: const Text('新建'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(80, 44),
                   ),
-                ],
-              ),
+                  onPressed: _create,
+                  child: const Text('新建'),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -370,21 +360,21 @@ class _ActionTile extends StatelessWidget {
   const _ActionTile({
     required this.icon,
     required this.label,
-    required this.fg,
     required this.onTap,
+    this.destructive = false,
   });
 
   final IconData icon;
   final String label;
-  final Color fg;
   final VoidCallback onTap;
+  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      leading: Icon(icon, color: fg, size: 22),
-      title: Text(label, style: TextStyle(color: fg, fontSize: 15)),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    return AppMenuItemButton(
+      icon: icon,
+      label: label,
+      destructive: destructive,
       onTap: onTap,
     );
   }
@@ -486,10 +476,7 @@ Future<bool> confirmDeleteBook(
   final messenger = ScaffoldMessenger.of(context);
   try {
     final deleteAll = choice == _DeleteChoice.deleteAll;
-    await repo.deleteBook(
-      book.id,
-      deleteAnnotations: deleteAll,
-    );
+    await repo.deleteBook(book.id, deleteAnnotations: deleteAll);
     // 仅「删除全部」清理云端分片/书源/封面；保留笔记时分片仍承载划线与书签，
     // 由同步引擎以软删归档状态传播给对端。
     if (deleteAll) {

@@ -1,8 +1,11 @@
 /// 书架多选后的批量操作弹层：删除 / 加标签 / 移动到分组。
 library;
 
+import '../../../core/widgets/app_input.dart';
+import '../../../core/widgets/app_dialog.dart';
 import 'package:flutter/material.dart';
 
+import '../../../core/widgets/app_menu.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../app/theme/motion.dart';
 import '../../tags/tag_library.dart';
@@ -28,39 +31,19 @@ Future<bool> confirmDeleteAllDanger(
   BuildContext context, {
   required String message,
 }) async {
-  final scheme = Theme.of(context).colorScheme;
-  final ok = await showDialog<bool>(
+  return showAppConfirmDialog(
     context: context,
-    animationStyle: kSmoothSheetAnimation,
-    builder: (ctx) => AlertDialog(
-      icon: Icon(Icons.warning_amber_rounded, color: scheme.error, size: 40),
-      title: Text(
-        '危险操作',
-        style: TextStyle(color: scheme.error, fontWeight: FontWeight.w700),
-      ),
-      content: Text(
+    title: '危险操作',
+    message:
         '$message\n\n'
         '笔记、划线、书签、阅读进度和阅读记录会一起删除，且无法恢复。\n'
         '确定继续删除吗？',
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('danger-delete-confirm'),
-          style: FilledButton.styleFrom(
-            backgroundColor: scheme.error,
-            foregroundColor: scheme.onError,
-          ),
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: const Text('继续删除'),
-        ),
-      ],
-    ),
+    confirmLabel: '继续删除',
+    confirmKey: const ValueKey('danger-delete-confirm'),
+    destructive: true,
+    errorTitle: true,
+    icon: Icons.warning_amber_rounded,
   );
-  return ok == true;
 }
 
 /// 批量删除确认；取消返回 null。
@@ -116,7 +99,6 @@ Future<List<String>?> showBatchTagSheet(
 }) {
   return showAppSheet<List<String>>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => _BatchTagSheet(count: count, knownTags: knownTags),
   );
 }
@@ -154,104 +136,73 @@ class _BatchTagSheetState extends State<_BatchTagSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final tags = [...widget.knownTags]..sort();
     final parsed = _parsed();
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.78,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: SheetHeader(
-                  '给 ${widget.count} 本书加标签',
-                  icon: Icons.sell_outlined,
-                ),
-              ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (tags.isNotEmpty) ...[
-                        Text('已有标签', style: theme.textTheme.labelLarge),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            for (final tag in tags)
-                              FilterChip(
-                                key: ValueKey('batch-tag-known-$tag'),
-                                label: Text(tag),
-                                selected: _picked.contains(tag),
-                                onSelected: (selected) => setState(() {
-                                  if (selected) {
-                                    _picked.add(tag);
-                                  } else {
-                                    _picked.remove(tag);
-                                  }
-                                }),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                      ],
-                      TextField(
-                        key: const ValueKey('batch-tag-input'),
-                        controller: _ctrl,
-                        onChanged: (_) => setState(() {}),
-                        textInputAction: TextInputAction.done,
-                        decoration: const InputDecoration(
-                          labelText: '新标签',
-                          hintText: '多个标签用逗号分隔',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                      if (parsed.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          '将添加：${parsed.join('、')}',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ],
+    return SheetLayout(
+      maxHeightFactor: .78,
+      header: SheetHeader('给 ${widget.count} 本书加标签', icon: Icons.sell_outlined),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (tags.isNotEmpty) ...[
+            const SheetSectionHeader('已有标签'),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final tag in tags)
+                  AppFilterChip(
+                    key: ValueKey('batch-tag-known-$tag'),
+                    label: tag,
+                    selected: _picked.contains(tag),
+                    onTap: () => setState(() {
+                      if (!_picked.remove(tag)) _picked.add(tag);
+                    }),
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                child: Row(
-                  children: [
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('取消'),
-                    ),
-                    const Spacer(),
-                    FilledButton(
-                      key: const ValueKey('batch-tag-apply'),
-                      onPressed: parsed.isEmpty
-                          ? null
-                          : () => Navigator.of(context).pop(parsed),
-                      child: const Text('添加'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
+          TextField(
+            key: const ValueKey('batch-tag-input'),
+            controller: _ctrl,
+            onChanged: (_) => setState(() {}),
+            textInputAction: TextInputAction.done,
+            decoration: appInputDecoration(
+              context,
+              labelText: '新标签',
+              hintText: '多个标签用逗号分隔',
+              isDense: true,
+            ),
           ),
+          if (parsed.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              '将添加：${parsed.join('、')}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+      footer: SheetFooter(
+        leading: TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
         ),
+        children: [
+          FilledButton(
+            key: const ValueKey('batch-tag-apply'),
+            style: FilledButton.styleFrom(minimumSize: const Size(96, 44)),
+            onPressed: parsed.isEmpty
+                ? null
+                : () => Navigator.of(context).pop(parsed),
+            child: const Text('添加'),
+          ),
+        ],
       ),
     );
   }
@@ -265,7 +216,6 @@ Future<String?> showBatchShelfSheet(
 }) {
   return showAppSheet<String>(
     context: context,
-    isScrollControlled: true,
     builder: (_) => _BatchShelfSheet(count: count, shelves: shelves),
   );
 }
@@ -298,98 +248,102 @@ class _BatchShelfSheetState extends State<_BatchShelfSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final shelves = [...widget.shelves]..sort();
     final canCreate = _newName() != null;
-    return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.78,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: SheetHeader(
-                  '把 ${widget.count} 本书添加到分组',
-                  icon: Icons.folder_outlined,
-                ),
+    return SheetLayout(
+      maxHeightFactor: .78,
+      header: SheetHeader(
+        '把 ${widget.count} 本书添加到分组',
+        icon: Icons.folder_outlined,
+      ),
+      bodyPadding: EdgeInsets.zero,
+      scrollable: false,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              '一本书同一时间只在一个分组；选择已有分组或新建。',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: Text(
-                  '一本书同一时间只在一个分组；选择已有分组或新建。',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+              children: [
+                AppMenuItemButton(
+                  key: const ValueKey('batch-shelf-none'),
+                  icon: Icons.remove_circle_outline,
+                  label: '移出分组（未分类）',
+                  onTap: () => Navigator.of(context).pop(''),
+                ),
+                for (final name in shelves)
+                  AppMenuItemButton(
+                    key: ValueKey('batch-shelf-$name'),
+                    icon: Icons.folder_outlined,
+                    label: name,
+                    onTap: () => Navigator.of(context).pop(name),
+                  ),
+                if (shelves.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                    child: Text(
+                      '还没有分组，可以新建一个',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      footer: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Divider(height: 1),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const ValueKey('batch-shelf-input'),
+                    controller: _ctrl,
+                    onChanged: (_) => setState(() {}),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) {
+                      final name = _newName();
+                      if (name != null) Navigator.of(context).pop(name);
+                    },
+                    decoration: appInputDecoration(
+                      context,
+                      hintText: '新建分组',
+                      isDense: true,
+                    ),
                   ),
                 ),
-              ),
-              Flexible(
-                child: ListView(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  children: [
-                    ListTile(
-                      key: const ValueKey('batch-shelf-none'),
-                      leading: const Icon(Icons.remove_circle_outline),
-                      title: const Text('移出分组（未分类）'),
-                      onTap: () => Navigator.of(context).pop(''),
-                    ),
-                    for (final name in shelves)
-                      ListTile(
-                        key: ValueKey('batch-shelf-$name'),
-                        leading: const Icon(Icons.folder_outlined),
-                        title: Text(name),
-                        onTap: () => Navigator.of(context).pop(name),
-                      ),
-                    if (shelves.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
-                        child: Text('还没有分组，可以新建一个'),
-                      ),
-                  ],
+                const SizedBox(width: 8),
+                FilledButton(
+                  key: const ValueKey('batch-shelf-create'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(80, 44),
+                  ),
+                  onPressed: canCreate
+                      ? () => Navigator.of(context).pop(_newName())
+                      : null,
+                  child: const Text('新建'),
                 ),
-              ),
-              const Divider(height: 1),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const ValueKey('batch-shelf-input'),
-                        controller: _ctrl,
-                        onChanged: (_) => setState(() {}),
-                        textInputAction: TextInputAction.done,
-                        onSubmitted: (_) {
-                          final name = _newName();
-                          if (name != null) Navigator.of(context).pop(name);
-                        },
-                        decoration: const InputDecoration(
-                          hintText: '新建分组',
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      key: const ValueKey('batch-shelf-create'),
-                      onPressed: canCreate
-                          ? () => Navigator.of(context).pop(_newName())
-                          : null,
-                      child: const Text('新建'),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -361,22 +361,30 @@ class AppMenuItemTile extends StatelessWidget {
     required this.palette,
     this.subtitle,
     this.icon,
+    this.leading,
     this.trailing,
     this.selected = false,
     this.enabled = true,
     this.destructive = false,
     this.expandLabel = true,
+    this.labelMaxLines = 1,
+    this.subtitleMaxLines = 2,
   });
 
   final String label;
   final AppMenuPalette palette;
   final String? subtitle;
   final IconData? icon;
+
+  /// 自定义前置组件（如标注颜色条）；优先于 [icon]。
+  final Widget? leading;
   final Widget? trailing;
   final bool selected;
   final bool enabled;
   final bool destructive;
   final bool expandLabel;
+  final int labelMaxLines;
+  final int subtitleMaxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -403,7 +411,7 @@ class AppMenuItemTile extends StatelessWidget {
     final labelWidget = subtitle == null
         ? Text(
             label,
-            maxLines: 1,
+            maxLines: labelMaxLines,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: textColor,
@@ -418,7 +426,7 @@ class AppMenuItemTile extends StatelessWidget {
             children: [
               Text(
                 label,
-                maxLines: 1,
+                maxLines: labelMaxLines,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: textColor,
@@ -430,7 +438,7 @@ class AppMenuItemTile extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 subtitle!,
-                maxLines: 2,
+                maxLines: subtitleMaxLines,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: subtitleColor,
@@ -451,7 +459,10 @@ class AppMenuItemTile extends StatelessWidget {
         child: Row(
           mainAxisSize: expandLabel ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            if (icon != null) ...[
+            if (leading != null) ...[
+              leading!,
+              const SizedBox(width: AppMenuTokens.iconGap),
+            ] else if (icon != null) ...[
               Icon(icon, size: AppMenuTokens.iconSize, color: iconColor),
               const SizedBox(width: AppMenuTokens.iconGap),
             ],
@@ -475,6 +486,68 @@ class AppMenuItemTile extends StatelessWidget {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 统一菜单项按钮：菜单项 + 点击水波纹，供底部面板选项复用同一套样式。
+class AppMenuItemButton extends StatelessWidget {
+  const AppMenuItemButton({
+    super.key,
+    required this.label,
+    this.onTap,
+    this.subtitle,
+    this.icon,
+    this.leading,
+    this.trailing,
+    this.selected = false,
+    this.enabled = true,
+    this.destructive = false,
+    this.palette,
+    this.labelMaxLines = 1,
+    this.subtitleMaxLines = 2,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final String? subtitle;
+  final IconData? icon;
+
+  /// 自定义前置组件（如颜色条）；优先于 [icon]。
+  final Widget? leading;
+  final Widget? trailing;
+  final bool selected;
+  final bool enabled;
+  final bool destructive;
+  final AppMenuPalette? palette;
+  final int labelMaxLines;
+  final int subtitleMaxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final resolved = palette ?? AppMenuPalette.of(context);
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppMenuTokens.itemRadius),
+        onTap: enabled ? onTap : null,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: AppMenuItemTile(
+            label: label,
+            subtitle: subtitle,
+            icon: icon,
+            leading: leading,
+            trailing: trailing,
+            selected: selected,
+            enabled: enabled,
+            destructive: destructive,
+            palette: resolved,
+            labelMaxLines: labelMaxLines,
+            subtitleMaxLines: subtitleMaxLines,
+          ),
         ),
       ),
     );
@@ -1059,7 +1132,8 @@ Future<T?> showAppOptionDialog<T>({
                                 AppMenuTokens.itemRadius,
                               ),
                               onTap: options[i].enabled
-                                  ? () => Navigator.of(ctx).pop(options[i].value)
+                                  ? () =>
+                                        Navigator.of(ctx).pop(options[i].value)
                                   : null,
                               child: AppMenuItemTile(
                                 label: options[i].label,

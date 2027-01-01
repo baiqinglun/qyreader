@@ -1,6 +1,7 @@
 /// 分享或导出书籍源文件。
 library;
 
+import '../../../app/theme/motion.dart';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -13,6 +14,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/widgets/app_menu.dart';
 import '../../../core/widgets/app_sheet.dart';
 import '../../../app/providers.dart';
 import '../../../domain/entities/book.dart';
@@ -77,21 +79,24 @@ Future<void> shareOrExportBooks(
   if (books.isEmpty) return;
   final action = await showAppSheet<String>(
     context: context,
-    builder: (context) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+    builder: (context) => SheetLayout(
+      maxHeightFactor: .6,
+      header: SheetHeader('分享书籍', icon: Icons.share_outlined),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ListTile(
+          AppMenuItemButton(
             key: const ValueKey('book-export-local'),
-            leading: const Icon(Icons.save_alt),
-            title: const Text('导出到本地'),
-            subtitle: Text(books.length > 1 ? '多本书打包为 ZIP' : '保存书籍文件'),
+            icon: Icons.save_alt,
+            label: '导出到本地',
+            subtitle: books.length > 1 ? '多本书打包为 ZIP' : '保存书籍文件',
             onTap: () => Navigator.pop(context, 'save'),
           ),
-          ListTile(
+          const SizedBox(height: 2),
+          AppMenuItemButton(
             key: const ValueKey('book-export-share'),
-            leading: const Icon(Icons.share_outlined),
-            title: const Text('分享书籍'),
+            icon: Icons.share_outlined,
+            label: '分享书籍',
             onTap: () => Navigator.pop(context, 'share'),
           ),
         ],
@@ -190,6 +195,7 @@ Future<void> _showPreparingDialog(
 ) {
   return showDialog<void>(
     context: context,
+    animationStyle: kSmoothSheetAnimation,
     barrierDismissible: false,
     builder: (context) => PopScope(
       canPop: false,

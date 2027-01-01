@@ -1,6 +1,7 @@
 /// 书架页：网格布局 + 空态 + 导入入口。
 library;
 
+import '../../app/theme/motion.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -166,6 +167,7 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
     var category = categories.contains(_customCategory) ? _customCategory : '';
     final chosen = await showDialog<String>(
       context: context,
+      animationStyle: kSmoothSheetAnimation,
       builder: (context) => StatefulBuilder(
         builder: (context, update) => AlertDialog(
           title: const Text('选择分类'),
@@ -679,46 +681,54 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                   onPressed: () {
                     showAppSheet<void>(
                       context: context,
-                      builder: (sheetContext) => SafeArea(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
+                      builder: (sheetContext) => SheetLayout(
+                        maxHeightFactor: .62,
+                        header: const SheetHeader(
+                          '书架页签',
+                          icon: Icons.view_column_outlined,
+                        ),
+                        body: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            ListTile(
-                              title: const Text('页签分组'),
-                              subtitle: Text(switch (_tabGroup) {
+                            AppMenuItemButton(
+                              key: const ValueKey('shelf-tab-group-button'),
+                              icon: Icons.tune,
+                              label: '页签分组',
+                              subtitle: switch (_tabGroup) {
                                 'tag' => '标签',
                                 'rating' => '评分',
                                 'status' => '阅读状态',
                                 _ => '分类',
-                              }),
-                              trailing: const Icon(Icons.tune),
+                              },
+                              trailing: const Icon(
+                                Icons.chevron_right_rounded,
+                                size: 20,
+                              ),
                               onTap: () {
                                 Navigator.pop(sheetContext);
                                 unawaited(_chooseTabGroup());
                               },
                             ),
-                            Flexible(
-                              child: SingleChildScrollView(
-                                child: Wrap(
-                                  children: [
-                                    for (final value in <String?>[
-                                      null,
-                                      ...tabs,
-                                    ])
-                                      Padding(
-                                        padding: const EdgeInsets.all(4),
-                                        child: ChoiceChip(
-                                          label: Text(tabLabel(value)),
-                                          selected: selectedTab == value,
-                                          onSelected: (_) {
-                                            Navigator.pop(sheetContext);
-                                            _selectShelfTab(value);
-                                          },
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
+                            const SizedBox(height: 14),
+                            const SheetSectionHeader('切换页签'),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final value in <String?>[null, ...tabs])
+                                  AppFilterChip(
+                                    key: ValueKey(
+                                      'shelf-tab-${value ?? '__root__'}',
+                                    ),
+                                    label: tabLabel(value),
+                                    selected: selectedTab == value,
+                                    onTap: () {
+                                      Navigator.pop(sheetContext);
+                                      _selectShelfTab(value);
+                                    },
+                                  ),
+                              ],
                             ),
                           ],
                         ),
@@ -877,10 +887,7 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
       final deleteAll = choice == BatchDeleteMode.all;
       for (final item in selected) {
         try {
-          await repo.deleteBook(
-            item.book.id,
-            deleteAnnotations: deleteAll,
-          );
+          await repo.deleteBook(item.book.id, deleteAnnotations: deleteAll);
           deleted++;
           // 仅「删除全部」清理云端分片/书源/封面；保留笔记时保留云端分片。
           if (deleteAll) {

@@ -1,6 +1,7 @@
 /// 笔记编辑模态：返回输入文本；取消返回 null。
 library;
 
+import '../../../core/widgets/app_input.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/app_sheet.dart';
@@ -14,7 +15,6 @@ Future<String?> showNoteEditorSheet(
 }) {
   return showAppSheet<String>(
     context: context,
-    isScrollControlled: true,
     backgroundColor: theme.chromeSurface,
     builder: (sheetContext) => _NoteEditor(theme: theme, initial: initial),
   );
@@ -48,46 +48,27 @@ class _NoteEditorState extends State<_NoteEditor> {
   @override
   Widget build(BuildContext context) {
     final theme = widget.theme;
-    return SingleChildScrollView(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        top: 4,
-        bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
+    return SheetLayout(
+      maxHeightFactor: .8,
+      header: SheetHeader(
+        '笔记',
+        icon: Icons.edit_note,
+        foreground: theme.chromeForeground,
+        accent: theme.accent,
       ),
-      child: Column(
+      bodyPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SheetHeader(
-            '笔记',
-            icon: Icons.edit_note,
-            foreground: theme.chromeForeground,
-            accent: theme.accent,
-          ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           TextField(
             controller: _controller,
             autofocus: true,
             maxLines: 5,
             minLines: 2,
             style: TextStyle(color: theme.chromeForeground),
-            decoration: InputDecoration(
-              hintText: '写下你的想法…',
-              hintStyle: TextStyle(
-                color: theme.chromeForeground.withValues(alpha: 0.4),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(
-                  color: theme.chromeForeground.withValues(alpha: 0.2),
-                ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: theme.accent),
-              ),
-            ),
+            decoration: appReadingInputDecoration(theme, hintText: '写下你的想法…'),
           ),
           const SizedBox(height: 12),
           Row(

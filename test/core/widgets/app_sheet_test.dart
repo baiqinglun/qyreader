@@ -60,4 +60,20 @@ void main() {
       }
     });
   }
+
+  testWidgets('SheetLayout 支持无标题与固定高度', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(body: SheetLayout(height: 240, body: Text('内容'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('内容'), findsOneWidget);
+    expect(tester.getSize(find.byType(SheetLayout)).height, 240);
+    expect(tester.takeException(), isNull);
+  });
 }

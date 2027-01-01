@@ -4,6 +4,8 @@
 /// 批量更新所有相关书籍，新增则先落本机标签库（`tags.library`）。
 library;
 
+import '../../core/widgets/app_input.dart';
+import '../../core/widgets/app_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -71,42 +73,27 @@ class _TagManagerPageState extends ConsumerState<TagManagerPage> {
           .read(tagLibraryControllerProvider.notifier)
           .rename(summary.name, target);
       if (!mounted) return;
-      _toast(
-        count > 0 ? '已改名为「$target」，更新 $count 本书' : '已改名为「$target」',
-      );
+      _toast(count > 0 ? '已改名为「$target」，更新 $count 本书' : '已改名为「$target」');
     });
   }
 
   Future<void> _deleteTag(TagSummary summary) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: const Text('删除标签'),
-        content: Text(
+      title: '删除标签',
+      message:
           '删除标签「${summary.name}」？\n'
           '会从 ${summary.count} 本书上移除，不会删除书籍。',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (ok != true || !mounted) return;
+    if (!ok || !mounted) return;
     await _run(() async {
       final repo = await ref.read(bookRepositoryProvider.future);
       final count = await repo.deleteTag(summary.name);
-      await ref.read(tagLibraryControllerProvider.notifier).remove(summary.name);
+      await ref
+          .read(tagLibraryControllerProvider.notifier)
+          .remove(summary.name);
       if (!mounted) return;
       _toast(
         count > 0
@@ -129,34 +116,12 @@ class _TagManagerPageState extends ConsumerState<TagManagerPage> {
   }
 
   Future<String?> _promptName({required String title}) async {
-    var value = '';
-    final raw = await showDialog<String>(
+    final raw = await showAppPromptDialog(
       context: context,
-      animationStyle: kSmoothSheetAnimation,
-      builder: (ctx) => AlertDialog(
-        title: Text(title),
-        content: TextFormField(
-          autofocus: true,
-          maxLength: 20,
-          textInputAction: TextInputAction.done,
-          onChanged: (text) => value = text,
-          onFieldSubmitted: (text) => Navigator.of(ctx).pop(text),
-          decoration: const InputDecoration(
-            labelText: '标签名',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(value),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+      title: title,
+      labelText: '标签名',
+      maxLength: 20,
+      confirmLabel: '保存',
     );
     return normalizeTagName(raw ?? '');
   }
@@ -179,17 +144,11 @@ class _TagManagerPageState extends ConsumerState<TagManagerPage> {
                 autofocus: true,
                 maxLength: 20,
                 onChanged: (text) => value = text,
-                decoration: const InputDecoration(
-                  labelText: '标签名',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: appInputDecoration(ctx, labelText: '标签名'),
               ),
               Text(
                 '已用于 ${summary.count} 本书',
-                style: TextStyle(
-                  color: scheme.onSurfaceVariant,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
               ),
             ],
           ),
@@ -258,12 +217,12 @@ class _TagManagerPageState extends ConsumerState<TagManagerPage> {
                   hintStyle: TextStyle(fontSize: 14, color: muted),
                   isDense: true,
                   filled: true,
-                  fillColor:
-                      scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+                  fillColor: scheme.surfaceContainerHighest.withValues(
+                    alpha: 0.55,
+                  ),
                   contentPadding: const EdgeInsets.symmetric(vertical: 10),
                   prefixIcon: const Icon(Icons.search, size: 20),
-                  prefixIconConstraints:
-                      const BoxConstraints(minWidth: 40),
+                  prefixIconConstraints: const BoxConstraints(minWidth: 40),
                   suffixIcon: _query.isEmpty
                       ? null
                       : IconButton(
@@ -359,9 +318,7 @@ class _TagManagerPageState extends ConsumerState<TagManagerPage> {
 class _TagEditResult {
   const _TagEditResult.save(this.name) : delete = false;
 
-  const _TagEditResult.delete()
-      : name = '',
-        delete = true;
+  const _TagEditResult.delete() : name = '', delete = true;
 
   final String name;
   final bool delete;

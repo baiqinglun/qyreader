@@ -1,6 +1,7 @@
 /// 阅读主题管理：默认主题 + 我的主题（新增 / 编辑 / 删除 / 应用）。
 library;
 
+import '../../core/widgets/app_dialog.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -90,24 +91,14 @@ class ReaderThemesPage extends ConsumerWidget {
     ReaderThemesController controller,
     ReaderThemePreset theme,
   ) async {
-    final ok = await showDialog<bool>(
+    final ok = await showAppConfirmDialog(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除主题'),
-        content: Text('确定删除「${theme.name}」吗？只删主题，阅读内容不受影响。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+      title: '删除主题',
+      message: '确定删除「${theme.name}」吗？只删主题，阅读内容不受影响。',
+      confirmLabel: '删除',
+      destructive: true,
     );
-    if (ok != true) return;
+    if (!ok) return;
     await controller.delete(theme.id);
   }
 }
