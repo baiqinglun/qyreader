@@ -24,6 +24,8 @@
 
 ## 2. 当前状态
 
+- 2027-01-01（v3.24.0+288）：已推送 main 的 11 个提交到 GitHub，远端核对至 8626881。APK 和签名配置保留在本地。
+
 - 2027-01-01（v3.24.0+288，合并主线并发布归档）：已将 `cowrie` 分支（`baiqinglun/feat-opds-support`）按功能主题拆分为 7 个提交并安全合并回 `D:/Github/QYReader` 的 `main`（合并提交 `5ead7b4`），妥善保留主目录原有未提交的 `AGENTS.md` 记录与 `test/app/book_open_transition_test.dart` 格式修改（提交 `5e2cb25`），未推送远端、未改动历史 APK。修复 2 项跨年（2027-01-01）测试断言（`b3bd32f`），`flutter analyze --no-pub` 0 issues，全量 `flutter test --no-pub` 1043 项全部通过。完成正式签名通用 Release APK 构建并归档至 `D:/Github/QYReader/qyreader/QYReader-v3.24.0-288-20270101-release.apk`（38,345,286 字节，SHA256 `A5F42AAA72B3606A5B1DAABC41EE54C05F7F8E924ACCD3BBFE1D5798B710E8A2`）。`apksigner` 核验证书 `CN=QYReader`（SHA-256 `7aa67cb0b3b4783f10c3326b86128550e5424ed5a36bde51c921567c4c5c9aae`）与 `+283`/`+286`/`+287` 一致；三架构（`arm64-v8a`/`armeabi-v7a`/`x86_64`）、8 个 Flutter 资源、6 个 DEX 启动组件完整，0 `integration_test` 残留。已在 `QYReader_UI_3163`（`-no-snapshot-save`）完成 `+280 -> +287 -> +288` 覆盖升级与两次冷启动验证（`4027 ms`/`3974 ms`，0 crash）。未测真机与实网豆瓣/OPDS。
 
 - 2026-12-31（v3.23.0+287，打包发布归档）：基于 `cowrie` 完整工作区（含豆瓣封面、两轮精排、OPDS 与书脊改动，保留 `pubspec.yaml` 版本 `3.23.0+287`，高于既有归档 `+286`/`+283`）完成门禁与干净构建。`flutter analyze` 0 issues，`flutter test` 全量 1018 项通过。使用与 `D:/Github/QYReader` 逐字节一致的正式签名配置完成通用 Release APK 构建（`arm64-v8a`/`armeabi-v7a`/`x86_64`，含 8 个资源、Manifest 6 个应用组件及 DEX 内 `MainActivity` 等全部入口类，0 `integration_test` 残留），`apksigner` 核验证书 `CN=QYReader`（SHA-256 `7aa67cb0b3b4783f10c3326b86128550e5424ed5a36bde51c921567c4c5c9aae`）与 `+283`/`+286` 一致。在临时隔离 Android 36 x86_64 模拟器实测新装两次冷启动、`+283 -> +287` 与 `+286 -> +287` 覆盖升级冷启动、导入并打开中文样书以及长按进入「从豆瓣获取封面」面板均无崩溃，随后已销毁临时 AVD。归档至 `D:/Github/QYReader/qyreader/QYReader-v3.23.0-287-20261231-douban-typesetting-opds-spine.apk`（38,266,730 字节，SHA256 `39434F0FF87BD74E8FD36065E00D1FCC090F6E402FC777ED9D7F86B7B9C740BA`）；未测真机、豆瓣在线搜索/换图实网下载、OPDS 实网书源及桌面组件。
@@ -2129,3 +2131,5 @@ qyreader/        APK 归档目录
 - 2026-12-31（精排性能复测）：去除内部校验的重复全章测量，限制短段与紧缩样式缓存，补重复段断点和外部页表校验测试，记录三版中位数与 P95。
 
 - 2027-01-01（v3.24.0+288）：按主题提交 `cowrie` 变更并合并进本地 `main`，保留主目录原有文档与测试改动，修复 2 项跨年测试断言，归档正式签名通用 Release APK `qyreader/QYReader-v3.24.0-288-20270101-release.apk` 并通过模拟器升级冷启动验证。
+
+- 2027-01-01：推送 main（39494a7 → 8626881）并核对远端，仅文档更新，未递增版本。
