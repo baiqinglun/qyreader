@@ -51,6 +51,9 @@ abstract class TtsSettings with _$TtsSettings {
 
     /// 自定义朗读提示词（null = 使用 [kDefaultTtsStylePrompt]，空串 = 留空）。
     String? stylePrompt,
+
+    /// 中英混排朗读：按句自动识别语言并切换系统语言 / 云端音色。
+    @Default(true) bool mixedLanguage,
   }) = _TtsSettings;
 }
 
@@ -64,6 +67,7 @@ Map<String, dynamic> ttsSettingsToMap(TtsSettings s) => <String, dynamic>{
   if (s.bgmId != null) 'bgmId': s.bgmId,
   'bgmVolume': s.bgmVolume,
   if (s.stylePrompt != null) 'stylePrompt': s.stylePrompt,
+  'mixedLanguage': s.mixedLanguage,
 };
 
 /// 反序列化（脏值逐字段兜底）。
@@ -79,6 +83,7 @@ TtsSettings ttsSettingsFromMap(Map<String, dynamic> json) => TtsSettings(
   bgmId: json['bgmId'] as String?,
   bgmVolume: ((json['bgmVolume'] as num?)?.toDouble() ?? 0.3).clamp(0.0, 1.0),
   stylePrompt: json['stylePrompt'] as String?,
+  mixedLanguage: json['mixedLanguage'] as bool? ?? true,
 );
 
 /// 朗读设置控制器。

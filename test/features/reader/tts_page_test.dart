@@ -153,6 +153,28 @@ void main() {
     );
   });
 
+  testWidgets('设置面板：中英混排自动切换开关可关闭并持久化', (tester) async {
+    await pumpPage(tester);
+
+    await tester.tap(find.byKey(const ValueKey('tts-page-timer')));
+    await tester.pumpAndSettle();
+
+    final toggle = find.byKey(const ValueKey('tts-settings-mixed-language'));
+    expect(toggle, findsOneWidget);
+    expect(find.text('中英混排自动切换'), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(toggle));
+    expect(container.read(ttsSettingsControllerProvider).mixedLanguage, isTrue);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(
+      container.read(ttsSettingsControllerProvider).mixedLanguage,
+      isFalse,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('tts.settings'), contains('"mixedLanguage":false'));
+  });
+
   testWidgets('定时后听书页显示倒计时（m:ss / h:mm:ss）；取消后消失', (tester) async {
     await pumpPage(
       tester,

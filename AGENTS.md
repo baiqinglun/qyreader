@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.25.0+297`（versionName 3.25.0 / versionCode 297），定义在 `pubspec.yaml` |
+| 当前版本 | `3.26.0+298`（versionName 3.26.0 / versionCode 298），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,8 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2027-01-01（v3.26.0+298）：新增阅读体验第二优先级能力：① **划词翻译**：选区菜单新增「翻译」，`TranslationSheet` 复用「AI 书架助手」配置（`ai.shelf.url` / `ai.shelf.model` / `ai.shelf.key`），按选中文字自动选择默认目标语言（中文默认译英文、其余默认译中文），可切换中文 / 英文 / 日文 / 韩文，展示并支持复制译文与重试，未配置模型时引导前往设置；选区菜单动作较多时自动按每行 5 个折成两行，`normalizeTranslationReply` 清理代码块与整段引号。② **中英混排朗读**：`TtsSettings` 新增 `mixedLanguage`（默认开启），朗读设置面板新增「中英混排自动切换」开关；`language_detect.dart` 按汉字 / 拉丁字母做轻量语言判断；系统 TTS 按句切换 `zh-CN` / `en-US`，用户所选音色语言匹配时重新 setVoice；小米 MiMo 与火山引擎云端按句在预置中英文音色间切换（自定义音色保持原样），预取按句计算音色并分音色缓存；`splitSentences` 支持英文句点切句并排除小数 / 域名 / 常见缩写 / 单字母首字母；关闭混读回到用户所选音色语言。`flutter analyze --no-pub` 0 issues，全量 1086 项测试通过（新增语言检测、翻译面板 / 选区菜单、TTS 混排与英文切句回归）。正式签名通用包 `qyreader/QYReader-v3.26.0-20270101-translation-mixed-tts.apk`（38,304,262 字节，SHA256 `B023DCC4E9B2B365B9DD553B659569315A776E240C330F81441153E59C71C39E`），证书与历史版本一致。构建仍有 NDK 和 SDK XML 版本提示；未连接真机或模拟器运行验收。
 
 - 2027-01-01：GitHub Release v3.25.0 已公开并标记 Latest，基于提交 `b1925f8`（`origin/main` 已推送）；Android 通用正式签名包 `qyreader/QYReader-v3.25.0-20270101-reading-aids.apk`（38,278,610 字节，SHA256 `AA9915F3FDF73397E21579925C4E61D7689C4082D2698C1A08249186F4D0B8A4`）与释放附件一致。
 
@@ -1807,6 +1809,10 @@ qyreader/        APK 归档目录
   笔记编辑。回归：`selection_menu_test.dart`（六个动作）、
   `cross_page_selection_sheet_test.dart`（选中区间返回）。
 
+- **划词翻译与中英混排朗读（v3.26.0）**：
+  - **划词翻译**：`lib/features/reader/widgets/translation_sheet.dart` 的 `TranslationSheet` / `showTranslationSheet`；与「AI 书架助手」共用配置 `ai.shelf.url` / `ai.shelf.model` / `ai.shelf.key`（Key 在 secure storage），打开后按 `language_detect.dart:defaultTranslationTarget` 自动选择默认目标语言并立即翻译；支持中文 / 英文 / 日文 / 韩文切换、复制、重试与去配置引导。测试注入用 `sendOverride`。选区菜单为每个动作最多 5 个/行动态计算高度，别改回固定 114 高。
+  - **中英混排朗读**：`TtsSettings.mixedLanguage`（默认 true，旧设置缺字段也视为 true），`TtsSettingsSheet` 的 `tts-settings-mixed-language` 开关；`language_detect.dart:detectTextLanguage` 用「拉丁字母 > 汉字×3 才判为英文」的启发式（中文句夹英文术语仍读中文）。系统引擎在 `_applyLanguageForText` 按句 `setLanguage(zh-CN / en-US)`，仅当用户音色 locale 与目标语言一致时重新 `setVoice`，否则交给系统默认音色；关闭混读时回到用户音色语言。云端引擎 `_cloudVoiceFor(engine, text)` 按句选择预置音色（MiMo 中文如冰糖 → 英文 Mia；火山中文 → BV504_streaming），未知自定义音色保持原样；`_prefetchAhead` 必须逐句算 voice 再拼 cacheKey，缓存键含 voice。`splitSentences` 现在支持英文句点（排除小数 / 域名 / 常见缩写 / 单字母首字母），英文句也按句高亮与合成。
+
 ## 8. 对话变更记录
 
 - 2026-12-31（v3.23.0+287）：基于 `cowrie` 完整工作区（豆瓣封面、两轮精排、OPDS、书脊）完成 `flutter analyze`（0 issues）、全量 1018 项测试与干净通用 Release APK 构建，核验 Manifest/DEX/ABI/资源及正式签名 `CN=QYReader` 与 `+283`/`+286` 一致，并在临时隔离 Android 36 模拟器实测新装冷启动、`+283`/`+286` 覆盖升级冷启动、样书阅读及豆瓣封面入口无崩溃；归档至 `D:/Github/QYReader/qyreader/QYReader-v3.23.0-287-20261231-douban-typesetting-opds-spine.apk`（38,266,730 字节，SHA256 `39434F0FF87BD74E8FD36065E00D1FCC090F6E402FC777ED9D7F86B7B9C740BA`）。
@@ -2189,3 +2195,5 @@ qyreader/        APK 归档目录
 - 2027-01-01（v3.25.0+297）：新增滚动/分页切换、阅读尺、逐段聚焦与离线查词（本地词典导入/管理/选区查词），归档 `qyreader/QYReader-v3.25.0-20270101-reading-aids.apk`，验证覆盖安装与冷启动。
 
 - 2027-01-01：提交 v3.25.0 离线词典、滚动阅读、阅读尺与逐段聚焦改动（`b1925f8`）并推送 main；质量门禁 analyze 0 issues、1071 项测试通过；发布 GitHub Release v3.25.0 正式版并标记 Latest，核对附件摘要与标签指向提交一致。
+
+- 2027-01-01（v3.26.0+298）：实现划词翻译（选区菜单、复用 AI 模型配置、目标语言切换 / 复制 / 重试）与中英混排朗读（系统 TTS 语言切换与云端预置音色自动切换、英文句点切句、朗读设置开关），归档 `qyreader/QYReader-v3.26.0-20270101-translation-mixed-tts.apk`；analyze 0 issues、1086 项测试通过。

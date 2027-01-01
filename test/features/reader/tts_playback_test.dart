@@ -67,6 +67,7 @@ void main() {
 
   const MethodChannel channel = MethodChannel('flutter_tts');
   final List<String> spoken = <String>[];
+  final List<String> languages = <String>[];
   bool autoComplete = true;
 
   // ---- 通道桩：尽量贴近 flutter_tts 4.2.5 的 Android 实现 ----
@@ -102,6 +103,7 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     spoken.clear();
+    languages.clear();
     autoComplete = true;
     pending = 0;
     cancelOnStop = true;
@@ -152,7 +154,8 @@ void main() {
               }
               return 1;
             case 'setLanguage':
-              return 1; // zh-CN 可用
+              languages.add(call.arguments as String);
+              return 1; // zh-CN / en-US 可用
             case 'isLanguageAvailable':
               return true;
           }
@@ -220,6 +223,39 @@ void main() {
     await pumpLoop();
 
     expect(spoken.first, '第一句话。');
+  });
+
+  test('中英混排朗读：按句切换系统 TTS 语言并切回中文', () async {
+    final container = makeContainer();
+    await controller(container).start(
+      settings: const TtsSettings(),
+      bookId: 'b1',
+      bookTitle: '测试的书',
+      chapters: [_chapterOf('第一句话。Hello world. 第三句话。', 0)],
+      chapterIdx: 0,
+    );
+    await pumpLoop();
+
+    expect(spoken, ['第一句话。', 'Hello world.', '第三句话。']);
+    expect(languages, ['zh-CN', 'en-US', 'zh-CN']);
+    expect(container.read(ttsPlaybackProvider).status, TtsPlaybackStatus.idle);
+    expect(container.read(ttsPlaybackProvider).error, isNull);
+  });
+
+  test('关闭中英混排：英文句不切换系统语言', () async {
+    final container = makeContainer();
+    await controller(container).start(
+      settings: const TtsSettings(mixedLanguage: false),
+      bookId: 'b1',
+      bookTitle: '测试的书',
+      chapters: [_chapterOf('第一句话。Hello world. 第三句话。', 0)],
+      chapterIdx: 0,
+    );
+    await pumpLoop();
+
+    expect(spoken, ['第一句话。', 'Hello world.', '第三句话。']);
+    expect(languages, ['zh-CN']);
+    expect(container.read(ttsPlaybackProvider).status, TtsPlaybackStatus.idle);
   });
 
   test('章末自动续章：两章全读完并回调 finishedAll', () async {
@@ -407,6 +443,64 @@ void main() {
     expect(played, hasLength(3));
     expect(container.read(ttsPlaybackProvider).status, TtsPlaybackStatus.idle);
     expect(container.read(ttsPlaybackProvider).error, isNull);
+  });
+
+  test('中英混排朗读：MiMo 云端按句切换中文 / 英文音色', () async {
+    final requests = <String>[];
+    MimoVoicePlayer.debugPlayOverride = (wav) async {
+      await Future<void>.delayed(Duration.zero);
+      return true;
+    };
+    final container = makeContainer();
+    controller(container).debugInjectMimo(
+      client: _FakeMimoClient(requests),
+      apiKeyLoader: () async => 'test-key',
+    );
+    await controller(container).start(
+      settings: const TtsSettings(engine: kMimoTtsEngine, voiceName: '冰糖'),
+      bookId: 'b1',
+      bookTitle: '测试的书',
+      chapters: [_chapterOf('第一句话。Hello world. 第三句话。', 0)],
+      chapterIdx: 0,
+    );
+    await pumpLoop();
+
+    expect(requests, contains('冰糖|第一句话。'));
+    expect(requests, contains('Mia|Hello world.'));
+    expect(requests, contains('冰糖|第三句话。'));
+    expect(requests, isNot(contains('冰糖|Hello world.')));
+    expect(container.read(ttsPlaybackProvider).status, TtsPlaybackStatus.idle);
+    expect(container.read(ttsPlaybackProvider).error, isNull);
+  });
+
+  test('关闭中英混排：MiMo 云端全程使用所选音色', () async {
+    final requests = <String>[];
+    MimoVoicePlayer.debugPlayOverride = (wav) async {
+      await Future<void>.delayed(Duration.zero);
+      return true;
+    };
+    final container = makeContainer();
+    controller(container).debugInjectMimo(
+      client: _FakeMimoClient(requests),
+      apiKeyLoader: () async => 'test-key',
+    );
+    await controller(container).start(
+      settings: const TtsSettings(
+        engine: kMimoTtsEngine,
+        voiceName: '冰糖',
+        mixedLanguage: false,
+      ),
+      bookId: 'b1',
+      bookTitle: '测试的书',
+      chapters: [_chapterOf('第一句话。Hello world.', 0)],
+      chapterIdx: 0,
+    );
+    await pumpLoop();
+
+    expect(requests, contains('冰糖|第一句话。'));
+    expect(requests, contains('冰糖|Hello world.'));
+    expect(requests, isNot(contains('Mia|Hello world.')));
+    expect(container.read(ttsPlaybackProvider).status, TtsPlaybackStatus.idle);
   });
 
   test('云端引擎：切音色从当前句重新读', () async {
@@ -808,6 +902,52 @@ void main() {
 
       expect(requested, contains('第一句话。'));
       expect(played.length, 3);
+      expect(ctrl.state.status, TtsPlaybackStatus.idle);
+      expect(ctrl.state.error, isNull);
+    });
+
+    test('中英混排朗读：火山引擎按句切换中文 / 英文音色', () async {
+      final container = makeContainer();
+      final ctrl = controller(container);
+      final requested = <String>[];
+      final fakeClient = VolcengineTtsClient(
+        config: const VolcengineTtsConfig(appId: 'app', token: 'tok'),
+        post: (_, __, body) async {
+          final req = body['request'] as Map<String, dynamic>;
+          final audio = body['audio'] as Map<String, dynamic>;
+          requested.add('${audio['voice_type']}|${req['text']}');
+          return <String, dynamic>{
+            'code': 3000,
+            'message': 'Success',
+            'data': base64Encode(<int>[0x49, 0x44, 0x33, 1, 2, 3]),
+          };
+        },
+      );
+      MimoVoicePlayer.debugPlayOverride = (bytes) async {
+        await Future<void>.delayed(Duration.zero);
+        return true;
+      };
+      addTearDown(() => MimoVoicePlayer.debugPlayOverride = null);
+      ctrl.debugInjectVolcengine(
+        client: fakeClient,
+        configLoader: () async =>
+            const VolcengineTtsConfig(appId: 'app', token: 'tok'),
+      );
+
+      await ctrl.start(
+        settings: TtsSettings(
+          engine: kVolcengineTtsEngine,
+          voiceName: kVolcengineVoices.first.name,
+        ),
+        bookId: 'b1',
+        bookTitle: '书',
+        chapters: <NativeChapter>[_chapterOf('第一句话。Hello world.', 0)],
+        chapterIdx: 0,
+      );
+      await pumpLoop();
+
+      expect(requested, contains('${kVolcengineVoices.first.name}|第一句话。'));
+      expect(requested, contains('BV504_streaming|Hello world.'));
       expect(ctrl.state.status, TtsPlaybackStatus.idle);
       expect(ctrl.state.error, isNull);
     });

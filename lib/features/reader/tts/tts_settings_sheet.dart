@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/app_menu.dart';
 import '../../../core/widgets/app_sheet.dart';
+import '../../../core/widgets/app_switch.dart';
 import '../../../app/theme/reading_theme.dart';
 import '../reader_settings.dart';
 import 'audio_library.dart';
@@ -74,6 +75,7 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
     String? bgmId,
     bool clearBgm = false,
     double? bgmVolume,
+    bool? mixedLanguage,
   }) async {
     final s = ref.read(ttsSettingsControllerProvider);
     final nextEngine = clearEngine ? null : (engine ?? s.engine);
@@ -85,6 +87,7 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
       timerMinutes: timerMinutes ?? s.timerMinutes,
       bgmId: nextBgm,
       bgmVolume: nextVolume,
+      mixedLanguage: mixedLanguage ?? s.mixedLanguage,
     );
     await ref.read(ttsSettingsControllerProvider.notifier).update(next);
     // 朗读中改定时要立即生效（从现在起倒计时 / 取消），不能等下次开始朗读
@@ -211,6 +214,41 @@ class _TtsSettingsSheetState extends ConsumerState<TtsSettingsSheet> {
               ),
             ),
           ],
+          const SizedBox(height: 14),
+          // 中英混排自动切换语言 / 音色
+          Row(
+            children: [
+              SizedBox(
+                width: 56,
+                child: Text('混读', style: TextStyle(color: fg)),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('中英混排自动切换', style: TextStyle(color: fg, fontSize: 14)),
+                    const SizedBox(height: 2),
+                    Text(
+                      '按句识别中文 / 英文，自动切换语言与音色',
+                      style: TextStyle(
+                        color: fg.withValues(alpha: 0.5),
+                        fontSize: 11,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              AppSwitch(
+                key: const ValueKey('tts-settings-mixed-language'),
+                value: settings.mixedLanguage,
+                semanticLabel: '中英混排自动切换',
+                activeTrackColor: theme.accent,
+                onChanged: (v) => _patch(mixedLanguage: v),
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           // 定时停止
           Row(

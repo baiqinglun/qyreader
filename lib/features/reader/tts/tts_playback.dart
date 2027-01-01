@@ -28,6 +28,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../language_detect.dart';
 import '../native/native_chapter_source.dart';
 import '../native/native_tts_surface.dart' show splitSentences, TtsHighlight;
 import 'audio_library.dart';
@@ -389,8 +390,11 @@ class TtsPlayback extends _$TtsPlayback {
   /// 当前已切换到的 Android 引擎包名（null = 系统默认）。
   String? _activeEngine;
 
-  /// 当前引擎是否已经设过中文。
+  /// 当前引擎是否已经设过语言。
   bool _languageReady = false;
+
+  /// 当前系统引擎生效的语言标签（`zh-CN` / `en-US`）。
+  String? _activeLanguageTag;
 
   @override
   TtsPlaybackState build() {
@@ -509,7 +513,8 @@ class TtsPlayback extends _$TtsPlayback {
         }
       }
       _activeEngine = target;
-      _languageReady = await _selectChinese();
+      _languageReady = await _selectLanguage('zh-CN');
+      _activeLanguageTag = _languageReady ? 'zh-CN' : null;
     }
     _engineReady = _languageReady;
 
@@ -531,26 +536,76 @@ class TtsPlayback extends _$TtsPlayback {
     }
   }
 
-  Future<bool> _selectChinese() async {
+  Future<bool> _selectLanguage(String tag) async {
     try {
-      final ok = await _tts.setLanguage('zh-CN');
-      if (ok != null && ok != 0) return true;
-      return (await _tts.isLanguageAvailable('zh-CN')) == true;
+      final ok = await _tts.setLanguage(tag);
+      if (ok == true || (ok is num && ok != 0)) return true;
+      return (await _tts.isLanguageAvailable(tag)) == true;
     } catch (e) {
-      debugPrint('tts: setLanguage failed $e');
+      debugPrint('tts: setLanguage($tag) failed $e');
       return false;
     }
   }
 
-  Future<void> _applyVoice(TtsSettings settings) async {
+  Future<bool> _applyVoice(TtsSettings settings) async {
     final name = settings.voiceName;
     final locale = settings.voiceLocale;
-    if (name == null || locale == null) return;
+    if (name == null || locale == null) return false;
     try {
       await _tts.setVoice(<String, String>{'name': name, 'locale': locale});
+      _activeLanguageTag = _canonicalLanguageTag(locale);
+      return true;
     } catch (e) {
       debugPrint('tts: setVoice failed $e');
+      return false;
     }
+  }
+
+  /// 语言标签归一成 zh-CN / en-US；其他原样返回。
+  String? _canonicalLanguageTag(String? tag) {
+    final raw = tag?.trim().toLowerCase().replaceAll('_', '-');
+    if (raw == null || raw.isEmpty) return null;
+    final prefix = raw.split('-').first;
+    if (prefix == 'zh') return 'zh-CN';
+    if (prefix == 'en') return 'en-US';
+    return tag!.trim();
+  }
+
+  /// 中英混排朗读：按句识别语言并在系统引擎上切换 setLanguage。
+  ///
+  /// 用户选中的音色语言与目标语言一致时顺带重新 setVoice；否则交给
+  /// setLanguage 选择该语言的默认音色，避免把中文音色强加到英文句上。
+  Future<void> _applyLanguageForText(String text) async {
+    final settings = _settings;
+    final String? tag;
+    if (settings.mixedLanguage) {
+      tag = switch (detectTextLanguage(text)) {
+        TextLanguage.chinese => 'zh-CN',
+        TextLanguage.english => 'en-US',
+        TextLanguage.other => null,
+      };
+    } else {
+      // 关闭混读时回到用户所选音色的语言（没有选音色则用中文）。
+      tag = _canonicalLanguageTag(settings.voiceLocale) ?? 'zh-CN';
+    }
+    if (tag == null) return;
+    if (_languageReady &&
+        _languagePrefix(_activeLanguageTag) == _languagePrefix(tag)) {
+      return;
+    }
+    final ok = await _selectLanguage(tag);
+    if (!ok) return;
+    _languageReady = true;
+    _activeLanguageTag = tag;
+    if (_languagePrefix(settings.voiceLocale) == _languagePrefix(tag)) {
+      await _applyVoice(settings);
+    }
+  }
+
+  String _languagePrefix(String? tag) {
+    final raw = tag?.trim().toLowerCase().replaceAll('_', '-');
+    if (raw == null || raw.isEmpty) return '';
+    return raw.split('-').first;
   }
 
   /// 已安装的 Android 朗读引擎（Windows / iOS 返回空）+ 云端入口（MiMo / 火山引擎）。
@@ -587,7 +642,8 @@ class TtsPlayback extends _$TtsPlayback {
       if (target != null && target != _activeEngine) {
         await _tts.setEngine(target);
         _activeEngine = target;
-        _languageReady = await _selectChinese();
+        _languageReady = await _selectLanguage('zh-CN');
+        _activeLanguageTag = _languageReady ? 'zh-CN' : null;
       }
       final raw = await _tts.getVoices;
       if (raw is! List) return const [];
@@ -1058,6 +1114,7 @@ class TtsPlayback extends _$TtsPlayback {
     _speakError = null;
     _activeEngine = null;
     _languageReady = false;
+    _activeLanguageTag = null;
     final ready = await _ensureEngine(_settings);
     // 引擎起不来（系统语音缺失等）：作为这一句的失败原因交给重试 / 报错
     if (!ready && _speakError == null) {
@@ -1137,6 +1194,8 @@ class TtsPlayback extends _$TtsPlayback {
     if (isCloudTtsEngine(_settings.engine)) {
       return _speakCloud(text, epoch, sentenceIndex);
     }
+    await _applyLanguageForText(text);
+    if (epoch != _epoch) return false;
     final done = Completer<bool>();
     _utterance = done;
     _utteranceStarted = false;
@@ -1174,17 +1233,52 @@ class TtsPlayback extends _$TtsPlayback {
     _speakWatchdog = null;
   }
 
-  String _cloudVoiceFor(String? engine) {
+  /// 云端引擎按当前句语言选择音色。
+  ///
+  /// 中英混排开启时：已知中文音色遇到英文句切到预置英文音色，已知英文
+  /// 音色遇到中文句切回预置中文音色；自定义 / 未知音色保持原样。
+  String _cloudVoiceFor(String engine, String text) {
     if (isVolcengineEngine(engine)) {
-      final v = _settings.voiceName;
-      if (v != null &&
-          v.isNotEmpty &&
-          !kMimoVoices.any((e) => e.name == v)) {
-        return v;
+      final configured = _settings.voiceName;
+      final v = (configured == null || configured.isEmpty)
+          ? kVolcengineVoices.first.name
+          : configured;
+      if (!_settings.mixedLanguage) return v;
+      final zh = kVolcengineVoices
+          .where((e) => e.locale == '中文')
+          .map((e) => e.name)
+          .toSet();
+      final en = kVolcengineVoices
+          .where((e) => e.locale == '英文')
+          .map((e) => e.name)
+          .toSet();
+      switch (detectTextLanguage(text)) {
+        case TextLanguage.english:
+          return zh.contains(v) ? en.first : v;
+        case TextLanguage.chinese:
+          return en.contains(v) ? zh.first : v;
+        case TextLanguage.other:
+          return v;
       }
-      return kVolcengineVoices.first.name;
     }
-    return _settings.voiceName ?? 'mimo_default';
+    final configured = _settings.voiceName ?? 'mimo_default';
+    if (!_settings.mixedLanguage) return configured;
+    final zh = kMimoVoices
+        .where((e) => e.locale == '中文')
+        .map((e) => e.name)
+        .toSet();
+    final en = kMimoVoices
+        .where((e) => e.locale == '英文')
+        .map((e) => e.name)
+        .toSet();
+    switch (detectTextLanguage(text)) {
+      case TextLanguage.english:
+        return zh.contains(configured) ? 'Mia' : configured;
+      case TextLanguage.chinese:
+        return en.contains(configured) ? '冰糖' : configured;
+      case TextLanguage.other:
+        return configured;
+    }
   }
 
   Future<Uint8List> _synthesizeCloud(
@@ -1219,7 +1313,7 @@ class TtsPlayback extends _$TtsPlayback {
           : '小米 MiMo 未就绪：请先在听书页配置 API Key';
       return false;
     }
-    final voice = _cloudVoiceFor(engine);
+    final voice = _cloudVoiceFor(engine, text);
     final stylePrompt = isMimoEngine(engine)
         ? effectiveTtsStylePrompt(_settings.stylePrompt)
         : null;
@@ -1272,7 +1366,6 @@ class TtsPlayback extends _$TtsPlayback {
       _prefetchAhead(
         epoch,
         engine,
-        voice,
         sentenceIndex + 1,
         stylePrompt: stylePrompt,
       );
@@ -1290,13 +1383,13 @@ class TtsPlayback extends _$TtsPlayback {
   void _prefetchAhead(
     int epoch,
     String engine,
-    String voice,
     int fromIndex, {
     String? stylePrompt,
   }) {
     final until = (fromIndex + 2).clamp(0, _segments.length);
     for (var i = fromIndex.clamp(0, _segments.length); i < until; i++) {
       final text = _segments[i].text;
+      final voice = _cloudVoiceFor(engine, text);
       final key = '$engine:$voice:${stylePrompt ?? ''}:$text';
       if (_mimoCache.containsKey(key) || _mimoPrefetching.containsKey(key)) {
         continue;

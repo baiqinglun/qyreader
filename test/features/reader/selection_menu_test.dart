@@ -198,4 +198,62 @@ void main() {
     await tester.pump();
     expect(lookup, 1);
   });
+
+  testWidgets('传入 onTranslate 时显示「翻译」并回调；全部动作两行不溢出', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var translated = 0;
+    var lookedUp = 0;
+    var asked = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              SelectionMenu(
+                rect: const SelectionRect(
+                  left: 20,
+                  top: 300,
+                  width: 1,
+                  height: 1,
+                ),
+                theme: ReadingTheme.paper,
+                onCopy: () {},
+                onUnderline: () {},
+                onHighlight: () {},
+                onNote: () {},
+                onListen: () {},
+                onAskAi: () => asked++,
+                onLocateNote: () {},
+                onLookup: () => lookedUp++,
+                onTranslate: () => translated++,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    for (final label in [
+      '复制',
+      '查词',
+      '翻译',
+      '划线',
+      '高亮',
+      '笔记',
+      '定位',
+      '从此听',
+      '问AI',
+    ]) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('翻译'));
+    await tester.tap(find.text('问AI'));
+    await tester.tap(find.text('查词'));
+    await tester.pump();
+    expect(translated, 1);
+    expect(asked, 1);
+    expect(lookedUp, 1);
+  });
 }

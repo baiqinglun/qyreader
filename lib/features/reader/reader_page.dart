@@ -70,6 +70,7 @@ import 'widgets/note_editor_sheet.dart';
 import 'tts/tts_playback.dart';
 import 'tts/tts_settings.dart';
 import 'widgets/selection_menu.dart';
+import 'widgets/translation_sheet.dart';
 import 'widgets/margin_editor_overlay.dart';
 import 'widgets/manual_locate_bar.dart';
 import 'widgets/tts_sheet.dart';
@@ -2721,6 +2722,18 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     await showDictionaryLookupSheet(context, query: text, theme: _theme);
   }
 
+  /// 选区菜单「翻译」：打开划词翻译面板（复用 AI 模型配置）。
+  Future<void> _translateFromSelection() async {
+    final text = _selection?.text.trim() ?? '';
+    _dismissAnnotationUi();
+    if (text.isEmpty || !mounted) return;
+    await showTranslationSheet(
+      context,
+      theme: _theme,
+      selectedText: text,
+    );
+  }
+
   ReadingTheme get _theme => ref.read(readingSettingsControllerProvider).theme;
 
   // ---- build ----
@@ -3211,6 +3224,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                     onListen: _listenFromSelection,
                     onAskAi: _askAiFromSelection,
                     onLookup: _lookupFromSelection,
+                    onTranslate: _translateFromSelection,
                     // 未定位笔记只能绑定到单章选区。
                     onLocateNote:
                         _nativeSelection?.spansChapters == true ||

@@ -5,8 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:qy_reader/features/reader/native/native_tts_surface.dart';
 
 void main() {
-  List<String> texts(String s) =>
-      splitSentences(s).map((e) => e.text).toList();
+  List<String> texts(String s) => splitSentences(s).map((e) => e.text).toList();
 
   test('半角引号：闭合引号并回本句', () {
     expect(texts('你说："很好吃。"'), ['你说："很好吃。"']);
@@ -36,5 +35,34 @@ void main() {
     expect(segs, hasLength(1));
     expect(segs.single.start, 0);
     expect(segs.single.end, '你说："很好吃。"'.length);
+  });
+
+  test('英文句子按句点切分，中英混排各自成句', () {
+    expect(texts('Hello world. How are you?'), [
+      'Hello world.',
+      'How are you?',
+    ]);
+    expect(texts('第一句话。Hello world. 第三句话。'), [
+      '第一句话。',
+      'Hello world.',
+      '第三句话。',
+    ]);
+    expect(texts('"Hello." She smiled.'), ['"Hello."', 'She smiled.']);
+  });
+
+  test('英文句点不误切小数、域名、缩写与首字母', () {
+    expect(texts('Pi is 3.14 today. Next sentence.'), [
+      'Pi is 3.14 today.',
+      'Next sentence.',
+    ]);
+    expect(texts('Visit example.com for details. Thanks.'), [
+      'Visit example.com for details.',
+      'Thanks.',
+    ]);
+    expect(texts('Mr. Smith met Dr. Li. They talked.'), [
+      'Mr. Smith met Dr. Li.',
+      'They talked.',
+    ]);
+    expect(texts('Use e.g. apples. Done.'), ['Use e.g. apples.', 'Done.']);
   });
 }

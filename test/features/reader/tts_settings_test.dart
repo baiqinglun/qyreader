@@ -15,6 +15,7 @@ void main() {
       timerMinutes: 15,
       bgmId: 'builtin-rain',
       bgmVolume: 0.4,
+      mixedLanguage: false,
     );
     final back = ttsSettingsFromMap(ttsSettingsToMap(s));
     expect(back.rate, 1.5);
@@ -24,6 +25,7 @@ void main() {
     expect(back.timerMinutes, 15);
     expect(back.bgmId, 'builtin-rain');
     expect(back.bgmVolume, 0.4);
+    expect(back.mixedLanguage, isFalse);
 
     const withPrompt = TtsSettings(stylePrompt: '平缓讲故事');
     expect(
@@ -53,5 +55,8 @@ void main() {
     expect(ttsSettingsFromMap({}).bgmVolume, 0.3);
     expect(ttsSettingsFromMap({'bgmVolume': 5}).bgmVolume, 1.0);
     expect(ttsSettingsFromMap({'bgmVolume': -1}).bgmVolume, 0.0);
+    // 中英混排朗读默认开启；旧设置缺字段也按开启处理
+    expect(ttsSettingsFromMap({}).mixedLanguage, isTrue);
+    expect(ttsSettingsFromMap({'mixedLanguage': false}).mixedLanguage, isFalse);
   });
 }

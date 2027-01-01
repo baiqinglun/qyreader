@@ -1,4 +1,6 @@
-/// 选区标注菜单：复制 / 划线 / 高亮 / 笔记 /（定位未定位笔记）/ 从此听 / 跨页。
+/// 选区标注菜单：复制 / 查词 / 翻译 / 划线 / 高亮 / 笔记 / 从此听 / 问 AI。
+///
+/// 动作多于一行时自动折成两行（每行 5 个），避免窄屏挤压或溢出。
 library;
 
 import 'package:flutter/material.dart';
@@ -41,6 +43,7 @@ class SelectionMenu extends StatefulWidget {
     required this.onListen,
     this.onAskAi,
     this.onLookup,
+    this.onTranslate,
     this.selectedColor = AnnotationColor.yellow,
     this.onColorSelected,
     this.onLocateNote,
@@ -80,6 +83,9 @@ class SelectionMenu extends StatefulWidget {
   /// 离线查词。
   final VoidCallback? onLookup;
 
+  /// 划词翻译。
+  final VoidCallback? onTranslate;
+
   /// 把当前选区设成某条未定位笔记的位置（有未定位笔记时才显示）。
   final VoidCallback? onLocateNote;
 
@@ -106,15 +112,64 @@ class _SelectionMenuState extends State<SelectionMenu> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    const menuHeight = 114.0;
     const margin = 10.0;
-    // 有「定位」或「问AI」时适当加宽；窄屏夹到左右各留 10。
-    final baseWidth =
-        270.0 +
-        (widget.onLocateNote != null ? 40.0 : 0.0) +
-        (widget.onAskAi != null ? 42.0 : 0.0) +
-        (widget.onLookup != null ? 42.0 : 0.0);
-    final menuWidth = baseWidth.clamp(0.0, size.width - margin * 2).toDouble();
+    final actions = <_MenuActionData>[
+      _MenuActionData(
+        icon: Icons.copy_rounded,
+        label: '复制',
+        onTap: widget.onCopy,
+      ),
+      if (widget.onLookup != null)
+        _MenuActionData(
+          icon: Icons.menu_book_rounded,
+          label: '查词',
+          onTap: widget.onLookup!,
+        ),
+      if (widget.onTranslate != null)
+        _MenuActionData(
+          icon: Icons.translate_rounded,
+          label: '翻译',
+          onTap: widget.onTranslate!,
+        ),
+      _MenuActionData(
+        icon: Icons.format_underlined,
+        label: '划线',
+        onTap: widget.onUnderline,
+      ),
+      _MenuActionData(
+        icon: Icons.border_color_outlined,
+        label: '高亮',
+        onTap: widget.onHighlight,
+      ),
+      _MenuActionData(
+        icon: Icons.edit_note_rounded,
+        label: '笔记',
+        onTap: widget.onNote,
+      ),
+      if (widget.onLocateNote != null)
+        _MenuActionData(
+          icon: Icons.bookmark_added_outlined,
+          label: '定位',
+          onTap: widget.onLocateNote!,
+        ),
+      _MenuActionData(
+        icon: Icons.headphones_rounded,
+        label: '从此听',
+        onTap: widget.onListen,
+      ),
+      if (widget.onAskAi != null)
+        _MenuActionData(
+          icon: Icons.auto_awesome_outlined,
+          label: '问AI',
+          onTap: widget.onAskAi!,
+        ),
+    ];
+    const perRow = 5;
+    const actionRowHeight = 56.0;
+    final rows = (actions.length / perRow).ceil();
+    // 12 = 上下内边距，2 = 1px 描边（Container 会把边框计入内部留白）。
+    final menuHeight = 14.0 + 30.0 + 6.0 + rows * actionRowHeight;
+    final menuWidth = 270.0.clamp(0.0, size.width - margin * 2).toDouble();
     // 优先放选区上方，放不下放下方；水平方向钳制在屏内。
     final placeAbove = widget.rect.top > menuHeight + margin + 8;
     final top = placeAbove
@@ -190,59 +245,33 @@ class _SelectionMenuState extends State<SelectionMenu> {
                 thickness: 0.5,
                 color: fg.withValues(alpha: 0.08),
               ),
-              Expanded(
-                child: Row(
+              SizedBox(
+                height: rows * actionRowHeight,
+                child: Column(
                   children: [
-                    _MenuAction(
-                      icon: Icons.copy_rounded,
-                      label: '复制',
-                      color: fg,
-                      onTap: widget.onCopy,
-                    ),
-                    if (widget.onLookup != null)
-                      _MenuAction(
-                        icon: Icons.menu_book_rounded,
-                        label: '查词',
-                        color: fg,
-                        onTap: widget.onLookup!,
-                      ),
-                    _MenuAction(
-                      icon: Icons.format_underlined,
-                      label: '划线',
-                      color: fg,
-                      onTap: widget.onUnderline,
-                    ),
-                    _MenuAction(
-                      icon: Icons.border_color_outlined,
-                      label: '高亮',
-                      color: fg,
-                      onTap: widget.onHighlight,
-                    ),
-                    _MenuAction(
-                      icon: Icons.edit_note_rounded,
-                      label: '笔记',
-                      color: fg,
-                      onTap: widget.onNote,
-                    ),
-                    if (widget.onLocateNote != null)
-                      _MenuAction(
-                        icon: Icons.bookmark_added_outlined,
-                        label: '定位',
-                        color: fg,
-                        onTap: widget.onLocateNote!,
-                      ),
-                    _MenuAction(
-                      icon: Icons.headphones_rounded,
-                      label: '从此听',
-                      color: fg,
-                      onTap: widget.onListen,
-                    ),
-                    if (widget.onAskAi != null)
-                      _MenuAction(
-                        icon: Icons.auto_awesome_outlined,
-                        label: '问AI',
-                        color: fg,
-                        onTap: widget.onAskAi!,
+                    for (var row = 0; row < rows; row++)
+                      SizedBox(
+                        height: actionRowHeight,
+                        child: Row(
+                          children: [
+                            for (var col = 0; col < perRow; col++)
+                              Expanded(
+                                child: () {
+                                  final index = row * perRow + col;
+                                  if (index >= actions.length) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final action = actions[index];
+                                  return _MenuAction(
+                                    icon: action.icon,
+                                    label: action.label,
+                                    color: fg,
+                                    onTap: action.onTap,
+                                  );
+                                }(),
+                              ),
+                          ],
+                        ),
                       ),
                   ],
                 ),
@@ -253,6 +282,18 @@ class _SelectionMenuState extends State<SelectionMenu> {
       ),
     );
   }
+}
+
+class _MenuActionData {
+  const _MenuActionData({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
 }
 
 class _MenuAction extends StatelessWidget {
@@ -270,23 +311,21 @@ class _MenuAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 22, color: color),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: color, fontSize: 11, height: 1.1),
-            ),
-          ],
-        ),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 22, color: color),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: color, fontSize: 11, height: 1.1),
+          ),
+        ],
       ),
     );
   }
