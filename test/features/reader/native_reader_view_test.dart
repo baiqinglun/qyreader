@@ -164,8 +164,8 @@ void main() {
       fallbackText: '',
     );
     Finder findBodyLine() => find.byWidgetPredicate(
-          (w) => w.runtimeType.toString() == '_BodyFontLine',
-        );
+      (w) => w.runtimeType.toString() == '_BodyFontLine',
+    );
 
     await tester.pumpWidget(
       _host(
@@ -1712,5 +1712,104 @@ void _previewCommitTests() {
 
     expect(positions.last.chapterIndex, 2);
     expect(positions.last.page, 1);
+  });
+
+  testWidgets('滚动模式：纵向视口可上下滚动，点击正文切换菜单', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final centerTaps = <int>[];
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [_chapter()],
+          settings: const ReadingSettings(
+            fontSize: 18,
+            lineHeight: 1.7,
+            flow: ReadingFlow.scrolled,
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          theme: ReadingTheme.paper,
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () => centerTaps.add(1),
+        ),
+      ),
+    );
+    final state = tester.state<NativeReaderViewState>(
+      find.byType(NativeReaderView),
+    );
+    await _pumpUntil(tester, () => !state.debugReflowActive);
+    await tester.pumpAndSettle();
+
+    final viewport = tester.widget<Viewport>(find.byType(Viewport).first);
+    expect(viewport.axisDirection, AxisDirection.down);
+    final positions = tester
+        .stateList<ScrollableState>(find.byType(Scrollable))
+        .map((s) => s.position)
+        .where((p) => p.axis == Axis.vertical)
+        .toList();
+    expect(positions, isNotEmpty);
+    final pos = positions.first;
+    final before = pos.pixels;
+    await tester.dragFrom(const Offset(200, 600), const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(pos.pixels, greaterThan(before + 1));
+    expect(tester.takeException(), isNull);
+
+    await tester.tapAt(const Offset(195, 420));
+    await tester.pump();
+    expect(centerTaps, isNotEmpty);
+  });
+
+  testWidgets('阅读尺与逐段聚焦遮罩按设置显示', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [_chapter()],
+          settings: const ReadingSettings(
+            fontSize: 18,
+            lineHeight: 1.7,
+            readingRuler: true,
+            paragraphFocus: true,
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          theme: ReadingTheme.paper,
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: (_) {},
+          onCenterTap: () {},
+        ),
+      ),
+    );
+    final state = tester.state<NativeReaderViewState>(
+      find.byType(NativeReaderView),
+    );
+    await _pumpUntil(tester, () => !state.debugReflowActive);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('reading-ruler')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('paragraph-focus-overlay')),
+      findsOneWidget,
+    );
+    final beforeTop = tester
+        .getTopLeft(find.byKey(const ValueKey('reading-ruler')))
+        .dy;
+    final gesture = await tester.startGesture(const Offset(120, 300));
+    await tester.pump();
+    await gesture.moveTo(const Offset(120, 560));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    final afterTop = tester
+        .getTopLeft(find.byKey(const ValueKey('reading-ruler')))
+        .dy;
+    expect(afterTop, isNot(closeTo(beforeTop, 0.5)));
+    expect(tester.takeException(), isNull);
   });
 }

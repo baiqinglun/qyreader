@@ -47,6 +47,8 @@ void main() {
     expect(find.text('背景'), findsOneWidget);
     expect(find.text('听书音频'), findsOneWidget);
     expect(find.byKey(const ValueKey('settings-audio')), findsOneWidget);
+    expect(find.text('离线词典'), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-dictionary')), findsOneWidget);
 
     // 管理：我的阅读 / 笔记回顾 / 标签 / 分类 / 作者管理 / 重复书籍整理
     expect(find.text('我的阅读'), findsOneWidget);

@@ -159,4 +159,43 @@ void main() {
     await tester.pump();
     expect(asked, 1);
   });
+
+  testWidgets('传入 onLookup 时显示「查词」并回调，窄屏不溢出', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var lookup = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Stack(
+            children: [
+              SelectionMenu(
+                rect: const SelectionRect(
+                  left: 20,
+                  top: 300,
+                  width: 1,
+                  height: 1,
+                ),
+                theme: ReadingTheme.paper,
+                onCopy: () {},
+                onUnderline: () {},
+                onHighlight: () {},
+                onNote: () {},
+                onListen: () {},
+                onAskAi: () {},
+                onLocateNote: () {},
+                onLookup: () => lookup++,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.text('查词'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('查词'));
+    await tester.pump();
+    expect(lookup, 1);
+  });
 }

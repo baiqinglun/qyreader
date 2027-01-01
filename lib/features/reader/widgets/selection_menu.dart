@@ -40,6 +40,7 @@ class SelectionMenu extends StatefulWidget {
     required this.onNote,
     required this.onListen,
     this.onAskAi,
+    this.onLookup,
     this.selectedColor = AnnotationColor.yellow,
     this.onColorSelected,
     this.onLocateNote,
@@ -76,6 +77,9 @@ class SelectionMenu extends StatefulWidget {
   /// 针对选区向 AI 提问。
   final VoidCallback? onAskAi;
 
+  /// 离线查词。
+  final VoidCallback? onLookup;
+
   /// 把当前选区设成某条未定位笔记的位置（有未定位笔记时才显示）。
   final VoidCallback? onLocateNote;
 
@@ -108,14 +112,16 @@ class _SelectionMenuState extends State<SelectionMenu> {
     final baseWidth =
         270.0 +
         (widget.onLocateNote != null ? 40.0 : 0.0) +
-        (widget.onAskAi != null ? 42.0 : 0.0);
-    final menuWidth = baseWidth
-        .clamp(0.0, size.width - margin * 2)
-        .toDouble();
+        (widget.onAskAi != null ? 42.0 : 0.0) +
+        (widget.onLookup != null ? 42.0 : 0.0);
+    final menuWidth = baseWidth.clamp(0.0, size.width - margin * 2).toDouble();
     // 优先放选区上方，放不下放下方；水平方向钳制在屏内。
     final placeAbove = widget.rect.top > menuHeight + margin + 8;
     final top = placeAbove
-        ? (widget.rect.top - menuHeight - 10).clamp(0.0, size.height - menuHeight)
+        ? (widget.rect.top - menuHeight - 10).clamp(
+            0.0,
+            size.height - menuHeight,
+          )
         : (widget.rect.top + widget.rect.height + 10).clamp(
             0.0,
             size.height - menuHeight,
@@ -193,6 +199,13 @@ class _SelectionMenuState extends State<SelectionMenu> {
                       color: fg,
                       onTap: widget.onCopy,
                     ),
+                    if (widget.onLookup != null)
+                      _MenuAction(
+                        icon: Icons.menu_book_rounded,
+                        label: '查词',
+                        color: fg,
+                        onTap: widget.onLookup!,
+                      ),
                     _MenuAction(
                       icon: Icons.format_underlined,
                       label: '划线',

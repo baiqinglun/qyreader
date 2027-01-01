@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.24.8+296`（versionName 3.24.8 / versionCode 296），定义在 `pubspec.yaml` |
+| 当前版本 | `3.25.0+297`（versionName 3.25.0 / versionCode 297），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,8 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2027-01-01（v3.25.0+297）：新增阅读体验第一优先级能力：① **滚动阅读**：原生阅读面支持 `ReadingFlow.scrolled`，纵向连续滚动分页页块，保留章节切换/进度/TTS/标注坐标，排版面板「页面」页签恢复「阅读模式（分页 / 滚动）」选择；② **阅读辅助**：新增 `readingRuler`（阅读尺，跟随手指/鼠标的横向标尺）与 `paragraphFocus`（逐段聚焦，点击段落切换焦点、淡化其余内容），排版面板「正文」页签新增开关并随设置/主题快照序列化；③ **离线查词**：新增 `features/dictionary/`，支持导入 JSON / TSV / CSV （兼容新华字典 `word.json` / `ci.json`）离线词典，选区菜单新增「查词」，查词面板按精确 / 前缀 / 包含查询并展示拼音与释义，设置 → 资源新增「离线词典」管理页。`flutter analyze --no-pub` 0 issues，全量 1071 项测试通过（新增离线词典解析/持久化/面板、滚动模式、阅读尺/逐段聚焦、选区查词与排版面板回归）。正式签名通用包 `qyreader/QYReader-v3.25.0-20270101-reading-aids.apk`（38,278,610 字节，SHA256 `AA9915F3FDF73397E21579925C4E61D7689C4082D2698C1A08249186F4D0B8A4`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
 
 - 2027-01-01：GitHub Release v3.24.8 已公开并标记 Latest，基于提交 `9253a96`（`origin/main` 已推送）；Android 通用正式签名包 `qyreader/QYReader-v3.24.8-20270101-sheet-polish.apk`（38,183,358 字节，SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`）与释放附件一致。
 
@@ -2181,3 +2183,5 @@ qyreader/        APK 归档目录
 - 2027-01-01：更新 README，刷新版本 / 下载归档 / 测试数并补充「弹窗与界面统一 / 界面与弹层统一」说明；仅文档更新，未递增版本，同版重建与归档一致（SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`）。
 
 - 2027-01-01：提交 v3.24.1 – v3.24.8 界面与弹层统一改动（`9253a96`）并推送 main；质量门禁 analyze 0 issues、1059 项测试通过；发布 GitHub Release v3.24.8 正式版并标记 Latest，核对附件摘要与标签指向提交一致。
+
+- 2027-01-01（v3.25.0+297）：新增滚动/分页切换、阅读尺、逐段聚焦与离线查词（本地词典导入/管理/选区查词），归档 `qyreader/QYReader-v3.25.0-20270101-reading-aids.apk`，验证覆盖安装与冷启动。

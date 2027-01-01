@@ -47,6 +47,7 @@ import 'reader_asset_server.dart';
 import 'reader_assets.dart';
 import 'reader_boot.dart';
 import 'widgets/cloud_download_dialog.dart';
+import '../dictionary/dictionary_lookup_sheet.dart';
 import 'page_turn_sound_player.dart';
 import '../../features/home/widgets/global_tts_bar.dart';
 import 'reader_bridge_events.dart';
@@ -2712,6 +2713,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
     );
   }
 
+  /// 选区菜单「查词」：打开离线词典面板。
+  Future<void> _lookupFromSelection() async {
+    final text = _selection?.text.trim() ?? '';
+    _dismissAnnotationUi();
+    if (text.isEmpty || !mounted) return;
+    await showDictionaryLookupSheet(context, query: text, theme: _theme);
+  }
+
   ReadingTheme get _theme => ref.read(readingSettingsControllerProvider).theme;
 
   // ---- build ----
@@ -3201,6 +3210,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                     ),
                     onListen: _listenFromSelection,
                     onAskAi: _askAiFromSelection,
+                    onLookup: _lookupFromSelection,
                     // 未定位笔记只能绑定到单章选区。
                     onLocateNote:
                         _nativeSelection?.spansChapters == true ||

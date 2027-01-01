@@ -28,6 +28,7 @@ import '../../app/router.dart'
         kBackgroundsPath,
         kBookReviewsPath,
         kCachePath,
+        kDictionaryPath,
         kCategoriesPath,
         kDuplicatesPath,
         kMyReadingPath,
@@ -88,6 +89,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           Icons.library_music_outlined,
           () => context.push(kAudioPath),
           key: const ValueKey('settings-audio'),
+        ),
+        _Setting(
+          '离线词典',
+          Icons.menu_book_outlined,
+          () => context.push(kDictionaryPath),
+          key: const ValueKey('settings-dictionary'),
         ),
       ],
       '管理': [

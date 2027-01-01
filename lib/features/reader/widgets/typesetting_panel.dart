@@ -338,6 +338,24 @@ class TypesettingPanel extends ConsumerWidget {
                           selected: settings.bodyIndent,
                           onSelect: (v) => controller.patch(bodyIndent: v),
                         ),
+                        _SwitchRow(
+                          key: const ValueKey('typeset-reading-ruler'),
+                          label: '阅读尺',
+                          hint: '显示横向阅读标尺，手指拖动跟随',
+                          fg: fg,
+                          accent: settings.theme.accent,
+                          value: settings.readingRuler,
+                          onChanged: (v) => controller.patch(readingRuler: v),
+                        ),
+                        _SwitchRow(
+                          key: const ValueKey('typeset-paragraph-focus'),
+                          label: '逐段聚焦',
+                          hint: '淡化其他段落；点击正文段落切换焦点',
+                          fg: fg,
+                          accent: settings.theme.accent,
+                          value: settings.paragraphFocus,
+                          onChanged: (v) => controller.patch(paragraphFocus: v),
+                        ),
                         const SizedBox(height: 4),
                         _SectionTitle('边距', fg: fg),
                         _MarginEntry(
@@ -516,6 +534,17 @@ class TypesettingPanel extends ConsumerWidget {
                     _tab(
                       fg,
                       children: [
+                        _SelectRow<ReadingFlow>(
+                          key: const ValueKey('typeset-flow'),
+                          label: '阅读模式',
+                          fg: fg,
+                          bg: bg,
+                          options: {
+                            for (final f in ReadingFlow.values) f: f.label,
+                          },
+                          selected: settings.flow,
+                          onSelect: (v) => controller.patch(flow: v),
+                        ),
                         _SelectRow<bool>(
                           label: '单双页',
                           fg: fg,
@@ -578,8 +607,6 @@ class TypesettingPanel extends ConsumerWidget {
                           onSelect: (v) => controller.patch(progressScope: v),
                         ),
                         const SizedBox(height: 12),
-                        // 「排版：分页/滚动」选择器已移除——原生阅读面只实现
-                        // 了分页，滚动选了没反应，留着只会误导。
                         // 精排是每本书自己的属性：开关读写当前这本书的书籍行
                         // （`Book.preciseTypesetting`），不写全局设置——所以换
                         // 主题、换书都不会带走它。没传书时只读。
@@ -1262,6 +1289,7 @@ class _SwitchRow extends StatelessWidget {
 /// 一个页签里选项一多就变成「一堆小胶囊」，还看不出哪个是当前值。
 class _SelectRow<T> extends ConsumerWidget {
   const _SelectRow({
+    super.key,
     required this.label,
     required this.fg,
     required this.bg,

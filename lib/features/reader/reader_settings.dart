@@ -405,6 +405,12 @@ abstract class ReadingSettings with _$ReadingSettings {
     /// 单双页：开 = 每屏左右两页（书本摊开）。
     @Default(false) bool doublePage,
 
+    /// 阅读尺：在正文上显示跟随手指的横向标尺。
+    @Default(false) bool readingRuler,
+
+    /// 逐段聚焦：淡化非当前段落，点段落切换焦点。
+    @Default(false) bool paragraphFocus,
+
     // ---------- 页眉 ----------
 
     /// 页眉左槽内容。
@@ -486,6 +492,8 @@ extension ReadingSettingsJson on ReadingSettings {
     'headingMarginTop': headingMarginTop,
     'headingMarginBottom': headingMarginBottom,
     'doublePage': doublePage,
+    'readingRuler': readingRuler,
+    'paragraphFocus': paragraphFocus,
     'headerLeft': headerLeft.name,
     'headerCenter': headerCenter.name,
     'headerRight': headerRight.name,
@@ -623,6 +631,8 @@ ReadingSettings readingSettingsFromMap(Map<String, dynamic> json) {
       12,
     ),
     doublePage: json['doublePage'] == true,
+    readingRuler: json['readingRuler'] == true,
+    paragraphFocus: json['paragraphFocus'] == true,
     headerLeft: _enumOf(
       RunningContent.values,
       json['headerLeft'],
@@ -786,6 +796,8 @@ class ReadingSettingsController extends _$ReadingSettingsController {
     double? headingMarginTop,
     double? headingMarginBottom,
     bool? doublePage,
+    bool? readingRuler,
+    bool? paragraphFocus,
     RunningContent? headerLeft,
     RunningContent? headerCenter,
     RunningContent? headerRight,
@@ -854,6 +866,12 @@ class ReadingSettingsController extends _$ReadingSettingsController {
       next = next.copyWith(headingMarginBottom: headingMarginBottom);
     }
     if (doublePage != null) next = next.copyWith(doublePage: doublePage);
+    if (readingRuler != null) {
+      next = next.copyWith(readingRuler: readingRuler);
+    }
+    if (paragraphFocus != null) {
+      next = next.copyWith(paragraphFocus: paragraphFocus);
+    }
     if (headerLeft != null) next = next.copyWith(headerLeft: headerLeft);
     if (headerCenter != null) next = next.copyWith(headerCenter: headerCenter);
     if (headerRight != null) next = next.copyWith(headerRight: headerRight);

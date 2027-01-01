@@ -185,6 +185,53 @@ void main() {
     );
   });
 
+  testWidgets('页面页签可选滚动模式，正文页签可开关阅读尺与逐段聚焦', (tester) async {
+    final container = await _pumpPanel(tester);
+
+    await tester.tap(find.text('页面'));
+    await tester.pumpAndSettle();
+    await _pick(
+      tester,
+      find.byType(DropdownButton<ReadingFlow>),
+      ReadingFlow.scrolled.label,
+    );
+    expect(
+      container.read(readingSettingsControllerProvider).flow,
+      ReadingFlow.scrolled,
+    );
+
+    await tester.tap(find.text('正文'));
+    await tester.pumpAndSettle();
+    Future<void> toggle(Key key) async {
+      final finder = find.byKey(key);
+      await tester.scrollUntilVisible(
+        finder,
+        100,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(finder);
+      await tester.tapAt(Offset(rect.right - 24, rect.center.dy));
+      await tester.pumpAndSettle();
+    }
+
+    await toggle(const ValueKey('typeset-reading-ruler'));
+    expect(
+      container.read(readingSettingsControllerProvider).readingRuler,
+      isTrue,
+    );
+    await toggle(const ValueKey('typeset-paragraph-focus'));
+    expect(
+      container.read(readingSettingsControllerProvider).paragraphFocus,
+      isTrue,
+    );
+    final prefs = await SharedPreferences.getInstance();
+    final saved = jsonDecode(prefs.getString('reader.settings')!) as Map;
+    expect(saved['readingRuler'], isTrue);
+    expect(saved['paragraphFocus'], isTrue);
+    expect(saved['flow'], ReadingFlow.scrolled.name);
+  });
+
   testWidgets('主题页签：加号复制当前主题、减号删除自定义主题', (tester) async {
     final container = await _pumpPanel(tester);
 

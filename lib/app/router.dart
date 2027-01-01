@@ -17,6 +17,7 @@ import '../features/reader/tts/tts_page.dart';
 import '../features/reader/widgets/search_page.dart';
 import '../features/home/home_shell.dart';
 import '../features/home/home_tabs.dart';
+import '../features/dictionary/dictionary_page.dart';
 import '../features/settings/audio_library_page.dart';
 import '../features/settings/authors_page.dart';
 import '../features/settings/backgrounds_page.dart';
@@ -83,6 +84,9 @@ const String kBackgroundsPath = '/settings/backgrounds';
 
 /// 听书音频管理页路径（设置 → 资源 → 听书音频）。
 const String kAudioPath = '/settings/audio';
+
+/// 离线词典管理页路径（设置 → 资源 → 离线词典）。
+const String kDictionaryPath = '/settings/dictionary';
 
 /// 我的书评页路径。
 const String kBookReviewsPath = '/settings/book-reviews';
@@ -252,6 +256,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: kAudioPath,
         builder: (context, state) => const AudioLibraryPage(),
+      ),
+      GoRoute(
+        path: kDictionaryPath,
+        builder: (context, state) => const DictionaryPage(),
       ),
       // 设置 → 我的书评
       GoRoute(

@@ -83,6 +83,25 @@ void main() {
       expect(restored.fontFamily, 'qyfont_abc123');
     });
 
+    test('阅读尺与逐段聚焦序列化往返', () {
+      const settings = ReadingSettings(
+        readingRuler: true,
+        paragraphFocus: true,
+      );
+      final map = settings.toMap();
+      expect(map['readingRuler'], isTrue);
+      expect(map['paragraphFocus'], isTrue);
+      final restored = readingSettingsFromMap(map);
+      expect(restored.readingRuler, isTrue);
+      expect(restored.paragraphFocus, isTrue);
+      final off = readingSettingsFromMap(<String, dynamic>{
+        'readingRuler': 'x',
+        'paragraphFocus': 0,
+      });
+      expect(off.readingRuler, isFalse);
+      expect(off.paragraphFocus, isFalse);
+    });
+
     test('精排不属于全局设置：不进序列化，旧数据里的键被忽略（按书记忆）', () {
       // 精排是每本书自己的属性（Book.preciseTypesetting）：这里只是阅读页
       // 填进来的「当前书生效值」，既不落 prefs 也不进主题快照。
@@ -184,4 +203,3 @@ void main() {
     });
   });
 }
-
