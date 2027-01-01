@@ -24,6 +24,8 @@
 
 ## 2. 当前状态
 
+- 2027-01-01：GitHub Release v3.24.8 已公开并标记 Latest，基于提交 `9253a96`（`origin/main` 已推送）；Android 通用正式签名包 `qyreader/QYReader-v3.24.8-20270101-sheet-polish.apk`（38,183,358 字节，SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`）与释放附件一致。
+
 - 2027-01-01：README 更新：版本刷新为 `3.24.8+296`，下载归档改为 `qyreader/QYReader-v3.24.8-20270101-sheet-polish.apk`，测试数更新为 1059，新增「弹窗与界面统一」功能行与「界面与弹层统一」章节，补充 v3.24.1 – v3.24.8 的书脊、筛选 / 选择弹层、对话框、输入框、Chip、操作菜单与弹层细节统一说明；仅文档更新，未递增版本，同版重建与归档一致（SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`）。
 
 - 2027-01-01（v3.24.8+296）：收口弹层细节：`showAppSheet` 移除 `isScrollControlled` / `useSafeArea` / `constraints` 参数，统一开启 `isScrollControlled` 并由 `SheetLayout` 控制最大高度与键盘避让；清理所有调用点参数。统一弹层水平内边距为 20（标签选择、笔记筛选菜单、批量分组/移动到书架、书籍长按菜单、分享动作行、待审批卡、书架设置页签），补齐 `SheetLayout` 无标题/固定高度回归。「关于 QYReader」与「开源协议」改用统一应用对话框（协议内容经 `LicenseRegistry` 读取并在弹窗内分组展开）。`flutter analyze --no-pub` 0 issues，全量 1059 项测试通过（新增关于协议弹窗与 SheetLayout 固定高度用例）。正式签名通用包 `qyreader/QYReader-v3.24.8-20270101-sheet-polish.apk`（38,183,358 字节，SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
@@ -2177,3 +2179,5 @@ qyreader/        APK 归档目录
 - 2027-01-01（v3.24.8+296）：收口 showAppSheet 参数与弹层水平留白细节，关于/开源协议迁移到统一对话框，归档 `qyreader/QYReader-v3.24.8-20270101-sheet-polish.apk`，验证覆盖安装与冷启动。
 
 - 2027-01-01：更新 README，刷新版本 / 下载归档 / 测试数并补充「弹窗与界面统一 / 界面与弹层统一」说明；仅文档更新，未递增版本，同版重建与归档一致（SHA256 `8130320467B66AA41CB5C1655AE426BB5B05BEEFD5E3AA67ACE26A14B91B125D`）。
+
+- 2027-01-01：提交 v3.24.1 – v3.24.8 界面与弹层统一改动（`9253a96`）并推送 main；质量门禁 analyze 0 issues、1059 项测试通过；发布 GitHub Release v3.24.8 正式版并标记 Latest，核对附件摘要与标签指向提交一致。
