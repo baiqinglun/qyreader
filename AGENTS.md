@@ -26,6 +26,8 @@
 
 - 2027-01-01（v3.26.0+298）：新增阅读体验第二优先级能力：① **划词翻译**：选区菜单新增「翻译」，`TranslationSheet` 复用「AI 书架助手」配置（`ai.shelf.url` / `ai.shelf.model` / `ai.shelf.key`），按选中文字自动选择默认目标语言（中文默认译英文、其余默认译中文），可切换中文 / 英文 / 日文 / 韩文，展示并支持复制译文与重试，未配置模型时引导前往设置；选区菜单动作较多时自动按每行 5 个折成两行，`normalizeTranslationReply` 清理代码块与整段引号。② **中英混排朗读**：`TtsSettings` 新增 `mixedLanguage`（默认开启），朗读设置面板新增「中英混排自动切换」开关；`language_detect.dart` 按汉字 / 拉丁字母做轻量语言判断；系统 TTS 按句切换 `zh-CN` / `en-US`，用户所选音色语言匹配时重新 setVoice；小米 MiMo 与火山引擎云端按句在预置中英文音色间切换（自定义音色保持原样），预取按句计算音色并分音色缓存；`splitSentences` 支持英文句点切句并排除小数 / 域名 / 常见缩写 / 单字母首字母；关闭混读回到用户所选音色语言。`flutter analyze --no-pub` 0 issues，全量 1086 项测试通过（新增语言检测、翻译面板 / 选区菜单、TTS 混排与英文切句回归）。正式签名通用包 `qyreader/QYReader-v3.26.0-20270101-translation-mixed-tts.apk`（38,304,262 字节，SHA256 `B023DCC4E9B2B365B9DD553B659569315A776E240C330F81441153E59C71C39E`），证书与历史版本一致。构建仍有 NDK 和 SDK XML 版本提示；未连接真机或模拟器运行验收。
 
+- 2027-01-01：GitHub Release v3.26.0 已公开并标记 Latest，基于提交 `5fac6d0`（`origin/main` 已推送）；Android 通用正式签名包 `qyreader/QYReader-v3.26.0-20270101-translation-mixed-tts.apk`（38,304,262 字节，SHA256 `B023DCC4E9B2B365B9DD553B659569315A776E240C330F81441153E59C71C39E`）与释放附件一致。
+
 - 2027-01-01：GitHub Release v3.25.0 已公开并标记 Latest，基于提交 `b1925f8`（`origin/main` 已推送）；Android 通用正式签名包 `qyreader/QYReader-v3.25.0-20270101-reading-aids.apk`（38,278,610 字节，SHA256 `AA9915F3FDF73397E21579925C4E61D7689C4082D2698C1A08249186F4D0B8A4`）与释放附件一致。
 
 - 2027-01-01（v3.25.0+297）：新增阅读体验第一优先级能力：① **滚动阅读**：原生阅读面支持 `ReadingFlow.scrolled`，纵向连续滚动分页页块，保留章节切换/进度/TTS/标注坐标，排版面板「页面」页签恢复「阅读模式（分页 / 滚动）」选择；② **阅读辅助**：新增 `readingRuler`（阅读尺，跟随手指/鼠标的横向标尺）与 `paragraphFocus`（逐段聚焦，点击段落切换焦点、淡化其余内容），排版面板「正文」页签新增开关并随设置/主题快照序列化；③ **离线查词**：新增 `features/dictionary/`，支持导入 JSON / TSV / CSV （兼容新华字典 `word.json` / `ci.json`）离线词典，选区菜单新增「查词」，查词面板按精确 / 前缀 / 包含查询并展示拼音与释义，设置 → 资源新增「离线词典」管理页。`flutter analyze --no-pub` 0 issues，全量 1071 项测试通过（新增离线词典解析/持久化/面板、滚动模式、阅读尺/逐段聚焦、选区查词与排版面板回归）。正式签名通用包 `qyreader/QYReader-v3.25.0-20270101-reading-aids.apk`（38,278,610 字节，SHA256 `AA9915F3FDF73397E21579925C4E61D7689C4082D2698C1A08249186F4D0B8A4`），证书与历史版本一致。只读 Android 36 模拟器验证覆盖安装与冷启动成功。仍有 NDK 和 SDK XML 版本提示，未测真机。
@@ -2197,3 +2199,5 @@ qyreader/        APK 归档目录
 - 2027-01-01：提交 v3.25.0 离线词典、滚动阅读、阅读尺与逐段聚焦改动（`b1925f8`）并推送 main；质量门禁 analyze 0 issues、1071 项测试通过；发布 GitHub Release v3.25.0 正式版并标记 Latest，核对附件摘要与标签指向提交一致。
 
 - 2027-01-01（v3.26.0+298）：实现划词翻译（选区菜单、复用 AI 模型配置、目标语言切换 / 复制 / 重试）与中英混排朗读（系统 TTS 语言切换与云端预置音色自动切换、英文句点切句、朗读设置开关），归档 `qyreader/QYReader-v3.26.0-20270101-translation-mixed-tts.apk`；analyze 0 issues、1086 项测试通过。
+
+- 2027-01-01：提交 v3.26.0 划词翻译与中英混排朗读改动（`5fac6d0`）并推送 main；质量门禁 analyze 0 issues、1086 项测试通过；发布 GitHub Release v3.26.0 正式版并标记 Latest，核对附件摘要与标签指向提交一致。
