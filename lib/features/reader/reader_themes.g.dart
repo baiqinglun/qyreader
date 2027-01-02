@@ -7,7 +7,7 @@ part of 'reader_themes.dart';
 // **************************************************************************
 
 String _$readerThemesControllerHash() =>
-    r'afd08b7f3befea3b700399ab64154f6a18cec1e5';
+    r'f2dfce6b4803d56f7f2faa38319e9e55229aa415';
 
 /// 主题库控制器。
 ///

@@ -45,8 +45,16 @@ class ReaderTypeSpec {
     final weight = s.bodyBold
         ? math.max(700, s.bodyWeight.value)
         : s.bodyWeight.value;
+    final fgColor = s.einkMode
+        ? const Color(0xFF000000)
+        : (s.customFgColor != null ? Color(s.customFgColor!) : theme.foreground);
+    final accentColor = s.einkMode
+        ? const Color(0xFF000000)
+        : (s.customAccentColor != null
+              ? Color(s.customAccentColor!)
+              : theme.accent);
     final body = TextStyle(
-      color: theme.foreground,
+      color: fgColor,
       fontSize: s.fontSize,
       height: s.lineHeight,
       letterSpacing: s.letterSpacing,
@@ -63,17 +71,17 @@ class ReaderTypeSpec {
         s.headingStyle == HeadingStyle.shade ||
         s.headingStyle == HeadingStyle.underlineShade;
     final heading = TextStyle(
-      color: theme.foreground,
+      color: fgColor,
       fontSize: s.headingFontSize,
       height: 1.35,
       letterSpacing: s.letterSpacing,
       fontWeight: s.headingBold ? FontWeight.w700 : FontWeight.w400,
       fontFamily: family,
       decoration: underline ? TextDecoration.underline : TextDecoration.none,
-      decorationColor: underline ? theme.accent : null,
+      decorationColor: underline ? accentColor : null,
       decorationThickness: underline ? 1.2 : null,
       decorationStyle: doubleUnderline ? TextDecorationStyle.double : null,
-      backgroundColor: shade ? theme.accent.withValues(alpha: 0.14) : null,
+      backgroundColor: shade ? accentColor.withValues(alpha: 0.14) : null,
     );
     return ReaderTypeSpec(
       bodyStyle: body,
@@ -85,7 +93,7 @@ class ReaderTypeSpec {
       headingMarginTop: s.headingMarginTop,
       headingMarginBottom: s.headingMarginBottom,
       headingStyleKind: s.headingStyle,
-      headingAccent: theme.accent,
+      headingAccent: accentColor,
       preciseTypesetting: s.preciseTypesetting,
       bodyFontStyle: s.bodyFontStyle,
     );

@@ -420,6 +420,7 @@ class ReaderThemesController extends _$ReaderThemesController {
         // backgroundImage 覆盖，否则阅读页还显示旧背景（或旧图已删）。
         await controller.patch(backgroundImage: preset.backgroundImage);
       } else {
+        await controller.setCustomColors(clear: true);
         await controller.patch(
           theme: preset.background,
           backgroundImage: preset.backgroundImage,

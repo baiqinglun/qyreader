@@ -64,7 +64,7 @@ final shelfCategoryFilterProvider =
 
 typedef _$ShelfCategoryFilter = Notifier<String>;
 String _$shelfPrefsControllerHash() =>
-    r'546bd7099b3a5979c9a80763a0633f6f8ce44ef4';
+    r'a32ab3acd83755d8d7f9899778e1f7bb40dab7e2';
 
 /// 书架外观偏好（默认值见 [ShelfPrefs]）。
 ///

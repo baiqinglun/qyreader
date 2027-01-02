@@ -1812,4 +1812,141 @@ void _previewCommitTests() {
     expect(afterTop, isNot(closeTo(beforeTop, 0.5)));
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('自动双页在窄屏单页、宽屏双页间切换并绘制中缝阴影', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final widget = _host(
+      NativeReaderView(
+        chapters: [_chapter()],
+        settings: const ReadingSettings(
+          autoDoublePage: true,
+          pageTurnMode: PageTurnMode.none,
+          pageTurnSound: PageTurnSound.none,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        theme: ReadingTheme.paper,
+        initialChapterIndex: 0,
+        initialOffset: 0,
+        onPosition: (_) {},
+        onCenterTap: () {},
+      ),
+    );
+
+    await tester.pumpWidget(widget);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('double-page-spine-gutter')),
+      findsNothing,
+    );
+
+    tester.view.physicalSize = const Size(900, 720);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('double-page-spine-gutter')),
+      findsWidgets,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('逐段聚焦模式：点击左/右切上/下一段（跨页自动翻页），点中间呼出菜单，横滑翻页', (tester) async {
+    tester.view.physicalSize = const Size(390, 620);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final paragraphs = [
+      for (var i = 0; i < 16; i++) '第${i + 1}段内容甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳。',
+    ];
+    final text = paragraphs.join('\n');
+    final starts = <int>[];
+    var cursor = 0;
+    for (final p in paragraphs) {
+      starts.add(cursor);
+      cursor += p.length + 1;
+    }
+    final chapter = NativeChapter.fromCompact(
+      idx: 0,
+      tocIndex: 0,
+      title: '聚焦测试',
+      href: 'focus.xhtml',
+      text: text,
+      paragraphStarts: starts,
+      paragraphLevels: List.filled(paragraphs.length, 0),
+      paragraphCentered: List.filled(paragraphs.length, false),
+    );
+
+    final positions = <NativePosition>[];
+    var centerTaps = 0;
+    await tester.pumpWidget(
+      _host(
+        NativeReaderView(
+          chapters: [chapter],
+          settings: const ReadingSettings(
+            paragraphFocus: true,
+            pageTurnMode: PageTurnMode.slide,
+            pageTurnSound: PageTurnSound.none,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          theme: ReadingTheme.paper,
+          initialChapterIndex: 0,
+          initialOffset: 0,
+          onPosition: positions.add,
+          onCenterTap: () => centerTaps++,
+        ),
+      ),
+    );
+    final state = tester.state<NativeReaderViewState>(
+      find.byType(NativeReaderView),
+    );
+    await _pumpUntil(tester, () => !state.debugReflowActive);
+    await tester.pumpAndSettle();
+
+    expect(positions.last.page, 1);
+    final p0 = state.debugActiveFocusParagraph!;
+
+    // 点右侧 → 切换到下一段（仍在第 1 页）
+    await tester.tapAt(const Offset(350, 310));
+    await tester.pumpAndSettle();
+    final p1 = state.debugActiveFocusParagraph!;
+    expect(p1, greaterThan(p0));
+    expect(positions.last.page, 1);
+
+    // 点左侧 → 回到上一段
+    await tester.tapAt(const Offset(40, 310));
+    await tester.pumpAndSettle();
+    expect(state.debugActiveFocusParagraph, p0);
+    expect(positions.last.page, 1);
+
+    // 点中间 → 呼出菜单
+    await tester.tapAt(const Offset(195, 310));
+    await tester.pumpAndSettle();
+    expect(centerTaps, 1);
+
+    // 连续点右侧越过第 1 页末段 → 自动翻到第 2 页
+    var guard = 0;
+    int? lastOfPage1;
+    while (positions.last.page == 1 && guard < 20) {
+      lastOfPage1 = state.debugActiveFocusParagraph;
+      await tester.tapAt(const Offset(350, 310));
+      await tester.pumpAndSettle();
+      guard++;
+    }
+    expect(positions.last.page, 2);
+    final firstOfPage2 = state.debugActiveFocusParagraph!;
+
+    // 从第 2 页首段点左侧 → 翻回第 1 页并聚焦第 1 页末段
+    await tester.tapAt(const Offset(40, 310));
+    await tester.pumpAndSettle();
+    expect(positions.last.page, 1);
+    expect(state.debugActiveFocusParagraph, lastOfPage1);
+
+    // 左滑手势 → 直接翻到第 2 页并聚焦第 2 页首段
+    await tester.drag(find.byType(NativeReaderView), const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(positions.last.page, 2);
+    expect(state.debugActiveFocusParagraph, firstOfPage2);
+    expect(tester.takeException(), isNull);
+  });
 }

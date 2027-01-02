@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.BatteryManager
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.KeyEvent
 import android.view.WindowManager
 import com.qyreader.qy_reader.widgets.HomeWidgetStore
 import com.qyreader.qy_reader.widgets.HomeWidgetUpdater
@@ -21,6 +22,8 @@ class MainActivity : FlutterActivity() {
     private var openChannel: MethodChannel? = null
     private var launchChannel: MethodChannel? = null
     private var widgetChannel: MethodChannel? = null
+    private var volumeChannel: MethodChannel? = null
+    private var volumeKeysEnabled: Boolean = false
     private var pendingOpenPath: String? = null
     private var pendingWidgetAction: String? = null
 
@@ -85,6 +88,21 @@ class MainActivity : FlutterActivity() {
                     }
                 } else result.notImplemented()
             }
+        // 阅读页音量键翻页：仅在阅读页启用时拦截音量键事件
+        volumeChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "qyreader/volume_keys"
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setEnabled" -> {
+                        volumeKeysEnabled = call.arguments as? Boolean ?: false
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         // 阅读页常亮：避免依赖额外的 wakelock 插件
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -207,6 +225,22 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (volumeKeysEnabled && event.action == KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                KeyEvent.KEYCODE_VOLUME_UP -> {
+                    volumeChannel?.invokeMethod("volumeKey", "up")
+                    return true
+                }
+                KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                    volumeChannel?.invokeMethod("volumeKey", "down")
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onDestroy() {

@@ -83,6 +83,57 @@ void main() {
       expect(restored.fontFamily, 'qyfont_abc123');
     });
 
+    test('单双页三态模式与自动阈值解析', () {
+      const single = ReadingSettings();
+      expect(single.pageSpreadMode, PageSpreadMode.single);
+      expect(single.resolveDoublePage(1000), isFalse);
+
+      const dual = ReadingSettings(doublePage: true);
+      expect(dual.pageSpreadMode, PageSpreadMode.double);
+      expect(dual.resolveDoublePage(360), isTrue);
+
+      const auto = ReadingSettings(autoDoublePage: true);
+      expect(auto.pageSpreadMode, PageSpreadMode.auto);
+      expect(auto.resolveDoublePage(kAutoDoublePageWidth - 1), isFalse);
+      expect(auto.resolveDoublePage(kAutoDoublePageWidth), isTrue);
+
+      final restored = readingSettingsFromMap(auto.toMap());
+      expect(restored.autoDoublePage, isTrue);
+      expect(restored.pageSpreadMode, PageSpreadMode.auto);
+    });
+
+    test('页眉页脚细分割线与新槽位序列化往返', () {
+      const settings = ReadingSettings(
+        headerLeft: RunningContent.bookTitle,
+        footerRight: RunningContent.chapterRemaining,
+        headerFooterDivider: true,
+      );
+      final restored = readingSettingsFromMap(settings.toMap());
+      expect(restored.headerLeft, RunningContent.bookTitle);
+      expect(restored.footerRight, RunningContent.chapterRemaining);
+      expect(restored.headerFooterDivider, isTrue);
+    });
+
+    test('自定义配色与墨水屏模式序列化及生效色优先级', () {
+      const custom = ReadingSettings(
+        customBgColor: 0xFF121212,
+        customFgColor: 0xFFEAEAEA,
+        customAccentColor: 0xFF88AAFF,
+      );
+      final restored = readingSettingsFromMap(custom.toMap());
+      expect(restored.hasCustomColors, isTrue);
+      expect(restored.effectiveBackground.toARGB32(), 0xFF121212);
+      expect(restored.effectiveForeground.toARGB32(), 0xFFEAEAEA);
+      expect(restored.effectiveAccent.toARGB32(), 0xFF88AAFF);
+      expect(restored.effectiveIsDark, isTrue);
+
+      final eink = restored.copyWith(einkMode: true);
+      expect(eink.effectiveBackground.toARGB32(), 0xFFFFFFFF);
+      expect(eink.effectiveForeground.toARGB32(), 0xFF000000);
+      expect(eink.effectiveIsDark, isFalse);
+      expect(readingSettingsFromMap(eink.toMap()).einkMode, isTrue);
+    });
+
     test('阅读尺与逐段聚焦序列化往返', () {
       const settings = ReadingSettings(
         readingRuler: true,

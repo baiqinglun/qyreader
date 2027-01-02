@@ -131,6 +131,85 @@ void main() {
     expect(find.text('本书没有目录信息'), findsOneWidget);
   });
 
+  test('目录抽屉宽度在手机与宽屏间合理收敛', () {
+    expect(tocDrawerWidth(360), closeTo(295.2, 0.1));
+    expect(tocDrawerWidth(800), closeTo(336.0, 0.1));
+    expect(tocDrawerWidth(1440), 380.0);
+  });
+
+  testWidgets('书签空态文案指向顶栏书签图标', (tester) async {
+    await tester.pumpWidget(_host(_drawer(index: 0)));
+    await tester.tap(find.text('书签'));
+    await tester.pumpAndSettle();
+    expect(find.text('点顶栏书签图标标记本页'), findsOneWidget);
+  });
+
+  testWidgets('目录支持搜索过滤、正倒序切换与一键定位当前章', (tester) async {
+    await tester.pumpWidget(_host(_drawer(index: 807)));
+    await tester.pumpAndSettle();
+    _expectCurrent(tester, 807);
+
+    // 搜索过滤
+    await tester.enterText(
+      find.byKey(const ValueKey('toc-search-input')),
+      '章节 123',
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: _list, matching: find.text('章节 123')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: _list, matching: find.text('章节 807')),
+      findsNothing,
+    );
+
+    // 一键定位清空过滤并回到当前章
+    await tester.tap(find.byKey(const ValueKey('toc-locate-current')));
+    await tester.pumpAndSettle();
+    _expectCurrent(tester, 807);
+
+    // 倒序切换后依然可定位到当前章
+    await tester.tap(find.byKey(const ValueKey('toc-sort-toggle')));
+    await tester.pumpAndSettle();
+    _expectCurrent(tester, 807);
+  });
+
+  testWidgets('宽屏下可固定目录为左侧常驻栏', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var toggled = 0;
+    await tester.pumpWidget(
+      _host(
+        TocDrawer(
+          open: false,
+          pinned: true,
+          onTogglePin: () => toggled++,
+          theme: ReadingTheme.paper,
+          chapters: _chapters,
+          currentChapterIndex: 10,
+          currentHref: 'part2.xhtml',
+          bookmarks: const [],
+          annotations: const [],
+          onDismiss: () {},
+          onChapter: (_) {},
+          onGotoLocator: (_) {},
+          onGotoAnnotation: (_) {},
+          onDeleteBookmark: (_) {},
+          onDeleteAnnotation: (_) {},
+          onEditNote: (_) {},
+          onExport: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('toc-docked')), findsOneWidget);
+    expect(find.byKey(const ValueKey('toc-pin-toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('toc-pin-toggle')));
+    expect(toggled, 1);
+  });
+
   testWidgets('窄屏夜间模式放大字号后仍居中，只高亮当前标题', (tester) async {
     tester.view.physicalSize = const Size(320, 640);
     tester.view.devicePixelRatio = 1;

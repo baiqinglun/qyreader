@@ -46,6 +46,7 @@ class SelectionMenu extends StatefulWidget {
     this.onTranslate,
     this.selectedColor = AnnotationColor.yellow,
     this.onColorSelected,
+    this.onQuickStyle,
     this.onLocateNote,
     super.key,
   });
@@ -61,6 +62,9 @@ class SelectionMenu extends StatefulWidget {
 
   /// 选中颜色回调。
   final ValueChanged<AnnotationColor>? onColorSelected;
+
+  /// 一步标注：直接以指定样式 + 当前选中颜色落库（虚线 / 波浪 / 荧光笔等）。
+  final ValueChanged<AnnotationType>? onQuickStyle;
 
   /// 复制选区。
   final VoidCallback onCopy;
@@ -167,8 +171,11 @@ class _SelectionMenuState extends State<SelectionMenu> {
     const perRow = 5;
     const actionRowHeight = 56.0;
     final rows = (actions.length / perRow).ceil();
+    final hasQuickStyle = widget.onQuickStyle != null;
+    final styleRowHeight = hasQuickStyle ? 30.0 : 0.0;
     // 12 = 上下内边距，2 = 1px 描边（Container 会把边框计入内部留白）。
-    final menuHeight = 14.0 + 30.0 + 6.0 + rows * actionRowHeight;
+    final menuHeight =
+        14.0 + 30.0 + styleRowHeight + 6.0 + rows * actionRowHeight;
     final menuWidth = 270.0.clamp(0.0, size.width - margin * 2).toDouble();
     // 优先放选区上方，放不下放下方；水平方向钳制在屏内。
     final placeAbove = widget.rect.top > menuHeight + margin + 8;
@@ -240,6 +247,41 @@ class _SelectionMenuState extends State<SelectionMenu> {
                   ],
                 ),
               ),
+              if (hasQuickStyle)
+                SizedBox(
+                  height: 30,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      for (final (style, label) in const [
+                        (AnnotationType.highlight, '高亮'),
+                        (AnnotationType.underline, '实线'),
+                        (AnnotationType.dashed, '虚线'),
+                        (AnnotationType.wavy, '波浪'),
+                        (AnnotationType.marker, '荧光'),
+                      ])
+                        InkWell(
+                          key: ValueKey('selection-style-${style.name}'),
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => widget.onQuickStyle!(style),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 4,
+                            ),
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                color: fg.withValues(alpha: 0.8),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               Divider(
                 height: 6,
                 thickness: 0.5,

@@ -25,7 +25,7 @@ final shelfItemsProvider = AutoDisposeStreamProvider<List<ShelfItem>>.internal(
 @Deprecated('Will be removed in 3.0. Use Ref instead')
 // ignore: unused_element
 typedef ShelfItemsRef = AutoDisposeStreamProviderRef<List<ShelfItem>>;
-String _$importControllerHash() => r'afe927d7a4b92c2ebcdf97b1b824591a80b8aae6';
+String _$importControllerHash() => r'84d44cd75187b5339ea5ccf003458d88980c8b61';
 
 /// 导入控制器。
 ///

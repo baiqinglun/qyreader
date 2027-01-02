@@ -97,6 +97,26 @@ enum ProgressScope {
   final String label;
 }
 
+/// 单双页模式。
+enum PageSpreadMode {
+  /// 单页。
+  single('单页'),
+
+  /// 双页（书本摊开）。
+  double('双页'),
+
+  /// 自动（宽屏 ≥ [kAutoDoublePageWidth] 时双页，否则单页）。
+  auto('自动');
+
+  const PageSpreadMode(this.label);
+
+  /// 展示名。
+  final String label;
+}
+
+/// 自动双页的宽屏阈值（逻辑像素，覆盖平板横屏与桌面窗口）。
+const double kAutoDoublePageWidth = 720.0;
+
 /// 阅读背景图的缩放 / 拉伸方式。
 ///
 /// 默认「填充裁切」铺满纸面；不想裁掉图片内容时选「完整显示」，
@@ -264,11 +284,17 @@ enum RunningContent {
   /// 章节名。
   chapterName('章节名'),
 
+  /// 书名。
+  bookTitle('书名'),
+
   /// 章节进度百分比。
   chapterPercent('章节%'),
 
   /// 章节进度页数比。
   chapterPages('章节页'),
+
+  /// 本章剩余页数。
+  chapterRemaining('本章剩余'),
 
   /// 全文进度百分比。
   bookPercent('全文%'),
@@ -405,6 +431,9 @@ abstract class ReadingSettings with _$ReadingSettings {
     /// 单双页：开 = 每屏左右两页（书本摊开）。
     @Default(false) bool doublePage,
 
+    /// 自动双页：开 = 视口宽度 ≥ [kAutoDoublePageWidth] 时启用双页，覆盖 [doublePage]。
+    @Default(false) bool autoDoublePage,
+
     /// 阅读尺：在正文上显示跟随手指的横向标尺。
     @Default(false) bool readingRuler,
 
@@ -453,6 +482,21 @@ abstract class ReadingSettings with _$ReadingSettings {
 
     /// 页脚下边距。
     @Default(6.0) double footerMarginBottom,
+
+    /// 页眉/页脚与正文之间的细分割线。
+    @Default(false) bool headerFooterDivider,
+
+    /// 墨水屏极简模式（纯白高对比、关闭翻页与过渡动画）。
+    @Default(false) bool einkMode,
+
+    /// 自定义纸面背景色 ARGB（null = 使用 [theme] 预设色）。
+    int? customBgColor,
+
+    /// 自定义正文文字色 ARGB（null = 使用 [theme] 预设色）。
+    int? customFgColor,
+
+    /// 自定义强调色 ARGB（null = 使用 [theme] 预设色）。
+    int? customAccentColor,
   }) = _ReadingSettings;
 }
 
@@ -461,6 +505,38 @@ abstract class ReadingSettings with _$ReadingSettings {
 /// 不含 `preciseTypesetting`：精排是每本书自己的属性（`Book.preciseTypesetting`），
 /// 既不落全局 prefs 也不进主题快照；旧数据里残留的该键在反序列化时被忽略。
 extension ReadingSettingsJson on ReadingSettings {
+  /// 当前单双页三态模式（兼容既有 [doublePage] 布尔值）。
+  PageSpreadMode get pageSpreadMode => autoDoublePage
+      ? PageSpreadMode.auto
+      : (doublePage ? PageSpreadMode.double : PageSpreadMode.single);
+
+  /// 按可用宽度解析是否启用双页。
+  bool resolveDoublePage(double width) =>
+      autoDoublePage ? width >= kAutoDoublePageWidth : doublePage;
+
+  /// 实际生效的背景色（墨水屏 → 纯白；否则自定义色优先于预设主题）。
+  Color get effectiveBackground => einkMode
+      ? const Color(0xFFFFFFFF)
+      : (customBgColor != null ? Color(customBgColor!) : theme.background);
+
+  /// 实际生效的正文前景色。
+  Color get effectiveForeground => einkMode
+      ? const Color(0xFF000000)
+      : (customFgColor != null ? Color(customFgColor!) : theme.foreground);
+
+  /// 实际生效的强调色。
+  Color get effectiveAccent => einkMode
+      ? const Color(0xFF000000)
+      : (customAccentColor != null ? Color(customAccentColor!) : theme.accent);
+
+  /// 实际生效的明暗判定（自定义深色背景也会正确识别为暗色）。
+  bool get effectiveIsDark =>
+      !einkMode && effectiveBackground.computeLuminance() < 0.35;
+
+  /// 是否设置了任意自定义配色。
+  bool get hasCustomColors =>
+      customBgColor != null || customFgColor != null || customAccentColor != null;
+
   /// 序列化为 JSON Map。
   Map<String, dynamic> toMap() => <String, dynamic>{
     'theme': theme.name,
@@ -492,6 +568,7 @@ extension ReadingSettingsJson on ReadingSettings {
     'headingMarginTop': headingMarginTop,
     'headingMarginBottom': headingMarginBottom,
     'doublePage': doublePage,
+    'autoDoublePage': autoDoublePage,
     'readingRuler': readingRuler,
     'paragraphFocus': paragraphFocus,
     'headerLeft': headerLeft.name,
@@ -507,6 +584,11 @@ extension ReadingSettingsJson on ReadingSettings {
     'footerMarginLeft': footerMarginLeft,
     'footerMarginRight': footerMarginRight,
     'footerMarginBottom': footerMarginBottom,
+    'headerFooterDivider': headerFooterDivider,
+    'einkMode': einkMode,
+    if (customBgColor != null) 'customBgColor': customBgColor,
+    if (customFgColor != null) 'customFgColor': customFgColor,
+    if (customAccentColor != null) 'customAccentColor': customAccentColor,
   };
 }
 
@@ -631,6 +713,7 @@ ReadingSettings readingSettingsFromMap(Map<String, dynamic> json) {
       12,
     ),
     doublePage: json['doublePage'] == true,
+    autoDoublePage: json['autoDoublePage'] == true,
     readingRuler: json['readingRuler'] == true,
     paragraphFocus: json['paragraphFocus'] == true,
     headerLeft: _enumOf(
@@ -705,6 +788,17 @@ ReadingSettings readingSettingsFromMap(Map<String, dynamic> json) {
       64,
       6,
     ),
+    headerFooterDivider: json['headerFooterDivider'] == true,
+    einkMode: json['einkMode'] == true,
+    customBgColor: json['customBgColor'] is int
+        ? json['customBgColor'] as int
+        : null,
+    customFgColor: json['customFgColor'] is int
+        ? json['customFgColor'] as int
+        : null,
+    customAccentColor: json['customAccentColor'] is int
+        ? json['customAccentColor'] as int
+        : null,
   );
 }
 
@@ -796,6 +890,7 @@ class ReadingSettingsController extends _$ReadingSettingsController {
     double? headingMarginTop,
     double? headingMarginBottom,
     bool? doublePage,
+    bool? autoDoublePage,
     bool? readingRuler,
     bool? paragraphFocus,
     RunningContent? headerLeft,
@@ -811,6 +906,8 @@ class ReadingSettingsController extends _$ReadingSettingsController {
     double? footerMarginLeft,
     double? footerMarginRight,
     double? footerMarginBottom,
+    bool? headerFooterDivider,
+    bool? einkMode,
   }) async {
     // 逐项 copyWith：字段多，逐项合成既啰嗦又容易漏字段（漏一个就会
     // 把该项重置回默认值）。freezed 的 copyWith 对非空字段收非空参数，
@@ -866,6 +963,9 @@ class ReadingSettingsController extends _$ReadingSettingsController {
       next = next.copyWith(headingMarginBottom: headingMarginBottom);
     }
     if (doublePage != null) next = next.copyWith(doublePage: doublePage);
+    if (autoDoublePage != null) {
+      next = next.copyWith(autoDoublePage: autoDoublePage);
+    }
     if (readingRuler != null) {
       next = next.copyWith(readingRuler: readingRuler);
     }
@@ -899,6 +999,12 @@ class ReadingSettingsController extends _$ReadingSettingsController {
     if (footerMarginBottom != null) {
       next = next.copyWith(footerMarginBottom: footerMarginBottom);
     }
+    if (headerFooterDivider != null) {
+      next = next.copyWith(headerFooterDivider: headerFooterDivider);
+    }
+    if (einkMode != null) {
+      next = next.copyWith(einkMode: einkMode);
+    }
     if (next == state) return;
     await update(next);
   }
@@ -910,6 +1016,28 @@ class ReadingSettingsController extends _$ReadingSettingsController {
   Future<void> setFontFamily(String family) async {
     if (state.fontFamily == family) return;
     await update(state.copyWith(fontFamily: family));
+  }
+
+  /// 设置或清除自定义阅读配色（背景 / 文字 / 强调色）。
+  Future<void> setCustomColors({
+    int? bg,
+    int? fg,
+    int? accent,
+    bool clear = false,
+  }) async {
+    final next = clear
+        ? state.copyWith(
+            customBgColor: null,
+            customFgColor: null,
+            customAccentColor: null,
+          )
+        : state.copyWith(
+            customBgColor: bg,
+            customFgColor: fg,
+            customAccentColor: accent,
+          );
+    if (next == state) return;
+    await update(next);
   }
 }
 

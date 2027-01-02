@@ -159,7 +159,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        tester.state<ScrollableState>(find.byType(Scrollable)).position.pixels,
+        tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position
+            .pixels,
         greaterThan(0),
       );
       expect(tester.getCenter(find.text('跳转')), button);
@@ -212,5 +215,36 @@ void main() {
       pickInteractiveMarkHit(const Offset(105, 50), [candidates.first]),
       isNull,
     );
+  });
+
+  testWidgets('脚注气泡支持可选复制、复制按钮与锚点尖角', (tester) async {
+    late BuildContext ctx;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            ctx = context;
+            return const Scaffold();
+          },
+        ),
+      ),
+    );
+    final result = showFootnoteBubble(
+      ctx,
+      const Offset(180, 420),
+      '这是一段可复制的注释',
+      ReadingTheme.paper,
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SelectableText), findsOneWidget);
+    expect(find.byKey(const ValueKey('footnote-bubble-pointer')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('footnote-copy')));
+    await tester.pump();
+    expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1500));
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(await result, isFalse);
   });
 }

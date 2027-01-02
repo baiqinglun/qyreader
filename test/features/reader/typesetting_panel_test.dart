@@ -69,6 +69,29 @@ void main() {
     expect(find.text('页脚'), findsOneWidget);
   });
 
+  testWidgets('页面页签：单双页支持单页 / 双页 / 自动三态', (tester) async {
+    final container = await _pumpPanel(tester);
+    await tester.tap(find.text('页面'));
+    await tester.pumpAndSettle();
+
+    final dropdown = find.byKey(const ValueKey('typeset-spread-mode'));
+    await _pick(tester, dropdown, '自动');
+    expect(
+      container.read(readingSettingsControllerProvider).pageSpreadMode,
+      PageSpreadMode.auto,
+    );
+    await _pick(tester, dropdown, '双页');
+    expect(
+      container.read(readingSettingsControllerProvider).pageSpreadMode,
+      PageSpreadMode.double,
+    );
+    await _pick(tester, dropdown, '单页');
+    expect(
+      container.read(readingSettingsControllerProvider).pageSpreadMode,
+      PageSpreadMode.single,
+    );
+  });
+
   testWidgets('窄屏主题等宽排列，暖杏使用纯色与宽行距', (tester) async {
     final c = await _pumpPanel(tester);
     tester.view.physicalSize = const Size(832, 2600);
@@ -271,6 +294,27 @@ void main() {
     expect(saved['readingRuler'], isTrue);
     expect(saved['paragraphFocus'], isTrue);
     expect(saved['flow'], ReadingFlow.scrolled.name);
+  });
+
+  testWidgets('阅读页签可开关墨水屏模式，主题页签展示自定义配色入口', (tester) async {
+    final container = await _pumpPanel(tester);
+    await tester.tap(find.text('主题'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('typeset-custom-colors')), findsOneWidget);
+
+    await tester.tap(find.text('阅读'));
+    await tester.pumpAndSettle();
+    final finder = find.byKey(const ValueKey('typeset-eink-mode'));
+    await tester.scrollUntilVisible(
+      finder,
+      100,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    final rect = tester.getRect(finder);
+    await tester.tapAt(Offset(rect.right - 24, rect.center.dy));
+    await tester.pumpAndSettle();
+    expect(container.read(readingSettingsControllerProvider).einkMode, isTrue);
   });
 
   testWidgets('主题页签：加号复制当前主题、减号删除自定义主题', (tester) async {

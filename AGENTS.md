@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.29.2+306`（versionName 3.29.2 / versionCode 306），定义在 `pubspec.yaml` |
+| 当前版本 | `3.32.1+310`（versionName 3.32.1 / versionCode 310），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -24,7 +24,19 @@
 
 ## 2. 当前状态
 
-- 2027-01-02（v3.29.2+306）：修复/优化应用内 APK 更新下载体验（`lib/features/settings/update_check.dart`）：① 新增 `describeUpdateDownloadError` 区分超时 / TLS / 网络 / HTTP 状态 / 校验 / 安装异常并在失败弹窗展示具体原因；② `UpdateDialog` 下载期间显示 `LinearProgressIndicator` 与已下载 MB；③ 放宽连接/响应/单块超时至 25s / 30s / 60s；④ 失败弹窗新增「用浏览器打开」直接拉起原 GitHub 直链，并保留「打开备用入口」。`flutter analyze --no-pub lib/features/settings/update_check.dart test/features/settings/update_dialog_test.dart` 0 issues，更新测试 14 项通过。归档正式签名包 `qyreader/QYReader-v3.29.2-20270102-update-download-fix.apk`（40,307,994 字节，SHA256 `83FDD3C9F760B32C4F368163F47D16A4E156C018CFD70059B1ABAC8FF9524DE9`）；未提交推送，未发布 GitHub/网盘/OSS（线上仍为 `3.29.1+305`）。
+- 2027-01-02（v3.32.1+310）：调整「逐段聚焦」模式交互手势：① 进入逐段聚焦后，点击按九宫格 `pageLayout.actionAt` 语义切换为**上一段 / 下一段**（中间区域仍呼出菜单），不再直接点段切焦点；② 到达本屏首/尾段继续点击时自动翻页，向前越过尾段聚焦下一页首段、向后越过首段聚焦上一页末段（通过 `_focusPreferLast` / `_focusPendingPreferLast` 控制）；③ **滑动手势保持翻页不变**（翻页落定后自动聚焦新页首段）；④ 聚焦遮罩颜色适配自定义配色与墨水屏模式，排版面板「逐段聚焦」提示文案同步更新。`flutter analyze --no-pub lib test` 0 issues，`native_reader_view_test.dart` 41 项全通（含新增聚焦模式点切上下段、跨页自动翻页、点中呼菜单、左滑翻页回归）。正式签名通用包 `qyreader/QYReader-v3.32.1-20270102-focus-tap-gesture.apk`（40,557,622 字节，SHA256 `BBF268EC73F2A3574FFA92404B9F77612A347B7BF699586D67C779A39A03565D`）；未连真机验收。
+
+- 2027-01-02（v3.32.0+309）：参照 Reeden 完成第三批阅读界面优化：① **自定义配色**：`ReadingSettings` 新增可选 `customBgColor`/`customFgColor`/`customAccentColor`（ARGB，随主题快照持久化与同步；切换内置主题时自动清除），新增 `reader_color_picker_sheet.dart`（背景/文字/强调三通道快捷色板、RGB 滑杆、实时预览与 WCAG 对比度提示、`恢复默认`），入口位于排版面板「主题」页签；`ReaderTypeSpec.fromSettings` 与 `NativeReaderView` 在未设置自定义色时保持尊重外部传入 `theme`；② **墨水屏极简模式**：`ReadingSettings` 新增 `einkMode`（排版面板「阅读」页签开关），开启后强制纯白 `#FFFFFF` / 纯黑 `#000000` 高对比、关闭翻页动画与顶底栏过渡动画、双页中缝改 1px 黑线并跳过遮罩/护眼暖光；③ **自动翻页**：新增 `auto_turn_pill.dart` 悬浮控制胶囊（暂停/继续、2..60s 调速持久化、停止），阅读页顶栏「更多 → 自动翻页」启用，遇菜单/目录/选区/听书自动暂停，全书末尾自动停止；④ **宽屏常驻左侧目录栏**：`TocDrawer` 新增 `kTocPinMinWidth = 900.0` 与固定/取消固定按钮（`ReaderDisplayPrefs.tocPinned` 持久化），宽屏固定后正文与顶底栏自动右移与目录栏并排显示。`build_runner` 增量重生成 217 outputs，`flutter analyze --no-pub lib test` 0 issues，全量 1139 项测试通过（新增自定义配色与对比度、AutoTurnPill、墨水屏/自定义色优先级、宽屏固定目录、tocPinned 持久化回归）。正式签名通用包 `qyreader/QYReader-v3.32.0-20270102-reader-ui-batch3.apk`（40,560,198 字节，SHA256 `04DEAA6442E663A0797B7B14476202280F15CE6BA93D900906D2F78B9541A434`）；未连真机/模拟器验收，构建仍有既有 NDK 26/27 与 SDK XML 版本提示。
+
+- 2027-01-02（v3.31.0+308）：参照 Reeden 完成第二批阅读界面优化：① **插图灯箱 + 夜间图片压暗**：新增 `reader_image_lightbox.dart`（`InteractiveViewer` 双指缩放、双击 1x/2.5x 切换、`Gal.putImageBytes` 保存相册）与 `kNightImageDimFilter`，`NativeReaderView` 支持点击正文/漫画插图打开全屏灯箱并在暗色主题下按 `nightImageDim`（默认开，`ReaderDisplayPanel` 可开关）柔和压暗图片；② **目录抽屉增强**：`TocDrawer` 新增 `_TocTab` 章节搜索过滤、正序/倒序切换与一键定位回当前章（清空筛选并居中）；③ **选区菜单 & 脚注打磨**：`SelectionMenu` 新增可选的一步标注样式行（高亮/实线/虚线/波浪/荧光，直调 `_createFromSelection`），`footnote_bubble.dart` 改为 `SelectableText`、补复制按钮（含成功态反馈）与指向点击坐标的三角锚点尖角；④ **页眉页脚增强**：`RunningContent` 新增「书名」与「本章剩余」（`剩 N 页` / `本章已完`），`ReadingSettings` 新增 `headerFooterDivider` 细分割线开关（排版面板「页眉页脚」页签）；⑤ **Android 音量键翻页**：`MainActivity.kt` 新增 `qyreader/volume_keys` 通道与 `dispatchKeyEvent` 拦截（仅在阅读页启用时生效），`ReaderInput` 新增「音量键翻页」开关与本地持久化（菜单文案改为「翻页按键设置」）。`build_runner` 增量重生成 229 outputs，`flutter analyze --no-pub lib test` 0 issues，全量 1133 项测试通过（新增夜间压暗持久化、目录搜索/正倒序/定位、选区一步样式、脚注复制与尖角、页眉页脚新槽位/分割线序列化、音量键通道测试）。正式签名通用包 `qyreader/QYReader-v3.31.0-20270102-reader-ui-batch2.apk`（40,500,846 字节，SHA256 `D25FF37D50633643A35F6BDE87CEED473BD88CBFD323A54E9D027C47AF37054C`）；未连真机/模拟器实机验收（音量键拦截与相册保存待真机验证），构建仍有既有 NDK 26/27 与 SDK XML 版本提示。
+
+- 2027-01-02（v3.30.0+307）：参照 Reeden 完成第一批阅读界面优化（P0 1–4 + P1 第 5 项）：① 顶栏/底栏新增 `AnimatedSlide + AnimatedOpacity` 平滑显隐与宽屏悬浮底栏（≥700px 限宽 680 居中圆角）；② 底栏重构为切章 + 进度条 +「目录 / 显示 / 日夜 / 排版 / 朗读」，新增一键日/夜切换（记忆上次亮/暗主题，`ReadingTheme.isDark`）；③ 新增 `reader_display_prefs.dart` 与 `reader_display_panel.dart`，补齐日/夜独立亮度、护眼暖光滤镜与色温滑杆，并恢复原生阅读面左边缘上下滑调亮度手势；④ 进度条补上一章/下一章按钮、拖动目标章节与百分比预览气泡（`ReaderSeekPreviewPill`）、跳转后 6s「撤回原位」胶囊（`ReaderSeekUndoPill`），点击左侧进度文案可切换全书/本章；⑤ 修复两处现存小缺陷：完读卡「从头再读」适配原生阅读面（`jumpToChapter(0, offset: 0)`）、书签空态文案改为「点顶栏书签图标标记本页」；⑥ 宽屏适配：`TocDrawer` 改滑入滑出动效并将宽度收敛为手机 82% / 宽屏 280..380；`ReadingSettings` 新增 `autoDoublePage` 与 `PageSpreadMode`（单页 / 双页 / 自动，阈值 `720px`），排版面板「单双页」升级三态，`NativeReaderView` 支持视口跨阈值自动重排并在双页中缝绘制柔和书脊渐变阴影。`build_runner` 全量重生成 911 outputs，`flutter analyze --no-pub lib test` 0 issues，全量 1128 项测试通过（新增显示舒适度/预览撤回、三态自动双页阈值与序列化、排版三态、目录宽度与书签文案、自动双页中缝阴影回归）。正式签名通用包 `qyreader/QYReader-v3.30.0-20270102-reader-ui-polish.apk`（40,374,162 字节，SHA256 `587505363F17CFC12828B7E62C27CC082A30D9095974A7D5E31091877CFF7F8E`）；未连真机/模拟器实机验收，构建仍有既有 NDK 26/27 与 SDK XML 版本提示。
+
+- 2027-01-02（阅读界面优化调研，无代码改动）：对照 Reeden 阅读器与 QYReader 当前阅读器源码（`reader_page.dart`、`native_reader_view.dart`、`typesetting_panel.dart`、`toc_drawer.dart`、`selection_menu.dart`、`footnote_bubble.dart`、`reader_input.dart`），梳理出按 P0–P2 分层的 10 项阅读界面优化建议（含顶/底栏过渡动画与一键日夜、原生亮度/护眼恢复、进度条切章与撤回、宽屏/双页适配、夜间图片压暗与看图灯箱、目录搜索与音量键翻页等），并定位出两处现存小缺陷（完读卡「从头再读」未适配原生视图、书签空态文案指代偏差）。未改代码，未递增版本或重新编包。
+
+- 2027-01-02（v3.29.2+306 发布）：已推送 `main` 至 `59a5d40`，GitHub 正式 Release `v3.29.2`（id `507346806`，Latest）已公开并核验 5 个附件（Android 通用 + 三分架构 APK、Windows x64 ZIP）；5 个文件已上传百度与夸克网盘 `/MySofts/QYReader/` 并核对字节数一致（未做全量下载 SHA-256 回读）；已备份旧清单并更新 `oss://mtl-updates/qyreader_latest.json` 至 `3.29.2+306`（公网回读 HTTP 200，SHA256 `0B4CAEAE83F4C4B79302E2CB31CEBCFC954A9CB6CA356229F9F1E06EC4CB9469`，`updates=3`、`windowsUpdates=1`）。
+
+- 2027-01-02（v3.29.2+306）：修复/优化应用内 APK 更新下载体验（`lib/features/settings/update_check.dart`）：① 新增 `describeUpdateDownloadError` 区分超时 / TLS / 网络 / HTTP 状态 / 校验 / 安装异常并在失败弹窗展示具体原因；② `UpdateDialog` 下载期间显示 `LinearProgressIndicator` 与已下载 MB；③ 放宽连接/响应/单块超时至 25s / 30s / 60s；④ 失败弹窗新增「用浏览器打开」直接拉起原 GitHub 直链，并保留「打开备用入口」。`flutter analyze --no-pub lib/features/settings/update_check.dart test/features/settings/update_dialog_test.dart` 0 issues，更新测试 14 项通过。归档正式签名包 `qyreader/QYReader-v3.29.2-20270102-update-download-fix.apk`（40,307,994 字节，SHA256 `83FDD3C9F760B32C4F368163F47D16A4E156C018CFD70059B1ABAC8FF9524DE9`）。
 
 - 2027-01-02（v3.29.1+305 发布）：已推送 `main` 至 `ae0140b`，GitHub 正式 Release `v3.29.1`（id `507337836`，Latest）已公开并核验 5 个附件（Android 通用 + 三分架构 APK、Windows x64 ZIP）；5 个文件已上传百度与夸克网盘 `/MySofts/QYReader/` 并核对字节数一致（百度回读限速约 80KB/s，未完成全量下载 SHA-256 回读）；已备份旧清单并更新 `oss://mtl-updates/qyreader_latest.json` 至 `3.29.1+305`（公网回读 HTTP 200，SHA256 `0C39EE94054C397A59E2354473093AB86F5337A08FAB40AB960A6059BB4E1C39`，`updates=3`、`windowsUpdates=1`）。
 
@@ -2250,3 +2262,15 @@ qyreader/        APK 归档目录
 - 2027-01-02：完成 QYReader `v3.29.1+305` 正式全流程发布（提交 `ae0140b`）：GitHub Release `v3.29.1`（id `507337836`，Latest，5 个附件已核验），百度与夸克网盘 `/MySofts/QYReader/` 上传并核对字节数一致，OSS `qyreader_latest.json` 更新并回读 SHA256 `0C39EE94054C397A59E2354473093AB86F5337A08FAB40AB960A6059BB4E1C39`。
 
 - 2027-01-02（v3.29.2+306）：修复/优化应用内 APK 更新下载体验（展示具体失败原因、下载进度条、放宽超时至 25s/30s/60s、失败弹窗新增「用浏览器打开」兜底），新增回归测试并通过 14 项更新测试；归档 `qyreader/QYReader-v3.29.2-20270102-update-download-fix.apk`（SHA256 `83FDD3C9F760B32C4F368163F47D16A4E156C018CFD70059B1ABAC8FF9524DE9`）。
+
+- 2027-01-02：完成 QYReader `v3.29.2+306` 正式全流程发布（提交 `59a5d40`）：GitHub Release `v3.29.2`（id `507346806`，Latest，5 个附件已核验），百度与夸克网盘 `/MySofts/QYReader/` 上传并核对字节数一致，OSS `qyreader_latest.json` 更新并回读 SHA256 `0B4CAEAE83F4C4B79302E2CB31CEBCFC954A9CB6CA356229F9F1E06EC4CB9469`。
+
+- 2027-01-02：参考 Reeden 阅读器与 QYReader 源码完成阅读界面对比评估，整理 P0–P2 优化建议与两处现存阅读页小缺陷；无代码改动，未编包。
+
+- 2027-01-02（v3.30.0+307）：完成阅读界面第一批优化（顶底栏滑入淡出与宽屏悬浮、一键日夜切换、日/夜独立亮度与护眼暖光浮卡、原生左边缘亮度手势、进度条切章/预览/撤回与点切全书/本章、修复完读卡从头再读与书签空态文案、目录抽屉宽屏限宽与滑入动效、自动双页三态与中缝阴影）；`flutter analyze --no-pub lib test` 0 issues，全量 1128 项测试通过；归档 `qyreader/QYReader-v3.30.0-20270102-reader-ui-polish.apk`（40,374,162 字节，SHA256 `587505363F17CFC12828B7E62C27CC082A30D9095974A7D5E31091877CFF7F8E`）。
+
+- 2027-01-02（v3.31.0+308）：完成阅读界面第二批优化（插图全屏灯箱与相册保存、夜间图片压暗开关、目录搜索/正倒序/定位当前章、选区一步标注样式栏、脚注可选复制与三角锚点尖角、页眉页脚细分割线与书名/本章剩余页数、Android 音量键翻页）；`flutter analyze --no-pub lib test` 0 issues，全量 1133 项测试通过；归档 `qyreader/QYReader-v3.31.0-20270102-reader-ui-batch2.apk`（40,500,846 字节，SHA256 `D25FF37D50633643A35F6BDE87CEED473BD88CBFD323A54E9D027C47AF37054C`）。
+
+- 2027-01-02（v3.32.0+309）：完成阅读界面第三批优化（自定义背景/文字/强调色与对比度预览、墨水屏极简模式、自动翻页悬浮胶囊、宽屏常驻左侧目录栏）；`flutter analyze --no-pub lib test` 0 issues，全量 1139 项测试通过；归档 `qyreader/QYReader-v3.32.0-20270102-reader-ui-batch3.apk`（40,560,198 字节，SHA256 `04DEAA6442E663A0797B7B14476202280F15CE6BA93D900906D2F78B9541A434`）。
+
+- 2027-01-02（v3.32.1+310）：调整逐段聚焦模式手势为「点击切换上一段/下一段（复用点击区域设置，首/尾段自动跨页，回退聚焦上一页末段），滑动翻页」；`flutter analyze --no-pub lib test` 0 issues，`native_reader_view_test.dart` 41 项通过；归档 `qyreader/QYReader-v3.32.1-20270102-focus-tap-gesture.apk`（40,557,622 字节，SHA256 `BBF268EC73F2A3574FFA92404B9F77612A347B7BF699586D67C779A39A03565D`）。

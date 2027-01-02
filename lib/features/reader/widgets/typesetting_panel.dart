@@ -27,6 +27,7 @@ import '../reader_settings.dart';
 import '../reader_themes.dart';
 import 'font_picker_sheet.dart';
 import 'page_layout_editor.dart';
+import 'reader_color_picker_sheet.dart';
 
 /// 排版设置面板（模态底部弹层）。
 class TypesettingPanel extends ConsumerWidget {
@@ -551,6 +552,32 @@ class TypesettingPanel extends ConsumerWidget {
                               ),
                             ),
                           ),
+                        const SizedBox(height: 8),
+                        _MarginEntry(
+                          key: const ValueKey('typeset-custom-colors'),
+                          label: '自定义配色',
+                          value: settings.hasCustomColors ? '已自定义' : '跟随主题',
+                          fg: fg,
+                          onTap: () async {
+                            final picked = await showReaderColorPickerSheet(
+                              context,
+                              baseTheme: settings.theme,
+                              initialBg: settings.effectiveBackground,
+                              initialFg: settings.effectiveForeground,
+                              initialAccent: settings.effectiveAccent,
+                            );
+                            if (picked == null) return;
+                            if (picked.reset) {
+                              await controller.setCustomColors(clear: true);
+                            } else {
+                              await controller.setCustomColors(
+                                bg: picked.bg,
+                                fg: picked.fg,
+                                accent: picked.accent,
+                              );
+                            }
+                          },
+                        ),
                       ],
                     ),
                     // ---------- 页面 ----------
@@ -558,13 +585,28 @@ class TypesettingPanel extends ConsumerWidget {
                       fg,
                       children: [
                         _SectionTitle('页面显示', fg: fg),
-                        _SelectRow<bool>(
+                        _SelectRow<PageSpreadMode>(
+                          key: const ValueKey('typeset-spread-mode'),
                           label: '单双页',
                           fg: fg,
                           bg: bg,
-                          options: const {false: '单页', true: '双页'},
-                          selected: settings.doublePage,
-                          onSelect: (v) => controller.patch(doublePage: v),
+                          options: {
+                            for (final m in PageSpreadMode.values) m: m.label,
+                          },
+                          selected: settings.pageSpreadMode,
+                          onSelect: (v) => switch (v) {
+                            PageSpreadMode.single => controller.patch(
+                              doublePage: false,
+                              autoDoublePage: false,
+                            ),
+                            PageSpreadMode.double => controller.patch(
+                              doublePage: true,
+                              autoDoublePage: false,
+                            ),
+                            PageSpreadMode.auto => controller.patch(
+                              autoDoublePage: true,
+                            ),
+                          },
                         ),
                         _SelectRow<ProgressScope>(
                           label: '进度条',
@@ -673,11 +715,20 @@ class TypesettingPanel extends ConsumerWidget {
                         _SwitchRow(
                           key: const ValueKey('typeset-paragraph-focus'),
                           label: '逐段聚焦',
-                          hint: '淡化其他段落；点击正文段落切换焦点',
+                          hint: '淡化其他段落；点左/右切上/下一段，滑动翻页',
                           fg: fg,
                           accent: settings.theme.accent,
                           value: settings.paragraphFocus,
                           onChanged: (v) => controller.patch(paragraphFocus: v),
+                        ),
+                        _SwitchRow(
+                          key: const ValueKey('typeset-eink-mode'),
+                          label: '墨水屏模式',
+                          hint: '纯白高对比，关闭翻页与过渡动画防残影',
+                          fg: fg,
+                          accent: settings.theme.accent,
+                          value: settings.einkMode,
+                          onChanged: (v) => controller.patch(einkMode: v),
                         ),
                       ],
                     ),
@@ -725,6 +776,17 @@ class TypesettingPanel extends ConsumerWidget {
                           onRight: (v) => controller.patch(footerRight: v),
                         ),
                         const SizedBox(height: 6),
+                        _SwitchRow(
+                          key: const ValueKey('typeset-header-footer-divider'),
+                          label: '细分割线',
+                          hint: '在页眉/页脚与正文之间绘制极细分隔线',
+                          fg: fg,
+                          accent: settings.theme.accent,
+                          value: settings.headerFooterDivider,
+                          onChanged: (v) =>
+                              controller.patch(headerFooterDivider: v),
+                        ),
+                        const SizedBox(height: 4),
                         Text(
                           '页脚字号跟随页眉字号',
                           style: TextStyle(

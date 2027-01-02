@@ -52,6 +52,8 @@ import 'page_turn_sound_player.dart';
 import '../../features/home/widgets/global_tts_bar.dart';
 import 'reader_bridge_events.dart';
 import 'reader_controller.dart';
+import 'reader_display_prefs.dart';
+import 'reader_themes.dart';
 import 'reader_active_marker.dart';
 import 'reader_bookmark.dart';
 import 'page_layout.dart';
@@ -72,7 +74,9 @@ import 'tts/tts_settings.dart';
 import 'widgets/selection_menu.dart';
 import 'widgets/translation_sheet.dart';
 import 'widgets/margin_editor_overlay.dart';
+import 'widgets/auto_turn_pill.dart';
 import 'widgets/manual_locate_bar.dart';
+import 'widgets/reader_display_panel.dart';
 import 'widgets/tts_sheet.dart';
 import 'widgets/reader_jump_actions.dart';
 import 'widgets/toc_drawer.dart';
@@ -246,8 +250,31 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   // 被「收起菜单」吃掉——从详情页继续阅读进来时要按三次返回才能回书架，
   // 用户预期是两次（沉浸打开后：reader→详情→书架）。
   bool _chromeVisible = false;
+  bool _displayPanelOpen = false;
   bool _tocOpen = false;
   bool _diagVisible = false;
+
+  /// 底栏进度条拖动预览值（0..1）；null = 未拖动。
+  double? _seekPreview;
+
+  /// 自动翻页状态。
+  bool _autoTurnActive = false;
+  bool _autoTurnPaused = false;
+  int _autoTurnSeconds = 8;
+  Timer? _autoTurnTimer;
+  static const String _kAutoTurnKey = 'reader.autoTurn.seconds';
+
+  /// 进度条跳转前的原位置（供「撤回原位」胶囊使用）。
+  Locator? _seekUndoLocator;
+  Locator? _seekStartLocator;
+  Timer? _seekUndoTimer;
+
+  /// 原生模式左边缘上下滑调亮度手势状态。
+  int? _leftEdgePointer;
+  double _leftEdgeStartX = 0;
+  double _leftEdgeStartY = 0;
+  double _leftEdgeBaseDim = 0;
+  bool _leftEdgeActive = false;
 
   /// 边距直调模式的分组（null = 未开启）。
   MarginGroup? _marginGroup;
@@ -613,6 +640,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       _screenChannel.invokeMethod<void>('keepAwake', false).catchError((_) {}),
     );
     _lockTimeout?.cancel();
+    _seekUndoTimer?.cancel();
+    _autoTurnTimer?.cancel();
     for (final v in <_ViewSlot>[_a, _b]) {
       v.syncTimer?.cancel();
     }
@@ -2055,9 +2084,268 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
 
   /// 从头再读（读完卡片）。
   void _restartBook() {
-    _visible.bridge?.gotoStart();
-    _resetHiddenSync();
-    setState(() => _chromeVisible = false);
+    final view = _nativeKey.currentState;
+    if (view != null) {
+      view.jumpToChapter(0, offset: 0);
+    } else {
+      _visible.bridge?.gotoStart();
+      _resetHiddenSync();
+    }
+    setState(() {
+      _chromeVisible = false;
+      _displayPanelOpen = false;
+    });
+  }
+
+  /// 停止自动翻页并清理定时器。
+  void _stopAutoTurn() {
+    _autoTurnTimer?.cancel();
+    _autoTurnTimer = null;
+    if (!_autoTurnActive && !_autoTurnPaused) return;
+    setState(() {
+      _autoTurnActive = false;
+      _autoTurnPaused = false;
+    });
+  }
+
+  void _scheduleAutoTurnTick() {
+    _autoTurnTimer?.cancel();
+    if (!_autoTurnActive || _autoTurnPaused) return;
+    _autoTurnTimer = Timer.periodic(
+      Duration(seconds: _autoTurnSeconds),
+      (_) {
+        if (!mounted || !_autoTurnActive || _autoTurnPaused) return;
+        if (_chromeVisible ||
+            _tocOpen ||
+            _selection != null ||
+            _activeAnnotation != null ||
+            _marginGroup != null ||
+            _isTtsPlaying()) {
+          return;
+        }
+        if (_controllerState.atEnd) {
+          _stopAutoTurn();
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('已到全书末尾，自动翻页已停止')));
+          return;
+        }
+        _nativeKey.currentState?.nextPage();
+      },
+    );
+  }
+
+  Future<void> _startAutoTurn() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = (prefs.getInt(_kAutoTurnKey) ?? _autoTurnSeconds)
+        .clamp(kMinAutoTurnSeconds, kMaxAutoTurnSeconds)
+        .toInt();
+    if (!mounted) return;
+    setState(() {
+      _autoTurnSeconds = saved;
+      _autoTurnActive = true;
+      _autoTurnPaused = false;
+      _chromeVisible = false;
+      _displayPanelOpen = false;
+    });
+    _scheduleAutoTurnTick();
+  }
+
+  void _toggleAutoTurnPause() {
+    setState(() => _autoTurnPaused = !_autoTurnPaused);
+    _scheduleAutoTurnTick();
+  }
+
+  Future<void> _setAutoTurnSeconds(int seconds) async {
+    final next = seconds.clamp(kMinAutoTurnSeconds, kMaxAutoTurnSeconds);
+    setState(() => _autoTurnSeconds = next);
+    _scheduleAutoTurnTick();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_kAutoTurnKey, next);
+  }
+
+  /// 一键日夜切换：记住上次使用的亮色 / 暗色主题，再次点击原路切回。
+  Future<void> _toggleDayNight() async {
+    final themesState = ref.read(readerThemesControllerProvider);
+    final themesCtrl = ref.read(readerThemesControllerProvider.notifier);
+    final displayCtrl = ref.read(readerDisplayPrefsProvider.notifier);
+    final display = ref.read(readerDisplayPrefsProvider);
+    final current = themesState.active;
+    final currentIsDark = current.background.isDark;
+    displayCtrl.rememberTheme(id: current.id, isDark: currentIsDark);
+
+    final targetId = currentIsDark
+        ? display.lastLightThemeId
+        : display.lastDarkThemeId;
+    final fallbackId = currentIsDark ? 'builtin:paper' : 'builtin:night';
+    final target =
+        themesState.all
+            .where((t) => t.id == targetId && t.background.isDark != currentIsDark)
+            .firstOrNull ??
+        themesState.all.where((t) => t.id == fallbackId).firstOrNull ??
+        themesState.all
+            .where((t) => t.background.isDark != currentIsDark)
+            .firstOrNull;
+    if (target == null) return;
+    await themesCtrl.apply(target);
+    displayCtrl.rememberTheme(id: target.id, isDark: target.background.isDark);
+  }
+
+  /// 点击左侧进度文案直接切换全书 / 本章进度范围。
+  void _toggleProgressScope() {
+    final current = ref.read(readingSettingsControllerProvider).progressScope;
+    final next = current == ProgressScope.book
+        ? ProgressScope.chapter
+        : ProgressScope.book;
+    unawaited(
+      ref
+          .read(readingSettingsControllerProvider.notifier)
+          .patch(progressScope: next),
+    );
+  }
+
+  Locator? _captureCurrentLocator() {
+    final view = _nativeKey.currentState;
+    if (view != null) {
+      final chapterIdx = view.currentChapter;
+      return Locator(
+        href: _nativeHrefOf(chapterIdx),
+        chapterIndex: chapterIdx,
+        offset: view.currentPageOffset,
+      );
+    }
+    return _controllerState.currentLocator ?? _controllerState.initialLocator;
+  }
+
+  void _showSeekUndo(Locator? origin) {
+    _seekUndoTimer?.cancel();
+    if (origin == null) return;
+    setState(() => _seekUndoLocator = origin);
+    _seekUndoTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted) return;
+      setState(() => _seekUndoLocator = null);
+    });
+  }
+
+  void _dismissSeekUndo() {
+    _seekUndoTimer?.cancel();
+    if (_seekUndoLocator == null) return;
+    setState(() => _seekUndoLocator = null);
+  }
+
+  void _undoSeek() {
+    final target = _seekUndoLocator;
+    _dismissSeekUndo();
+    if (target != null) _jumpToLocator(target);
+  }
+
+  void _onSeekStart(double _) {
+    _seekStartLocator = _captureCurrentLocator();
+    _dismissSeekUndo();
+  }
+
+  void _onSeekChanged(double value) {
+    setState(() => _seekPreview = value.clamp(0.0, 1.0));
+  }
+
+  void _onSeekEnd(double value) {
+    final origin = _seekStartLocator;
+    _seekStartLocator = null;
+    final v = value.clamp(0.0, 1.0);
+    setState(() => _seekPreview = null);
+    _onSeek(v);
+    _showSeekUndo(origin);
+  }
+
+  void _stepChapter(int delta) {
+    final view = _nativeKey.currentState;
+    final book = _controllerState.book;
+    if (view == null || book == null) return;
+    final chapters = ref
+        .read(nativeChaptersProvider(NativeChaptersKey.of(book)))
+        .value;
+    if (chapters == null || chapters.isEmpty) return;
+    final target = (view.currentChapter + delta).clamp(0, chapters.length - 1);
+    if (target == view.currentChapter) return;
+    final origin = _captureCurrentLocator();
+    view.jumpToChapter(target, offset: 0);
+    _showSeekUndo(origin);
+  }
+
+  /// 进度条拖动时计算的预览文案（章节名 + 百分比）。
+  (String, String) _seekPreviewInfo(
+    double v,
+    List<NativeChapter>? chapters,
+    ProgressScope scope,
+    int currentChapter,
+  ) {
+    final pct =
+        '${(v * 100).toStringAsFixed(scope == ProgressScope.chapter ? 0 : 1)}%';
+    if (chapters == null || chapters.isEmpty) return ('', pct);
+    if (scope == ProgressScope.chapter) {
+      final idx = currentChapter.clamp(0, chapters.length - 1);
+      return ('本章 · ${chapters[idx].title}', pct);
+    }
+    final (idx, _) = chapterForContentPercent(chapters, v);
+    return (chapters[idx].title, pct);
+  }
+
+  /// 原生模式：左边缘上下滑调亮度（恢复引导文案承诺的手势）。
+  void _onLeftEdgeDown(PointerDownEvent e) {
+    if (_chromeVisible ||
+        _tocOpen ||
+        _marginGroup != null ||
+        _selection != null ||
+        _activeAnnotation != null ||
+        _displayPanelOpen) {
+      return;
+    }
+    if (e.localPosition.dx > 28) return;
+    _leftEdgePointer = e.pointer;
+    _leftEdgeStartX = e.position.dx;
+    _leftEdgeStartY = e.position.dy;
+    _leftEdgeActive = false;
+    final isDark = ref.read(readingSettingsControllerProvider).theme.isDark;
+    _leftEdgeBaseDim = ref
+        .read(readerDisplayPrefsProvider)
+        .dimFor(isDark: isDark);
+  }
+
+  void _onLeftEdgeMove(PointerMoveEvent e) {
+    if (_leftEdgePointer != e.pointer) return;
+    final dx = e.position.dx - _leftEdgeStartX;
+    final dy = e.position.dy - _leftEdgeStartY;
+    if (!_leftEdgeActive) {
+      if (dy.abs() < 18 || dy.abs() < dx.abs() * 1.4) return;
+      _leftEdgeActive = true;
+    }
+    final height = MediaQuery.sizeOf(context).height;
+    if (height <= 0) return;
+    final isDark = ref.read(readingSettingsControllerProvider).theme.isDark;
+    final dim = (_leftEdgeBaseDim + dy / height * 1.2)
+        .clamp(0.0, kMaxReaderDim)
+        .toDouble();
+    ref
+        .read(readerDisplayPrefsProvider.notifier)
+        .setDim(dim, isDark: isDark, persist: false);
+    setState(() {
+      _edgeHud = 'brightness';
+      _edgeHudValue = 1 - dim / kMaxReaderDim;
+    });
+  }
+
+  void _onLeftEdgeEnd(PointerEvent e) {
+    if (_leftEdgePointer != e.pointer) return;
+    final wasActive = _leftEdgeActive;
+    _leftEdgePointer = null;
+    _leftEdgeActive = false;
+    if (!wasActive) return;
+    final isDark = ref.read(readingSettingsControllerProvider).theme.isDark;
+    final dim = ref.read(readerDisplayPrefsProvider).dimFor(isDark: isDark);
+    ref
+        .read(readerDisplayPrefsProvider.notifier)
+        .setDim(dim, isDark: isDark, persist: true);
+    setState(() => _edgeHud = null);
   }
 
   Future<void> _maybeShowGuide() async {
@@ -2773,7 +3061,44 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
       }
     });
     final liveMargins = ref.watch(liveReaderMarginsProvider);
+    final displayPrefs = ref.watch(readerDisplayPrefsProvider);
     final theme = settings.theme;
+    // 手动在主题库切换主题时同步记住明暗槽位，保证一键日夜切换准确回切。
+    ref.listen(readerThemesControllerProvider, (prev, next) {
+      if (prev?.activeId == next.activeId) return;
+      ref
+          .read(readerDisplayPrefsProvider.notifier)
+          .rememberTheme(
+            id: next.active.id,
+            isDark: next.active.background.isDark,
+          );
+    });
+    final effectiveDim = settings.einkMode
+        ? 0.0
+        : (_useNative(settings) ? displayPrefs.dimFor(isDark: theme.isDark) : _dim);
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final tocDocked =
+        displayPrefs.tocPinned &&
+        screenWidth >= kTocPinMinWidth &&
+        state.book != null;
+    final dockedLeft = tocDocked ? tocDrawerWidth(screenWidth) : 0.0;
+    final chromeSlideDuration = settings.einkMode
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
+    final chromeFadeDuration = settings.einkMode
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    final nativeChapters = state.book == null
+        ? null
+        : ref
+              .watch(nativeChaptersProvider(NativeChaptersKey.of(state.book!)))
+              .value;
+    final currentChapterIdx =
+        _nativeKey.currentState?.currentChapter ?? location?.chapterIndex ?? 0;
+    final totalChapters = nativeChapters?.length ?? state.chapters.length;
+    final canPrevChapter = currentChapterIdx > 0;
+    final canNextChapter =
+        totalChapters > 0 && currentChapterIdx < totalChapters - 1;
     final insets = _readingVerticalInsets();
     final safePadding = MediaQuery.maybePaddingOf(context) ?? EdgeInsets.zero;
     final padding = _pagePadding(settings, liveMargins);
@@ -2864,10 +3189,15 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
           setState(() => _tocOpen = false);
           return;
         }
-        if (_chromeVisible) setState(() => _chromeVisible = false);
+        if (_chromeVisible) {
+          setState(() {
+            _chromeVisible = false;
+            _displayPanelOpen = false;
+          });
+        }
       },
       child: Scaffold(
-        backgroundColor: theme.background,
+        backgroundColor: settings.effectiveBackground,
         body: SafeArea(
           top: false,
           bottom: false,
@@ -2876,8 +3206,18 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
               children: [
                 // [0] 内容层：边距 = WebView 外层 padding（拖动只改 padding，
                 // 不触发布局；松手后由设置监听统一重排并回到原 CFI）
-                Positioned.fill(
-                  child: contentReady
+                Positioned(
+                  left: dockedLeft,
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  child: Listener(
+                    behavior: HitTestBehavior.translucent,
+                    onPointerDown: _useNative(settings) ? _onLeftEdgeDown : null,
+                    onPointerMove: _useNative(settings) ? _onLeftEdgeMove : null,
+                    onPointerUp: _useNative(settings) ? _onLeftEdgeEnd : null,
+                    onPointerCancel: _useNative(settings) ? _onLeftEdgeEnd : null,
+                    child: contentReady
                       ? AnimatedPadding(
                           duration: const Duration(milliseconds: 60),
                           curve: Curves.easeOut,
@@ -2968,6 +3308,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                           ),
                         )
                       : _openingPanel(theme, title: state.book?.title),
+                  ),
                 ),
                 // [1] 后翻覆盖层：旧页截图滑出
                 Positioned.fill(
@@ -2984,14 +3325,27 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                         )
                       : const SizedBox.shrink(),
                 ),
-                // [2] 亮度遮罩（左边缘上下滑动调节，不拦截触摸）
+                // [2] 亮度遮罩（左边缘上下滑动 / 显示浮卡调节，日夜独立记忆）
                 Positioned.fill(
                   child: IgnorePointer(
                     child: ColoredBox(
-                      color: Colors.black.withValues(alpha: _dim),
+                      color: Colors.black.withValues(alpha: effectiveDim),
                     ),
                   ),
                 ),
+                // [2.1] 护眼暖光滤镜（不拦截触摸；墨水屏模式跳过）
+                if (!settings.einkMode &&
+                    displayPrefs.eyecare &&
+                    displayPrefs.eyecareWarmth > 0)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: ColoredBox(
+                        color: const Color(0xFFFFB74D).withValues(
+                          alpha: displayPrefs.eyecareWarmth,
+                        ),
+                      ),
+                    ),
+                  ),
                 // [2.5] 页码 HUD：页脚已经显示页码时不再叠一个（避免双份）
                 if (!_footerShowsPageNumbers(settings))
                   Positioned(
@@ -3042,47 +3396,235 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                       ),
                     ),
                   ),
-                // [3] chrome 层（内部显隐，不动内容层）
-                Positioned.fill(
-                  child: (_chromeVisible && state.book != null)
-                      ? Stack(
-                          children: [
-                _TopBar(
-                              state: state,
-                              theme: theme,
-                              bookmarked: _currentPageBookmarked,
-                              onBack: _onBack,
-                              onToggleBookmark: _toggleBookmark,
-                              onSearch: _openSearch,
-                              onExport: _exportAnnotations,
-                              onInputSettings: () =>
-                                  _readerInputKey.currentState?.configure(),
-                              onParallel: _openParallel,
-                              onDiag: () async {
-                                setState(() => _diagVisible = true);
-                                await _dumpPageDiag();
-                              },
+                // [3] chrome 层（平滑滑入/淡出，不动内容层）
+                if (state.book != null) ...[
+                  Positioned(
+                    top: 0,
+                    left: dockedLeft,
+                    right: 0,
+                    child: IgnorePointer(
+                      ignoring: !_chromeVisible,
+                      child: AnimatedSlide(
+                        duration: chromeSlideDuration,
+                        curve: _chromeVisible
+                            ? Curves.easeOutCubic
+                            : Curves.easeInCubic,
+                        offset: _chromeVisible
+                            ? Offset.zero
+                            : const Offset(0, -1),
+                        child: AnimatedOpacity(
+                          duration: chromeFadeDuration,
+                          opacity: _chromeVisible ? 1 : 0,
+                          child: _TopBar(
+                            state: state,
+                            theme: theme,
+                            bookmarked: _currentPageBookmarked,
+                            onBack: _onBack,
+                            onToggleBookmark: _toggleBookmark,
+                            onSearch: _openSearch,
+                            onExport: _exportAnnotations,
+                            onAutoTurn: () => unawaited(_startAutoTurn()),
+                            onInputSettings: () =>
+                                _readerInputKey.currentState?.configure(),
+                            onParallel: _openParallel,
+                            onDiag: () async {
+                              setState(() => _diagVisible = true);
+                              await _dumpPageDiag();
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: dockedLeft,
+                    right: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      ignoring: !_chromeVisible,
+                      child: AnimatedSlide(
+                        duration: chromeSlideDuration,
+                        curve: _chromeVisible
+                            ? Curves.easeOutCubic
+                            : Curves.easeInCubic,
+                        offset: _chromeVisible
+                            ? Offset.zero
+                            : const Offset(0, 1),
+                        child: AnimatedOpacity(
+                          duration: chromeFadeDuration,
+                          opacity: _chromeVisible ? 1 : 0,
+                          child: _BottomBar(
+                            state: state,
+                            theme: theme,
+                            progressValue: _seekPreview ?? progressValue,
+                            progressLabel: _seekPreview == null
+                                ? progressLabel
+                                : progressScope == ProgressScope.chapter
+                                ? '本章 ${(_seekPreview! * 100).round()}%'
+                                : '${(_seekPreview! * 100).toStringAsFixed(1)}%',
+                            ttsActive: ttsState.active,
+                            displayOpen: _displayPanelOpen,
+                            canPrevChapter: canPrevChapter,
+                            canNextChapter: canNextChapter,
+                            onPrevChapter: () => _stepChapter(-1),
+                            onNextChapter: () => _stepChapter(1),
+                            onToggleScope: _toggleProgressScope,
+                            onToc: () => setState(() {
+                              _displayPanelOpen = false;
+                              _tocOpen = true;
+                            }),
+                            onToggleDisplay: () => setState(
+                              () => _displayPanelOpen = !_displayPanelOpen,
                             ),
-                             Align(
-                              alignment: Alignment.bottomCenter,
-                              child: _BottomBar(
-                                state: state,
-                                theme: theme,
-                                progressValue: progressValue,
-                                progressLabel: progressLabel,
-                                ttsActive: ttsState.active,
-                                onToc: () => setState(() => _tocOpen = true),
-                                onJump: _showJumpPanel,
-                                onTypesetting: _showTypesetting,
-                                // CBZ 漫画没有可朗读文本：隐藏朗读入口
-                                onTts: _isComicBook ? null : _showTtsSheet,
-                                onSeek: _onSeek,
-                              ),
-                             ),
-                          ],
-                        )
-                      : const SizedBox.shrink(),
-                ),
+                            onToggleDayNight: () =>
+                                unawaited(_toggleDayNight()),
+                            onJump: _showJumpPanel,
+                            onTypesetting: () {
+                              setState(() => _displayPanelOpen = false);
+                              unawaited(_showTypesetting());
+                            },
+                            // CBZ 漫画没有可朗读文本：隐藏朗读入口
+                            onTts: _isComicBook
+                                ? null
+                                : () {
+                                    setState(() => _displayPanelOpen = false);
+                                    unawaited(_showTtsSheet());
+                                  },
+                            onSeekStart: _onSeekStart,
+                            onSeek: _onSeekChanged,
+                            onSeekEnd: _onSeekEnd,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                // [3.1] 显示舒适度浮卡（亮度 / 夜间独立亮度 / 护眼暖光）
+                if (_chromeVisible && _displayPanelOpen && state.book != null)
+                  Positioned(
+                    left: 16,
+                    right: 16,
+                    bottom:
+                        safePadding.bottom +
+                        _BottomBar.actionsHeight(context) +
+                        56,
+                    child: Center(
+                      child: ReaderDisplayPanel(
+                        theme: theme,
+                        brightness: displayPrefs.brightnessFor(
+                          isDark: theme.isDark,
+                        ),
+                        eyecare: displayPrefs.eyecare,
+                        eyecareWarmth:
+                            displayPrefs.eyecareWarmth / kMaxEyecareWarmth,
+                        onBrightnessChanged: (b) => ref
+                            .read(readerDisplayPrefsProvider.notifier)
+                            .setDim(
+                              (1 - b) * kMaxReaderDim,
+                              isDark: theme.isDark,
+                              persist: false,
+                            ),
+                        onBrightnessChangeEnd: (b) => ref
+                            .read(readerDisplayPrefsProvider.notifier)
+                            .setDim(
+                              (1 - b) * kMaxReaderDim,
+                              isDark: theme.isDark,
+                              persist: true,
+                            ),
+                        onResetBrightness: () => ref
+                            .read(readerDisplayPrefsProvider.notifier)
+                            .setDim(0, isDark: theme.isDark, persist: true),
+                        onEyecareChanged: (v) => ref
+                            .read(readerDisplayPrefsProvider.notifier)
+                            .setEyecare(v),
+                        onEyecareWarmthChanged: (v) => ref
+                            .read(readerDisplayPrefsProvider.notifier)
+                            .setEyecareWarmth(
+                              v * kMaxEyecareWarmth,
+                              persist: false,
+                            ),
+                        onEyecareWarmthChangeEnd: (v) => ref
+                            .read(readerDisplayPrefsProvider.notifier)
+                            .setEyecareWarmth(
+                              v * kMaxEyecareWarmth,
+                              persist: true,
+                            ),
+                        nightImageDim: displayPrefs.nightImageDim,
+                        onNightImageDimChanged: (v) => ref
+                            .read(readerDisplayPrefsProvider.notifier)
+                            .setNightImageDim(v),
+                      ),
+                    ),
+                  ),
+                // [3.2] 拖动进度条时显示目标章节预览气泡
+                if (_chromeVisible && _seekPreview != null && state.book != null)
+                  Positioned(
+                    left: 20,
+                    right: 20,
+                    bottom:
+                        safePadding.bottom +
+                        _BottomBar.actionsHeight(context) +
+                        56,
+                    child: Center(
+                      child: () {
+                        final (title, pct) = _seekPreviewInfo(
+                          _seekPreview!,
+                          nativeChapters,
+                          progressScope,
+                          currentChapterIdx,
+                        );
+                        return ReaderSeekPreviewPill(
+                          theme: theme,
+                          title: title,
+                          percentLabel: pct,
+                        );
+                      }(),
+                    ),
+                  ),
+                // [3.3] 进度跳转后短暂提供「撤回原位」胶囊
+                if (_seekUndoLocator != null &&
+                    _seekPreview == null &&
+                    !_displayPanelOpen &&
+                    state.book != null)
+                  Positioned(
+                    left: 20,
+                    right: 20,
+                    bottom:
+                        safePadding.bottom +
+                        (_chromeVisible
+                            ? _BottomBar.actionsHeight(context) + 56
+                            : 28),
+                    child: Center(
+                      child: ReaderSeekUndoPill(
+                        theme: theme,
+                        onUndo: _undoSeek,
+                        onDismiss: _dismissSeekUndo,
+                      ),
+                    ),
+                  ),
+                // [3.4] 自动翻页悬浮控制胶囊
+                if (_autoTurnActive && state.book != null)
+                  Positioned(
+                    left: dockedLeft + 16,
+                    right: 16,
+                    bottom:
+                        safePadding.bottom +
+                        (_chromeVisible
+                            ? _BottomBar.actionsHeight(context) + 56
+                            : 24),
+                    child: Center(
+                      child: AutoTurnPill(
+                        theme: theme,
+                        eink: settings.einkMode,
+                        seconds: _autoTurnSeconds,
+                        paused: _autoTurnPaused,
+                        onTogglePause: _toggleAutoTurnPause,
+                        onChangeSeconds: (s) =>
+                            unawaited(_setAutoTurnSeconds(s)),
+                        onClose: _stopAutoTurn,
+                      ),
+                    ),
+                  ),
                 // [3.5] 悬浮听书控制不再由本页绘制：全局覆盖层
                 // （TtsBarOverlay）统一挂同一个控件，主页与阅读页同一位置，
                 // 开书/合书转场也不会出现两个控件叠影；本页只在 chrome
@@ -3168,6 +3710,14 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                     annotations: _annotations,
                     bookTitle: state.book?.title ?? '',
                     author: state.book?.author ?? '',
+                    pinned: displayPrefs.tocPinned,
+                    onTogglePin: () {
+                      final next = !displayPrefs.tocPinned;
+                      ref
+                          .read(readerDisplayPrefsProvider.notifier)
+                          .setTocPinned(next);
+                      if (next && _tocOpen) setState(() => _tocOpen = false);
+                    },
                     onDismiss: () => setState(() => _tocOpen = false),
                     onChapter: _onChapterTap,
                     onGotoLocator: _gotoLocatorJson,
@@ -3203,6 +3753,8 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                     theme: theme,
                     selectedColor: _selectionColor,
                     onColorSelected: (c) => setState(() => _selectionColor = c),
+                    onQuickStyle: (style) =>
+                        _createFromSelection(style, _selectionColor),
                     onCopy: () {
                       Clipboard.setData(
                         ClipboardData(text: _selection?.text ?? ''),
@@ -3343,6 +3895,10 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                 theme: theme,
                 backgroundImage: settings.backgroundImage,
                 backgroundFit: settings.backgroundFit,
+                bookTitle: book.title,
+                nightImageDim: ref.watch(
+                  readerDisplayPrefsProvider.select((p) => p.nightImageDim),
+                ),
                 // 页眉/页脚「全文进度」用；控制器里的 percent 是当前书位
                 bookPercent: (state.percent ?? 0).clamp(0.0, 1.0),
                 initialChapterIndex: _nativeStartChapter,
@@ -3373,7 +3929,11 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                 },
                 onPosition: _onNativePosition,
                 onCenterTap: () {
-                  if (mounted) setState(() => _chromeVisible = !_chromeVisible);
+                  if (!mounted) return;
+                  setState(() {
+                    _chromeVisible = !_chromeVisible;
+                    if (!_chromeVisible) _displayPanelOpen = false;
+                  });
                 },
               ),
             ),
@@ -4022,6 +4582,7 @@ class _TopBar extends StatelessWidget {
     required this.onToggleBookmark,
     required this.onSearch,
     required this.onExport,
+    required this.onAutoTurn,
     required this.onInputSettings,
     required this.onParallel,
     required this.onDiag,
@@ -4034,82 +4595,86 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onToggleBookmark;
   final VoidCallback onSearch;
   final VoidCallback onExport;
+  final VoidCallback onAutoTurn;
   final VoidCallback onInputSettings;
   final VoidCallback onParallel;
   final VoidCallback onDiag;
 
   @override
   Widget build(BuildContext context) {
-    return Positioned(
-      top: 0,
-      left: 0,
-      right: 0,
-      child: Material(
-        color: theme.chromeSurface,
-        child: SafeArea(
-          bottom: false,
-          child: SizedBox(
-            height: 52,
-            child: Row(
-              children: [
-                BackButton(color: theme.chromeForeground, onPressed: onBack),
-                Expanded(
-                  child: Text(
-                    state.book?.title ?? '阅读器',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: theme.chromeForeground),
+    return Material(
+      color: theme.chromeSurface,
+      elevation: 1,
+      shadowColor: Colors.black.withValues(alpha: theme.isDark ? 0.35 : 0.08),
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox(
+          height: 52,
+          child: Row(
+            children: [
+              BackButton(color: theme.chromeForeground, onPressed: onBack),
+              Expanded(
+                child: Text(
+                  state.book?.title ?? '阅读器',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: theme.chromeForeground),
+                ),
+              ),
+              IconButton(
+                tooltip: '全书搜索',
+                onPressed: onSearch,
+                icon: Icon(Icons.search, color: theme.chromeForeground),
+              ),
+              IconButton(
+                tooltip: bookmarked ? '移除书签' : '添加书签',
+                onPressed: onToggleBookmark,
+                icon: Icon(
+                  bookmarked ? Icons.bookmark : Icons.bookmark_border,
+                  color: bookmarked ? theme.accent : theme.chromeForeground,
+                ),
+              ),
+              AppPopupMenuButton<String>(
+                tooltip: '更多',
+                readingTheme: theme,
+                icon: Icon(Icons.more_horiz, color: theme.chromeForeground),
+                onSelected: (v) {
+                  if (v == 'export') onExport();
+                  if (v == 'diag') onDiag();
+                  if (v == 'input') onInputSettings();
+                  if (v == 'parallel') onParallel();
+                  if (v == 'autoTurn') onAutoTurn();
+                },
+                items: const [
+                  AppMenuOption(
+                    value: 'autoTurn',
+                    label: '自动翻页',
+                    icon: Icons.play_circle_outline_rounded,
                   ),
-                ),
-                IconButton(
-                  tooltip: '全书搜索',
-                  onPressed: onSearch,
-                  icon: Icon(Icons.search, color: theme.chromeForeground),
-                ),
-                IconButton(
-                  tooltip: bookmarked ? '移除书签' : '添加书签',
-                  onPressed: onToggleBookmark,
-                  icon: Icon(
-                    bookmarked ? Icons.bookmark : Icons.bookmark_border,
-                    color: bookmarked ? theme.accent : theme.chromeForeground,
+                  AppMenuOption(
+                    value: 'parallel',
+                    label: '双书对照',
+                    icon: Icons.view_column_outlined,
                   ),
-                ),
-                AppPopupMenuButton<String>(
-                  tooltip: '更多',
-                  readingTheme: theme,
-                  icon: Icon(Icons.more_horiz, color: theme.chromeForeground),
-                  onSelected: (v) {
-                    if (v == 'export') onExport();
-                    if (v == 'diag') onDiag();
-                    if (v == 'input') onInputSettings();
-                    if (v == 'parallel') onParallel();
-                  },
-                  items: const [
-                    AppMenuOption(
-                      value: 'parallel',
-                      label: '双书对照',
-                      icon: Icons.view_column_outlined,
-                    ),
-                    AppMenuOption(
-                      value: 'export',
-                      label: '导出标注',
-                      icon: Icons.ios_share_outlined,
-                    ),
-                    AppMenuOption(
-                      value: 'diag',
-                      label: '诊断信息',
-                      icon: Icons.bug_report_outlined,
-                    ),
-                    AppMenuOption(
-                      value: 'input',
-                      label: '键盘与鼠标翻页',
-                      icon: Icons.keyboard_outlined,
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 4),
-              ],
-            ),
+                  AppMenuOption(
+                    value: 'export',
+                    label: '导出标注',
+                    icon: Icons.ios_share_outlined,
+                  ),
+                  AppMenuOption(
+                    value: 'diag',
+                    label: '诊断信息',
+                    icon: Icons.bug_report_outlined,
+                  ),
+                  AppMenuOption(
+                    value: 'input',
+                    label: '翻页按键设置',
+                    icon: Icons.keyboard_outlined,
+                  ),
+                ],
+              ),
+              const SizedBox(width: 4),
+            ],
           ),
         ),
       ),
@@ -4117,7 +4682,7 @@ class _TopBar extends StatelessWidget {
   }
 }
 
-/// 底部栏：进度条 + 目录 / 进度 / 排版 / 朗读（主题入口在排版面板首个页签）。
+/// 底部栏：切章 + 进度条 + 目录 / 显示 / 日夜 / 排版 / 朗读。
 class _BottomBar extends StatelessWidget {
   static double actionsHeight(BuildContext context) =>
       56 +
@@ -4133,11 +4698,21 @@ class _BottomBar extends StatelessWidget {
     required this.progressValue,
     required this.progressLabel,
     required this.ttsActive,
+    required this.displayOpen,
+    required this.canPrevChapter,
+    required this.canNextChapter,
+    required this.onPrevChapter,
+    required this.onNextChapter,
+    required this.onToggleScope,
     required this.onToc,
+    required this.onToggleDisplay,
+    required this.onToggleDayNight,
     required this.onJump,
     required this.onTypesetting,
     required this.onTts,
+    required this.onSeekStart,
     required this.onSeek,
+    required this.onSeekEnd,
   });
 
   final ReaderState state;
@@ -4151,56 +4726,131 @@ class _BottomBar extends StatelessWidget {
 
   /// 是否正在朗读（图标高亮）。
   final bool ttsActive;
+
+  /// 显示舒适度浮卡是否展开。
+  final bool displayOpen;
+
+  final bool canPrevChapter;
+  final bool canNextChapter;
+  final VoidCallback onPrevChapter;
+  final VoidCallback onNextChapter;
+  final VoidCallback onToggleScope;
   final VoidCallback onToc;
+  final VoidCallback onToggleDisplay;
+  final VoidCallback onToggleDayNight;
   final VoidCallback onJump;
   final VoidCallback onTypesetting;
 
   /// 打开朗读入口（null = 隐藏按钮，如 CBZ 漫画没有可朗读的文本）。
   final VoidCallback? onTts;
-  final void Function(double percent) onSeek;
+  final ValueChanged<double> onSeekStart;
+  final ValueChanged<double> onSeek;
+  final ValueChanged<double> onSeekEnd;
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: Material(
-        color: theme.chromeSurface,
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final wide = screenWidth >= 700;
+    final fg = theme.chromeForeground;
+    final isDark = theme.isDark;
+
+    final inner = Material(
+      color: theme.chromeSurface,
+      elevation: wide ? 8 : 2,
+      shadowColor: Colors.black.withValues(alpha: isDark ? 0.4 : 0.12),
+      borderRadius: wide
+          ? const BorderRadius.vertical(top: Radius.circular(20))
+          : BorderRadius.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: wide
+            ? BoxDecoration(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
+                border: Border(
+                  top: BorderSide(color: fg.withValues(alpha: 0.08)),
+                  left: BorderSide(color: fg.withValues(alpha: 0.08)),
+                  right: BorderSide(color: fg.withValues(alpha: 0.08)),
+                ),
+              )
+            : null,
         child: SafeArea(
           top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
                 child: Row(
                   children: [
-                    Text(
-                      progressLabel,
-                      style: TextStyle(
-                        color: theme.chromeForeground.withValues(alpha: 0.7),
-                        fontSize: 12,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    IconButton(
+                      key: const ValueKey('reader-prev-chapter'),
+                      tooltip: '上一章',
+                      visualDensity: VisualDensity.compact,
+                      color: fg,
+                      disabledColor: fg.withValues(alpha: 0.25),
+                      onPressed: canPrevChapter ? onPrevChapter : null,
+                      icon: const Icon(Icons.chevron_left_rounded, size: 22),
+                    ),
+                    InkWell(
+                      key: const ValueKey('reader-progress-scope-toggle'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onToggleScope,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          progressLabel,
+                          style: TextStyle(
+                            color: fg.withValues(alpha: 0.72),
+                            fontSize: 12,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ),
                     ),
                     Expanded(
                       child: Slider(
+                        key: const ValueKey('reader-progress-slider'),
                         value: progressValue.clamp(0.0, 1.0),
                         semanticFormatterCallback: (value) =>
                             '阅读进度 ${(value * 100).toStringAsFixed(1)}%',
-                        // 原生模式没有 epub.js 的 locationsReady 事件，
-                        // 之前这里恒为 null → 进度条一直是禁用状态（点了没反应）。
+                        onChangeStart: onSeekStart,
                         onChanged: onSeek,
+                        onChangeEnd: onSeekEnd,
                         activeColor: theme.accent,
                         inactiveColor: theme.accent.withValues(alpha: .19),
                       ),
                     ),
-                    Text(
-                      '${state.chapterPage}/${state.chapterPages}',
-                      style: TextStyle(
-                        color: theme.chromeForeground.withValues(alpha: 0.7),
-                        fontSize: 12,
-                        fontFeatures: const [FontFeature.tabularFigures()],
+                    InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onJump,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Text(
+                          '${state.chapterPage}/${state.chapterPages}',
+                          style: TextStyle(
+                            color: fg.withValues(alpha: 0.72),
+                            fontSize: 12,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('reader-next-chapter'),
+                      tooltip: '下一章',
+                      visualDensity: VisualDensity.compact,
+                      color: fg,
+                      disabledColor: fg.withValues(alpha: 0.25),
+                      onPressed: canNextChapter ? onNextChapter : null,
+                      icon: const Icon(Icons.chevron_right_rounded, size: 22),
                     ),
                   ],
                 ),
@@ -4217,10 +4867,21 @@ class _BottomBar extends StatelessWidget {
                       onTap: onToc,
                     ),
                     _BarItem(
-                      icon: Icons.linear_scale,
-                      label: '进度',
+                      key: const ValueKey('reader-bar-display'),
+                      icon: Icons.brightness_6_outlined,
+                      label: '显示',
                       theme: theme,
-                      onTap: onJump,
+                      onTap: onToggleDisplay,
+                      active: displayOpen,
+                    ),
+                    _BarItem(
+                      key: const ValueKey('reader-bar-day-night'),
+                      icon: isDark
+                          ? Icons.light_mode_outlined
+                          : Icons.dark_mode_outlined,
+                      label: isDark ? '日间' : '夜间',
+                      theme: theme,
+                      onTap: onToggleDayNight,
                     ),
                     _BarItem(
                       icon: Icons.tune,
@@ -4244,11 +4905,21 @@ class _BottomBar extends StatelessWidget {
         ),
       ),
     );
+
+    if (!wide) return inner;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680),
+        child: inner,
+      ),
+    );
   }
 }
 
 class _BarItem extends StatelessWidget {
   const _BarItem({
+    super.key,
     required this.icon,
     required this.label,
     required this.theme,

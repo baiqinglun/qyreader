@@ -50,6 +50,12 @@ enum ReadingTheme {
   /// 链接/强调色。
   final Color accent;
 
+  /// 是否为暗色主题（一键日夜切换、中缝阴影、夜间独立亮度共用）。
+  bool get isDark => switch (this) {
+    night || gray || black => true,
+    paper || white || warm || sepia || green || blue || pink => false,
+  };
+
   /// chrome（顶栏/底栏/抽屉）底色：亮主题用背景色，暗主题略提亮一档。
   Color get chromeSurface => switch (this) {
     paper || white || warm || sepia || green || blue || pink => background,

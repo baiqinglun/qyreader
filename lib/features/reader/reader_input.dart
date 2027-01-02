@@ -1,4 +1,6 @@
 import '../../app/theme/motion.dart';
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -7,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/widgets/app_menu.dart';
 import '../../core/widgets/app_switch.dart';
 
-/// 阅读器键盘和鼠标翻页；快捷键在本机保存。
+/// 阅读器键盘、鼠标滚轮和 Android 音量键翻页；设置保存在本机。
 class ReaderInput extends StatefulWidget {
   const ReaderInput({
     required this.child,
@@ -25,19 +27,52 @@ class ReaderInput extends StatefulWidget {
 }
 
 class ReaderInputState extends State<ReaderInput> {
+  static const MethodChannel _volumeChannel = MethodChannel(
+    'qyreader/volume_keys',
+  );
+
   int _previous = LogicalKeyboardKey.arrowLeft.keyId;
   int _next = LogicalKeyboardKey.arrowRight.keyId;
   bool _wheel = true;
+  bool _volumeKeys = false;
   DateTime _lastWheel = DateTime.fromMillisecondsSinceEpoch(0);
+
   @override
   void initState() {
     super.initState();
+    _volumeChannel.setMethodCallHandler(_handleVolumeCall);
     _load();
+  }
+
+  @override
+  void dispose() {
+    _volumeChannel.setMethodCallHandler(null);
+    unawaited(_syncVolumeEnabled(false));
+    super.dispose();
+  }
+
+  Future<void> _handleVolumeCall(MethodCall call) async {
+    if (call.method != 'volumeKey' || !_volumeKeys || !mounted) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    if (call.arguments == 'up') {
+      widget.previous();
+    } else if (call.arguments == 'down') {
+      widget.next();
+    }
+  }
+
+  Future<void> _syncVolumeEnabled(bool enabled) async {
+    try {
+      await _volumeChannel.invokeMethod<void>('setEnabled', enabled);
+    } on MissingPluginException {
+      // 非 Android / 测试环境无此通道。
+    } catch (_) {}
   }
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     if (!mounted) return;
+    final volume = prefs.getBool('reader.key.volume') ?? false;
     setState(() {
       _previous =
           prefs.getInt('reader.key.previous') ??
@@ -46,13 +81,16 @@ class ReaderInputState extends State<ReaderInput> {
           prefs.getInt('reader.key.next') ??
           LogicalKeyboardKey.arrowRight.keyId;
       _wheel = prefs.getBool('reader.mouse.wheel') ?? true;
+      _volumeKeys = volume;
     });
+    unawaited(_syncVolumeEnabled(volume));
   }
 
   Future<void> configure() async {
     var previous = _previous;
     var next = _next;
     var wheel = _wheel;
+    var volumeKeys = _volumeKeys;
     if (!mounted) return;
     final result = await showDialog<bool>(
       context: context,
@@ -103,7 +141,7 @@ class ReaderInputState extends State<ReaderInput> {
           String label(int id) =>
               LogicalKeyboardKey.findKeyByKeyId(id)?.keyLabel ?? '按键 $id';
           return AlertDialog(
-            title: const Text('键盘与鼠标翻页'),
+            title: const Text('翻页按键设置'),
             content: SizedBox(
               width: 300,
               child: Column(
@@ -124,6 +162,13 @@ class ReaderInputState extends State<ReaderInput> {
                     onTap: () => record(false),
                   ),
                   const SizedBox(height: 6),
+                  AppSwitchListTile(
+                    key: const ValueKey('reader-input-volume-switch'),
+                    title: const Text('音量键翻页'),
+                    subtitle: const Text('仅在阅读页生效（Android）'),
+                    value: volumeKeys,
+                    onChanged: (v) => setDialogState(() => volumeKeys = v),
+                  ),
                   AppSwitchListTile(
                     title: const Text('鼠标滚轮翻页'),
                     value: wheel,
@@ -151,6 +196,7 @@ class ReaderInputState extends State<ReaderInput> {
     await prefs.setInt('reader.key.previous', previous);
     await prefs.setInt('reader.key.next', next);
     await prefs.setBool('reader.mouse.wheel', wheel);
+    await prefs.setBool('reader.key.volume', volumeKeys);
     await _load();
   }
 

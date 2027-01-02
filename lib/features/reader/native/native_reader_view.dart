@@ -28,6 +28,7 @@ import 'package:flutter/services.dart';
 import '../../../app/theme/reading_theme.dart';
 import '../../../data/parsers/epub/epub_parser.dart' show EpubFootnote;
 import '../widgets/footnote_bubble.dart';
+import '../widgets/reader_image_lightbox.dart';
 import '../page_turn_sound_player.dart';
 import '../page_layout.dart';
 import '../reader_settings.dart';
@@ -319,6 +320,8 @@ class NativeReaderView extends StatefulWidget {
     this.onFootnoteHold,
     this.onFootnoteEnd,
     this.images,
+    this.bookTitle = '',
+    this.nightImageDim = false,
     super.key,
   });
 
@@ -398,6 +401,12 @@ class NativeReaderView extends StatefulWidget {
   /// 图片尺寸就绪时 [NativeImageLibrary.revision] 递增，阅读面据此重排。
   final NativeImageLibrary? images;
 
+  /// 当前书名（供页眉/页脚「书名」槽位使用）。
+  final String bookTitle;
+
+  /// 夜间/暗色主题下柔和压暗插图。
+  final bool nightImageDim;
+
   @override
   State<NativeReaderView> createState() => NativeReaderViewState();
 }
@@ -440,6 +449,23 @@ class NativeReaderViewState extends State<NativeReaderView>
 
   /// 当前焦点段落所属页（换页/换章时重置焦点）。
   (int, int)? _focusPageKey;
+
+  /// 当前屏未显式指定焦点段时，是否优先聚焦末段（跨页回退到上一页时为 true）。
+  bool _focusPreferLast = false;
+
+  /// 即将落定的跨页切换是否需要聚焦末段。
+  bool _focusPendingPreferLast = false;
+
+  /// 测试用：读取当前实际聚焦段落的 displayStart。
+  @visibleForTesting
+  int? get debugActiveFocusParagraph {
+    final pag = _pagination;
+    if (pag == null) return _focusParagraph.value;
+    final starts = _visibleParagraphStarts(pag);
+    if (starts.isEmpty) return _focusParagraph.value;
+    return _focusParagraph.value ??
+        (_focusPreferLast ? starts.last : starts.first);
+  }
 
   /// 上一次布局是否滚动流向，以及切换流向时要恢复的页。
   bool? _lastScrollFlow;
@@ -515,6 +541,10 @@ class NativeReaderViewState extends State<NativeReaderView>
   /// 上次分页时的图片尺寸版本（图片尺寸就绪后要重排）。
   int _layoutImagesRev = 0;
 
+  /// 当前实际解析出的双页状态（支持 autoDoublePage 随窗口宽度切换）。
+  late bool _resolvedDoublePage = widget.settings.doublePage;
+  bool _layoutDual = false;
+
   /// 最近一次 build 的翻页上下文（自定义视口的页变化监听用）。
   ({
     Pagination pag,
@@ -545,6 +575,7 @@ class NativeReaderViewState extends State<NativeReaderView>
   // 选区生命周期属于整个视口，翻页不销毁正在拖动的手柄。
   final _selectionViewport = GlobalKey();
   final _selectionRuns = <_SelectionRunState>{};
+  final _imageRuns = <_ImageRunHostState>{};
   final _selectionHandles = ValueNotifier<(Offset?, Offset?)>((null, null));
   _SelectionPoint? _selectionStart;
   _SelectionPoint? _selectionEnd;
@@ -682,7 +713,7 @@ class NativeReaderViewState extends State<NativeReaderView>
   }
 
   /// 每屏页数（单双页）。
-  int get _pagesPerView => widget.settings.doublePage ? 2 : 1;
+  int get _pagesPerView => _resolvedDoublePage ? 2 : 1;
 
   /// 第 [page] 页所在的翻页项（单页 = page；双页 = 第几屏）。
   int _spreadOf(int page) => page ~/ _pagesPerView;
@@ -1110,8 +1141,10 @@ class NativeReaderViewState extends State<NativeReaderView>
       builder: (context, constraints) {
         final contentWidth = (constraints.maxWidth - widget.padding.horizontal)
             .clamp(1.0, 1e6);
-        final gutter = effective.doublePage ? 20.0 : 0.0;
-        final columnWidth = effective.doublePage
+        final resolvedDual = effective.resolveDoublePage(constraints.maxWidth);
+        _resolvedDoublePage = resolvedDual;
+        final gutter = resolvedDual ? 20.0 : 0.0;
+        final columnWidth = resolvedDual
             ? ((contentWidth - gutter) / 2).clamp(80.0, 1e6)
             : contentWidth;
         // 正文文字区高度 = 总高 − 页眉带 − 页脚带 − 正文上下边距。
@@ -1159,7 +1192,8 @@ class NativeReaderViewState extends State<NativeReaderView>
               _layoutSize != size ||
               _layoutScale != scale ||
               _paginationSignature != spec.metricsSignature ||
-              _layoutImagesRev != imagesRev;
+              _layoutImagesRev != imagesRev ||
+              _layoutDual != resolvedDual;
           if (stale) {
             // 图片尺寸版本变了：旧分页/测量全部作废（占位行高已变）。
             if (imagesRev != _layoutImagesRev) _paginator.clear();
@@ -1194,7 +1228,9 @@ class NativeReaderViewState extends State<NativeReaderView>
             if (previewPage != null) {
               // 双页模式只预览左栏，右栏留白（版心宽度按单栏算）；
               // 页眉页脚整屏一份（页码按预览页口径）。
-              if (previewPage.settings.doublePage) {
+              if (previewPage.settings.resolveDoublePage(
+                constraints.maxWidth,
+              )) {
                 final ctx = _PageCtx(
                   chapterIndex: previewPage.chapterIdx,
                   page: previewPage.page,
@@ -1250,8 +1286,12 @@ class NativeReaderViewState extends State<NativeReaderView>
             final pag = _pagination;
             if (pag == null || _layout == null) {
               return _PageBackground(
-                color: widget.theme.background,
-                imagePath: widget.backgroundImage,
+                color: effective.einkMode
+                    ? const Color(0xFFFFFFFF)
+                    : (effective.customBgColor != null
+                          ? Color(effective.customBgColor!)
+                          : widget.theme.background),
+                imagePath: effective.einkMode ? '' : widget.backgroundImage,
                 fit: widget.backgroundFit,
               );
             }
@@ -1259,7 +1299,9 @@ class NativeReaderViewState extends State<NativeReaderView>
             final itemCount = spreads + (_hasPrev ? 1 : 0) + (_hasNext ? 1 : 0);
             if (_pendingJump) _scheduleJump(pag);
 
-            final mode = effective.pageTurnMode;
+            final mode = effective.einkMode
+                ? PageTurnMode.none
+                : effective.pageTurnMode;
             final scrollFlow = effective.flow == ReadingFlow.scrolled;
             if (_lastScrollFlow == null) {
               _lastScrollFlow = scrollFlow;
@@ -1901,6 +1943,7 @@ class NativeReaderViewState extends State<NativeReaderView>
     _layoutScale = scale;
     _paginationSignature = spec.metricsSignature;
     _layoutImagesRev = widget.images?.revision ?? 0;
+    _layoutDual = _resolvedDoublePage;
     _pendingJump = true;
     _pendingPage = -1;
     _offsetForPending = anchor ?? _anchorChapterOffset();
@@ -1930,7 +1973,7 @@ class NativeReaderViewState extends State<NativeReaderView>
   ) {
     final spreads = _spreadCount(pag);
     final leading = _leadingSentinels;
-    final dual = widget.settings.doublePage;
+    final dual = _resolvedDoublePage;
 
     if (_hasPrev && index == 0) {
       final prev = _pageOfChapter(
@@ -2096,6 +2139,44 @@ class NativeReaderViewState extends State<NativeReaderView>
     // 上面，页面若透明，两页正文会叠在一起（仿真翻页截图里的重影）。
     // 垂直留白并入页眉/页脚带（见 _pageContent），这里只保留左右留白，
     // 三段才能各占满整屏宽度。版心高度见 build 里的 textAreaH。
+    final effectiveSettings = _livePreview ?? widget.settings;
+    final resolvedBg = effectiveSettings.einkMode
+        ? const Color(0xFFFFFFFF)
+        : (effectiveSettings.customBgColor != null
+              ? Color(effectiveSettings.customBgColor!)
+              : widget.theme.background);
+    final resolvedDark =
+        !effectiveSettings.einkMode && resolvedBg.computeLuminance() < 0.35;
+    final spineShadowColor = resolvedDark
+        ? Colors.black.withValues(alpha: 0.28)
+        : Colors.black.withValues(alpha: 0.065);
+    Widget spineGutter(double width) => SizedBox(
+      key: const ValueKey('double-page-spine-gutter'),
+      width: width,
+      child: Center(
+        child: effectiveSettings.einkMode
+            ? Container(
+                width: 1,
+                height: double.infinity,
+                color: const Color(0xFF000000),
+              )
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      Colors.transparent,
+                      spineShadowColor,
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+                child: SizedBox(
+                  width: width.clamp(0.0, 14.0),
+                  height: double.infinity,
+                ),
+              ),
+      ),
+    );
     Widget content;
     if (headerBand != null) {
       // 双页：页眉/页脚整屏只有一份（页码等按左页口径，与翻页锚点
@@ -2110,7 +2191,7 @@ class NativeReaderViewState extends State<NativeReaderView>
               children: [
                 Expanded(child: left),
                 if (right != null) ...[
-                  SizedBox(width: gutter),
+                  spineGutter(gutter),
                   Expanded(child: right),
                 ],
               ],
@@ -2125,15 +2206,15 @@ class NativeReaderViewState extends State<NativeReaderView>
         children: [
           Expanded(child: left),
           if (right != null) ...[
-            SizedBox(width: gutter),
+            spineGutter(gutter),
             Expanded(child: right),
           ],
         ],
       );
     }
     return _PageBackground(
-      color: widget.theme.background,
-      imagePath: widget.backgroundImage,
+      color: resolvedBg,
+      imagePath: effectiveSettings.einkMode ? '' : widget.backgroundImage,
       fit: widget.backgroundFit,
       child: Padding(
         padding: EdgeInsets.only(
@@ -2181,7 +2262,7 @@ class NativeReaderViewState extends State<NativeReaderView>
   ///   折边内侧投影 + 折痕高光；几何见 [CurlGeometry]。
   Widget _applyTurnEffect(int index, double width, Widget child) {
     final current = _livePreview ?? widget.settings;
-    if (current.flow == ReadingFlow.scrolled) return child;
+    if (current.flow == ReadingFlow.scrolled || current.einkMode) return child;
     final mode = current.pageTurnMode;
     if (mode == PageTurnMode.slide || mode == PageTurnMode.none) {
       return child;
@@ -2406,18 +2487,41 @@ class NativeReaderViewState extends State<NativeReaderView>
     final visible = header
         ? _headerVisible(settings)
         : _footerVisible(settings);
+    final showDivider = visible && settings.headerFooterDivider;
+    final dividerColor = widget.theme.foreground.withValues(
+      alpha: widget.theme.isDark ? 0.14 : 0.12,
+    );
     return SizedBox(
       height: height,
       child: visible
-          ? Padding(
-              padding: EdgeInsets.only(
-                top: header ? settings.headerMarginTop : 0,
-                bottom: header ? 0 : settings.footerMarginBottom,
-              ),
-              child: _runningBlock(
-                header: header,
-                ctx: ctx,
-                settings: settings,
+          ? DecoratedBox(
+              decoration: showDivider
+                  ? BoxDecoration(
+                      border: header
+                          ? Border(
+                              bottom: BorderSide(
+                                color: dividerColor,
+                                width: 0.5,
+                              ),
+                            )
+                          : Border(
+                              top: BorderSide(
+                                color: dividerColor,
+                                width: 0.5,
+                              ),
+                            ),
+                    )
+                  : const BoxDecoration(),
+              child: Padding(
+                padding: EdgeInsets.only(
+                  top: header ? settings.headerMarginTop : 0,
+                  bottom: header ? 0 : settings.footerMarginBottom,
+                ),
+                child: _runningBlock(
+                  header: header,
+                  ctx: ctx,
+                  settings: settings,
+                ),
               ),
             )
           : null,
@@ -2601,9 +2705,11 @@ class NativeReaderViewState extends State<NativeReaderView>
     Widget result =
         widget.images != null && placements.any((image) => image.ref != null)
         ? _ImageRunHost(
+            hosts: _imageRuns,
             run: run,
             placements: placements,
             library: widget.images!,
+            dimInDark: widget.theme.isDark && widget.nightImageDim,
             child: content,
           )
         : content;
@@ -3496,8 +3602,13 @@ class NativeReaderViewState extends State<NativeReaderView>
     required ReadingSettings settings,
   }) {
     final s = settings;
+    final fg = s.einkMode
+        ? const Color(0xFF000000)
+        : (s.customFgColor != null
+              ? Color(s.customFgColor!)
+              : widget.theme.foreground);
     final style = TextStyle(
-      color: widget.theme.foreground.withValues(alpha: 0.62),
+      color: fg.withValues(alpha: s.einkMode ? 0.85 : 0.62),
       fontSize: s.headerFontSize,
       height: 1.2,
       fontFamily: s.fontFamily.isEmpty ? null : s.fontFamily,
@@ -3543,11 +3654,16 @@ class NativeReaderViewState extends State<NativeReaderView>
             '${now.minute.toString().padLeft(2, '0')}';
       case RunningContent.chapterName:
         return ctx.chapterTitle;
+      case RunningContent.bookTitle:
+        return widget.bookTitle;
       case RunningContent.chapterPercent:
         final pct = ctx.pages == 0 ? 0 : ((ctx.page + 1) / ctx.pages * 100);
         return '${pct.round()}%';
       case RunningContent.chapterPages:
         return '${ctx.page + 1}/${ctx.pages}';
+      case RunningContent.chapterRemaining:
+        final left = math.max(0, ctx.pages - (ctx.page + 1));
+        return left == 0 ? '本章已完' : '剩 $left 页';
       case RunningContent.bookPercent:
         return '${(ctx.bookPercent * 100).toStringAsFixed(2)}%';
       case RunningContent.bookPages:
@@ -3941,6 +4057,7 @@ class NativeReaderViewState extends State<NativeReaderView>
       _layoutSize = Size(columnWidth, bodyHeight);
       _layoutScale = scale;
       _layoutImagesRev = widget.images?.revision ?? 0;
+      _layoutDual = _resolvedDoublePage;
       if (canCorrectNow) {
         // 同步把滚动偏移改到目标章对应的页位，避免 setState 与下一帧
         // jumpToPage 之间多画出一帧错误页（小章切小章时最明显）。
@@ -3974,6 +4091,8 @@ class NativeReaderViewState extends State<NativeReaderView>
     final focusKey = (_chapterIdx, p);
     if (_focusPageKey != focusKey) {
       _focusPageKey = focusKey;
+      _focusPreferLast = _focusPendingPreferLast;
+      _focusPendingPreferLast = false;
       _focusParagraph.value = null;
     }
     final pages = pag.pageCount;
@@ -4012,18 +4131,29 @@ class NativeReaderViewState extends State<NativeReaderView>
       widget.onMarkTap?.call(mark);
       return;
     }
-    final current = _livePreview ?? widget.settings;
-    if (current.paragraphFocus) {
-      final target = _paragraphStartAt(local);
-      if (target != null && _focusParagraph.value != target) {
-        _focusParagraph.value = target;
-        return;
+    final imageLibrary = widget.images;
+    if (imageLibrary != null && _imageRuns.isNotEmpty) {
+      final rootBox = context.findRenderObject() as RenderBox?;
+      if (rootBox != null) {
+        final global = rootBox.localToGlobal(local);
+        for (final host in _imageRuns) {
+          final hit = host.hitTestImage(global);
+          if (hit != null && imageLibrary.canLoad(hit.src)) {
+            unawaited(
+              showReaderImageLightbox(
+                context,
+                library: imageLibrary,
+                src: hit.src,
+                alt: hit.alt,
+                theme: widget.theme,
+              ),
+            );
+            return;
+          }
+        }
       }
     }
-    if (current.flow == ReadingFlow.scrolled) {
-      widget.onCenterTap();
-      return;
-    }
+    final current = _livePreview ?? widget.settings;
     final w = c.maxWidth;
     final cur = _spreadOf(_currentPage(pag)) + _leadingSentinels;
     final headerH = _runningHeight(
@@ -4036,6 +4166,27 @@ class NativeReaderViewState extends State<NativeReaderView>
       scale: _layoutScale,
       settings: widget.settings,
     );
+    if (current.paragraphFocus) {
+      final action = widget.pageLayout.actionAt(
+        local,
+        Size(w, c.maxHeight),
+        headerHeight: headerH,
+        footerHeight: footerH,
+      );
+      switch (action) {
+        case TapZoneAction.previousPage:
+          _stepFocusParagraph(-1, pag);
+        case TapZoneAction.nextPage:
+          _stepFocusParagraph(1, pag);
+        case TapZoneAction.menu:
+          widget.onCenterTap();
+      }
+      return;
+    }
+    if (current.flow == ReadingFlow.scrolled) {
+      widget.onCenterTap();
+      return;
+    }
     final action = widget.pageLayout.actionAt(
       local,
       Size(w, c.maxHeight),
@@ -4094,26 +4245,62 @@ class NativeReaderViewState extends State<NativeReaderView>
     return pickInteractiveMarkHit(point, candidates, markHitSlop: _markHitSlop);
   }
 
-  /// 命中当前屏某段正文（逐段聚焦点击用）。
-  int? _paragraphStartAt(Offset local) {
-    final box = _selectionBox;
-    if (box == null || !box.hasSize) return null;
-    final global = box.localToGlobal(local);
-    for (final state in _visibleSelectionRuns) {
-      final paragraph = state.paragraph;
-      if (paragraph == null || !paragraph.hasSize) continue;
-      final point = paragraph.globalToLocal(global);
-      if (!(Offset.zero & paragraph.size).contains(point)) continue;
-      final run = state.widget.run;
-      final pos = paragraph.getPositionForOffset(point);
-      final display = run.start + pos.offset.clamp(0, run.rangeEnd - run.start);
-      for (final p in run.paragraphs) {
-        if (display >= p.displayStart && display < p.displayEnd) {
-          return p.displayStart;
-        }
+  /// 当前可见屏覆盖的 display 字符区间（兼容单双页）。
+  (int, int) _visibleDisplayRange(Pagination pag) {
+    final firstPage = _currentPage(pag);
+    final lastPage = math.min(firstPage + _pagesPerView, pag.pageCount) - 1;
+    final (start, _) = pag.rangeOf(firstPage);
+    final (_, end) = pag.rangeOf(lastPage);
+    return (start, end);
+  }
+
+  /// 当前可见屏内所有段落的 displayStart（严格按阅读顺序）。
+  List<int> _visibleParagraphStarts(Pagination pag) {
+    final layout = _layout;
+    if (layout == null || pag.pageCount == 0) return const <int>[];
+    final (rangeStart, rangeEnd) = _visibleDisplayRange(pag);
+    final starts = <int>[];
+    for (final p in layout.paragraphs) {
+      if (p.displayEnd <= rangeStart) continue;
+      if (p.displayStart >= rangeEnd) break;
+      if (starts.isEmpty || starts.last != p.displayStart) {
+        starts.add(p.displayStart);
       }
     }
-    return null;
+    return starts;
+  }
+
+  /// 逐段聚焦模式下点击切换上一段 / 下一段；越过本屏首/尾段时自动翻页。
+  void _stepFocusParagraph(int delta, Pagination pag) {
+    final starts = _visibleParagraphStarts(pag);
+    if (starts.isEmpty) {
+      _stepFocusPage(delta, pag);
+      return;
+    }
+    final current =
+        _focusParagraph.value ??
+        (_focusPreferLast ? starts.last : starts.first);
+    var idx = starts.indexOf(current);
+    if (idx < 0) {
+      idx = delta > 0 ? 0 : starts.length - 1;
+    }
+    final nextIdx = idx + delta;
+    if (nextIdx >= 0 && nextIdx < starts.length) {
+      _focusPreferLast = false;
+      _focusParagraph.value = starts[nextIdx];
+      return;
+    }
+    _stepFocusPage(delta, pag);
+  }
+
+  void _stepFocusPage(int delta, Pagination pag) {
+    final cur = _spreadOf(_currentPage(pag)) + _leadingSentinels;
+    final target = cur + (delta > 0 ? 1 : -1);
+    final totalItems =
+        _spreadCount(pag) + _leadingSentinels + (_hasNext ? 1 : 0);
+    if (target < 0 || target >= totalItems) return;
+    _focusPendingPreferLast = delta < 0;
+    _animateTo(target);
   }
 
   /// 当前聚焦段落在屏幕上的可见矩形（逐段聚焦遮罩用）。
@@ -4123,20 +4310,11 @@ class NativeReaderViewState extends State<NativeReaderView>
     if (box == null || !box.hasSize || pag == null || pag.pageCount == 0) {
       return const <Rect>[];
     }
-    final page = _currentPage(pag);
-    final (pageStart, pageEnd) = pag.rangeOf(page);
-    int? target = _focusParagraph.value;
-    if (target == null) {
-      int? first;
-      for (final state in _visibleSelectionRuns) {
-        for (final p in state.widget.run.paragraphs) {
-          if (p.displayEnd <= pageStart || p.displayStart >= pageEnd) continue;
-          if (first == null || p.displayStart < first) first = p.displayStart;
-        }
-      }
-      target = first;
-    }
-    if (target == null) return const <Rect>[];
+    final starts = _visibleParagraphStarts(pag);
+    if (starts.isEmpty) return const <Rect>[];
+    final target =
+        _focusParagraph.value ??
+        (_focusPreferLast ? starts.last : starts.first);
     final rects = <Rect>[];
     for (final state in _visibleSelectionRuns) {
       final paragraph = state.paragraph;
@@ -4167,14 +4345,25 @@ class NativeReaderViewState extends State<NativeReaderView>
   }
 
   Widget _paragraphFocusOverlay() {
+    final effective = _livePreview ?? widget.settings;
+    final bg = effective.einkMode
+        ? const Color(0xFFFFFFFF)
+        : (effective.customBgColor != null
+              ? Color(effective.customBgColor!)
+              : widget.theme.background);
+    final accent = effective.einkMode
+        ? const Color(0xFF000000)
+        : (effective.customAccentColor != null
+              ? Color(effective.customAccentColor!)
+              : widget.theme.accent);
     return Positioned.fill(
       child: IgnorePointer(
         child: CustomPaint(
           key: const ValueKey('paragraph-focus-overlay'),
           painter: _ParagraphFocusPainter(
             rects: _focusParagraphRects,
-            background: widget.theme.background,
-            accent: widget.theme.accent,
+            background: bg,
+            accent: accent,
             repaint: Listenable.merge([_pageRevision, _focusParagraph]),
           ),
         ),
@@ -4238,8 +4427,11 @@ class NativeReaderViewState extends State<NativeReaderView>
     }
     final max = pos.maxScrollExtent;
     final target = (itemIndex * pos.viewportDimension).clamp(0.0, max);
-    // 翻页效果「无」/「随手仿真」：直接落到目标页，不要 220ms 滑动。
-    final mode = (_livePreview ?? widget.settings).pageTurnMode;
+    // 翻页效果「无」/「随手仿真」/ 墨水屏模式：直接落到目标页，不要 220ms 滑动。
+    final effective = _livePreview ?? widget.settings;
+    final mode = effective.einkMode
+        ? PageTurnMode.none
+        : effective.pageTurnMode;
     if (mode == PageTurnMode.none || mode == PageTurnMode.freeCurl) {
       _pc.jumpTo(target);
       return;
@@ -4519,18 +4711,24 @@ class _RenderBodyFontLine extends RenderProxyBox {
 /// （框从渲染对象的 `getBoxesForRange` 量出来，与预留行天然一致）。
 class _ImageRunHost extends StatefulWidget {
   const _ImageRunHost({
+    required this.hosts,
     required this.run,
     required this.placements,
     required this.library,
+    required this.dimInDark,
     required this.child,
   });
 
+  final Set<_ImageRunHostState> hosts;
   final _PageRun run;
 
   /// 本 run 的图片落点（显示坐标；含 ref 的才会画）。
   final List<LayoutImage> placements;
 
   final NativeImageLibrary library;
+
+  /// 暗色主题下是否柔和压暗插图。
+  final bool dimInDark;
 
   final Widget child;
 
@@ -4543,9 +4741,18 @@ class _ImageRunHostState extends State<_ImageRunHost> {
   final Set<String> _requested = <String>{};
   double _dpr = 1;
 
+  /// 命中测试：全局坐标是否落在某张已绘制图片上。
+  ({String src, String alt})? hitTestImage(Offset global) {
+    if (!mounted) return null;
+    final render = context.findRenderObject();
+    if (render is! _RenderImageRun) return null;
+    return render.hitTestImage(global);
+  }
+
   @override
   void initState() {
     super.initState();
+    widget.hosts.add(this);
     widget.library.addListener(_onLibraryChanged);
   }
 
@@ -4559,6 +4766,10 @@ class _ImageRunHostState extends State<_ImageRunHost> {
   @override
   void didUpdateWidget(covariant _ImageRunHost old) {
     super.didUpdateWidget(old);
+    if (!identical(old.hosts, widget.hosts)) {
+      old.hosts.remove(this);
+      widget.hosts.add(this);
+    }
     if (!identical(old.library, widget.library)) {
       old.library.removeListener(_onLibraryChanged);
       widget.library.addListener(_onLibraryChanged);
@@ -4570,6 +4781,7 @@ class _ImageRunHostState extends State<_ImageRunHost> {
 
   @override
   void dispose() {
+    widget.hosts.remove(this);
     widget.library.removeListener(_onLibraryChanged);
     _clearResolved();
     super.dispose();
@@ -4618,6 +4830,7 @@ class _ImageRunHostState extends State<_ImageRunHost> {
     runStart: widget.run.start,
     placements: widget.placements,
     images: Map.of(_resolved),
+    dimInDark: widget.dimInDark,
     child: widget.child,
   );
 }
@@ -4627,16 +4840,18 @@ class _ImageRunRender extends SingleChildRenderObjectWidget {
     required this.runStart,
     required this.placements,
     required this.images,
+    required this.dimInDark,
     required super.child,
   });
 
   final int runStart;
   final List<LayoutImage> placements;
   final Map<String, ui.Image> images;
+  final bool dimInDark;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderImageRun(runStart, placements, images);
+      _RenderImageRun(runStart, placements, images, dimInDark);
 
   @override
   void updateRenderObject(
@@ -4646,12 +4861,18 @@ class _ImageRunRender extends SingleChildRenderObjectWidget {
     renderObject
       ..runStart = runStart
       ..placements = placements
-      ..images = images;
+      ..images = images
+      ..dimInDark = dimInDark;
   }
 }
 
 class _RenderImageRun extends RenderProxyBox {
-  _RenderImageRun(this._runStart, this._placements, this._images);
+  _RenderImageRun(
+    this._runStart,
+    this._placements,
+    this._images,
+    this._dimInDark,
+  );
 
   int _runStart;
   set runStart(int value) {
@@ -4674,12 +4895,49 @@ class _RenderImageRun extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  bool _dimInDark;
+  set dimInDark(bool value) {
+    if (_dimInDark == value) return;
+    _dimInDark = value;
+    markNeedsPaint();
+  }
+
+  ({String src, String alt})? hitTestImage(Offset global) {
+    if (_images.isEmpty || _placements.isEmpty) return null;
+    final paragraph = findRenderParagraph(child);
+    if (paragraph == null) return null;
+    final localPoint = globalToLocal(global);
+    for (final placement in _placements) {
+      final ref = placement.ref;
+      if (ref == null || !_images.containsKey(ref.src)) continue;
+      final local = placement.offset - _runStart;
+      if (local < 0) continue;
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: local, extentOffset: local + 1),
+      );
+      if (boxes.isEmpty) continue;
+      final box = boxes.first.toRect();
+      final left = box.left
+          .clamp(0.0, math.max(0.0, size.width - placement.width))
+          .toDouble();
+      final dst = Rect.fromLTWH(left, box.top, placement.width, placement.height);
+      if (dst.contains(localPoint)) {
+        return (src: ref.src, alt: '');
+      }
+    }
+    return null;
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     super.paint(context, offset);
     if (_images.isEmpty || _placements.isEmpty) return;
     final paragraph = findRenderParagraph(child);
     if (paragraph == null) return;
+    final paint = Paint()..filterQuality = FilterQuality.medium;
+    if (_dimInDark) {
+      paint.colorFilter = kNightImageDimFilter;
+    }
     for (final placement in _placements) {
       final image = placement.ref == null ? null : _images[placement.ref!.src];
       if (image == null) continue;
@@ -4699,12 +4957,7 @@ class _RenderImageRun extends RenderProxyBox {
       final dst = Rect.fromLTWH(left, box.top, w, h).shift(offset);
       final srcRect =
           Offset.zero & Size(image.width.toDouble(), image.height.toDouble());
-      context.canvas.drawImageRect(
-        image,
-        srcRect,
-        dst,
-        Paint()..filterQuality = FilterQuality.medium,
-      );
+      context.canvas.drawImageRect(image, srcRect, dst, paint);
     }
   }
 }
