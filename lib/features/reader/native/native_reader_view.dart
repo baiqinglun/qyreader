@@ -854,10 +854,12 @@ class NativeReaderViewState extends State<NativeReaderView>
     final cached = _layoutCache[chapterIdx];
     if (cached != null) return cached;
     if (_layoutCache.length > 8) _layoutCache.clear();
-    // 精排 + 有图库：按原书尺寸预留图片行。非精排/无图库时传 null，
-    // 占位符只留极小行位（非精排不画图，保持旧行为）。
+    // 精排 + 有图库：按原书尺寸预留图片行；漫画章（CBZ）不依赖精排开关
+    // 也整页画图。非精排/无图库时传 null，占位符只留极小行位（保持旧行为）。
     final library = widget.images;
-    final imageCtx = spec.preciseTypesetting && library != null
+    final wantImages =
+        spec.preciseTypesetting || widget.chapters[chapterIdx].comic;
+    final imageCtx = wantImages && library != null
         ? ImageLayoutContext(
             library: library,
             contentWidth: size.width,

@@ -21,6 +21,9 @@ enum BookFormat {
 
   /// Markdown。
   md,
+
+  /// CBZ 漫画（图片压缩包）。
+  cbz,
 }
 
 /// 从名称解析格式，未知值回退 epub。

@@ -32,7 +32,7 @@ import '../../core/widgets/app_menu.dart';
 import '../../core/widgets/app_sheet.dart';
 import '../../app/providers.dart';
 import '../../app/router.dart'
-    show readerSearchPath, readerTtsPath, routeObserver;
+    show readerParallelPath, readerSearchPath, readerTtsPath, routeObserver;
 import '../../app/system_ui.dart';
 import '../../app/theme/reading_theme.dart';
 import '../../core/locator.dart';
@@ -3047,7 +3047,7 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                   child: (_chromeVisible && state.book != null)
                       ? Stack(
                           children: [
-                            _TopBar(
+                _TopBar(
                               state: state,
                               theme: theme,
                               bookmarked: _currentPageBookmarked,
@@ -3057,12 +3057,13 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                               onExport: _exportAnnotations,
                               onInputSettings: () =>
                                   _readerInputKey.currentState?.configure(),
+                              onParallel: _openParallel,
                               onDiag: () async {
                                 setState(() => _diagVisible = true);
                                 await _dumpPageDiag();
                               },
                             ),
-                            Align(
+                             Align(
                               alignment: Alignment.bottomCenter,
                               child: _BottomBar(
                                 state: state,
@@ -3073,10 +3074,11 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                                 onToc: () => setState(() => _tocOpen = true),
                                 onJump: _showJumpPanel,
                                 onTypesetting: _showTypesetting,
-                                onTts: _showTtsSheet,
+                                // CBZ 漫画没有可朗读文本：隐藏朗读入口
+                                onTts: _isComicBook ? null : _showTtsSheet,
                                 onSeek: _onSeek,
                               ),
-                            ),
+                             ),
                           ],
                         )
                       : const SizedBox.shrink(),
@@ -3347,8 +3349,9 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
                 initialOffset: _nativeStartOffset,
                 ttsHighlight: _nativeTtsHighlight,
                 marks: _nativeMarks(chapters),
-                // 长按选字 → 四色/笔记/复制菜单（原生模式的标注入口）
-                onSelection: _onNativeSelection,
+                // 长按选字 → 四色/笔记/复制菜单（原生模式的标注入口）；
+                // CBZ 漫画整页是图片占位段，选区没有意义，直接不给回调。
+                onSelection: _isComicBook ? null : _onNativeSelection,
                 // 拖手柄/重新选字时先把菜单收起来（否则菜单盖住手柄，
                 // 用户只能一个字一个字点，没法顺畅拖范围）
                 onSelectionClear: () {
@@ -3444,6 +3447,16 @@ class _ReaderPageState extends ConsumerState<ReaderPage>
   /// 用保存的 href / 章索引对齐到原生章节表。
   int _nativeChapterFor(List<NativeChapter> chapters) =>
       nativeInitialChapterIndex(chapters, _nativeTargetLocator());
+
+  /// CBZ 漫画：整页是图片占位段，隐藏 TTS / 选区相关入口。
+  bool get _isComicBook => _controllerState.book?.format == BookFormat.cbz;
+
+  /// 双书对照：推入对照阅读页（当前书在左，另一本书页内选）。
+  Future<void> _openParallel() async {
+    final book = _controllerState.book;
+    if (book == null) return;
+    await context.push(readerParallelPath(book.id));
+  }
 
   int _nativeOffsetFor(List<NativeChapter> chapters) {
     final loc = _nativeTargetLocator();
@@ -4010,6 +4023,7 @@ class _TopBar extends StatelessWidget {
     required this.onSearch,
     required this.onExport,
     required this.onInputSettings,
+    required this.onParallel,
     required this.onDiag,
   });
 
@@ -4021,6 +4035,7 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onSearch;
   final VoidCallback onExport;
   final VoidCallback onInputSettings;
+  final VoidCallback onParallel;
   final VoidCallback onDiag;
 
   @override
@@ -4067,8 +4082,14 @@ class _TopBar extends StatelessWidget {
                     if (v == 'export') onExport();
                     if (v == 'diag') onDiag();
                     if (v == 'input') onInputSettings();
+                    if (v == 'parallel') onParallel();
                   },
                   items: const [
+                    AppMenuOption(
+                      value: 'parallel',
+                      label: '双书对照',
+                      icon: Icons.view_column_outlined,
+                    ),
                     AppMenuOption(
                       value: 'export',
                       label: '导出标注',
@@ -4133,7 +4154,9 @@ class _BottomBar extends StatelessWidget {
   final VoidCallback onToc;
   final VoidCallback onJump;
   final VoidCallback onTypesetting;
-  final VoidCallback onTts;
+
+  /// 打开朗读入口（null = 隐藏按钮，如 CBZ 漫画没有可朗读的文本）。
+  final VoidCallback? onTts;
   final void Function(double percent) onSeek;
 
   @override
@@ -4205,13 +4228,14 @@ class _BottomBar extends StatelessWidget {
                       theme: theme,
                       onTap: onTypesetting,
                     ),
-                    _BarItem(
-                      icon: Icons.headphones,
-                      label: '朗读',
-                      theme: theme,
-                      onTap: onTts,
-                      active: ttsActive,
-                    ),
+                    if (onTts != null)
+                      _BarItem(
+                        icon: Icons.headphones,
+                        label: '朗读',
+                        theme: theme,
+                        onTap: onTts!,
+                        active: ttsActive,
+                      ),
                   ],
                 ),
               ),

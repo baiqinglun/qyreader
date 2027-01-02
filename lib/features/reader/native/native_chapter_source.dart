@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' hide Locator;
 
+import '../../../data/parsers/cbz/cbz_parser.dart';
 import '../../../data/parsers/epub/epub_block_style.dart';
 import '../../../data/parsers/epub/epub_image_ref.dart';
 import '../../../data/parsers/epub/epub_parser.dart';
@@ -67,6 +68,7 @@ class NativeChapter {
     this.imageOffsets = const <int>[],
     this.imageRefs = const <EpubImageRef>[],
     this.footnotes = const [],
+    this.comic = false,
   }) : layoutText = text,
        text = plainText ??
            (text.contains(kImagePlaceholder) ? textWithoutImages(text) : text);
@@ -87,6 +89,7 @@ class NativeChapter {
     List<int> imageOffsets = const <int>[],
     List<EpubImageRef> imageRefs = const <EpubImageRef>[],
     List<EpubFootnote> footnotes = const [],
+    bool comic = false,
   }) {
     // 旧数据/纯文本：没有段落数组时整章作为一段
     if (paragraphStarts.isEmpty && text.trim().isNotEmpty) {
@@ -105,6 +108,7 @@ class NativeChapter {
         imageOffsets: imageOffsets,
         imageRefs: imageRefs,
         footnotes: footnotes,
+        comic: comic,
       );
     }
     return NativeChapter._(
@@ -122,6 +126,7 @@ class NativeChapter {
       imageOffsets: imageOffsets,
       imageRefs: imageRefs,
       footnotes: footnotes,
+      comic: comic,
     );
   }
 
@@ -257,6 +262,10 @@ class NativeChapter {
   final List<EpubImageRef> imageRefs;
   final List<EpubFootnote> footnotes;
 
+  /// 漫画章（CBZ 整章都是整页图片）：不依赖「精排」开关就按引用预留
+  /// 图片行，阅读页据此隐藏 TTS / 标注入口。
+  final bool comic;
+
   List<ChapterImageRef>? _images;
 
   /// 图片落点（偏移 + 引用，按偏移升序；解析时已配对，直接平行取）。
@@ -364,6 +373,14 @@ final nativeChaptersProvider =
       if (key.format == BookFormat.pdf) {
         throw StateError('暂不支持 PDF 阅读');
       }
+      if (key.format == BookFormat.cbz) {
+        final cbz = await CbzArchive.open(key.path);
+        if (cbz == null) throw StateError('无法读取 CBZ 压缩包');
+        final pages = cbz.imagePages();
+        if (pages.isEmpty) throw StateError('压缩包里没有图片');
+        cbz.close();
+        return [buildComicChapters(pages: pages, title: key.title)];
+      }
       if (key.format != BookFormat.epub) {
         final plain = await splitPlainTextInIsolate(
           bytes,
@@ -424,6 +441,39 @@ NativeChapter? nativeChapterForToc(
     firstMatch ??= chapter;
   }
   return firstMatch;
+}
+
+/// CBZ 漫画章：每张图片页折成一个占位段（满宽图片行），整本单章。
+///
+/// 占位符保留在纯文本坐标里（plainText = layoutText），所以进度偏移
+/// 每页推进 2 字符、书签可落在某一页上；段落全部居中（跳过首行缩进）。
+/// 段落 style 为 null：漫画不参与精排的原书样式。
+NativeChapter buildComicChapters({
+  required List<String> pages,
+  required String title,
+}) {
+  final buffer = StringBuffer();
+  final starts = <int>[];
+  final refs = <EpubImageRef>[];
+  for (final src in pages) {
+    if (buffer.isNotEmpty) buffer.write('\n');
+    starts.add(buffer.length);
+    buffer.write(kImagePlaceholder);
+    refs.add(EpubImageRef(src: src, widthPct: 1.0));
+  }
+  return NativeChapter.fromCompact(
+    idx: 0,
+    title: title,
+    href: 'cbz://pages',
+    text: buffer.toString(),
+    plainText: buffer.toString(),
+    paragraphStarts: starts,
+    paragraphLevels: List<int>.filled(pages.length, 0),
+    paragraphCentered: List<bool>.filled(pages.length, true),
+    imageOffsets: starts,
+    imageRefs: refs,
+    comic: true,
+  );
 }
 
 /// 是否是前置页（扉页/版权/书名页/目录等）。

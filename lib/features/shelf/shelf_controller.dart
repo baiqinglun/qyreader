@@ -207,7 +207,7 @@ class ImportController extends _$ImportController {
   @override
   ImportState build() => const ImportState.idle();
 
-  /// 弹出文件选择器并导入（支持多选 EPUB / AZW3 / MOBI / TXT / Markdown）。
+  /// 弹出文件选择器并导入（支持多选 EPUB / AZW3 / MOBI / TXT / Markdown / CBZ）。
   Future<void> importFromPicker() async {
     if (state is ImportLoading) return;
     final picked = await FilePicker.pickFiles(
@@ -219,6 +219,7 @@ class ImportController extends _$ImportController {
         'txt',
         'md',
         'markdown',
+        'cbz',
       ],
       allowMultiple: true,
       withData: false,

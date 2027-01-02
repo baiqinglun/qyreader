@@ -541,7 +541,10 @@ final nativeImageLibraryProvider =
       ref,
       key,
     ) async {
-      if (key.format != BookFormat.epub) return null;
+      // EPUB 精排插图与 CBZ 漫画页共用一套按需读取链路。
+      if (key.format != BookFormat.epub && key.format != BookFormat.cbz) {
+        return null;
+      }
       NativeImageLibrary? library;
       var disposed = false;
       ref.onDispose(() {

@@ -19,6 +19,7 @@ import '../../domain/entities/ai_batch_item.dart';
 import '../../domain/entities/book.dart';
 import '../../domain/repositories/book_repository.dart';
 import '../covers/cover_image.dart';
+import '../parsers/cbz/cbz_parser.dart';
 import '../parsers/epub/epub_parser.dart';
 import '../parsers/plain_text_parser.dart';
 
@@ -127,11 +128,10 @@ class BookRepositoryImpl
       }
 
       // 3) 格式嗅探 + 解析：EPUB 走 zip 解析；AZW3 先转 EPUB；
-      //    TXT/MD 按纯文本切章
+      //    TXT/MD 按纯文本切章；CBZ 扫漫画页
       final bytes = await source.readAsBytes();
       final sourceBook = await _parseSourceBytes(sourcePath, bytes);
       final looksZip = sourceBook.looksZip;
-      final isMd = sourceBook.isMd;
       final fileTitle = sourceBook.fileTitle;
       final parsed = sourceBook.parsed;
       final storedBytes = sourceBook.storedBytes;
@@ -157,26 +157,26 @@ class BookRepositoryImpl
         }
       }
 
-      // 4) 落盘：书籍文件 + 封面（AZW3 落的是转换后的 EPUB）
+      // 4) 落盘：书籍文件 + 封面（AZW3 落的是转换后的 EPUB，CBZ 落原包）
       final id = restoringExisting?.id ?? _uuid.v4();
       final now = DateTime.now().millisecondsSinceEpoch;
       final bookPath = p.join(_booksDir.path, '$id${sourceBook.storedExt}');
       await File(bookPath).writeAsBytes(storedBytes);
       String? coverPath;
-      final rawCover = parsed?.coverBytes;
+      final rawCover = sourceBook.coverOverride ?? parsed?.coverBytes;
       if (rawCover != null) {
         // 封面单独放 covers 目录，入库前压到最长边 512 的 JPEG（省空间又好画）
         coverPath = p.join(_coversDir.path, '$id.jpg');
         await File(coverPath).writeAsBytes(compressCover(rawCover));
       }
 
-      final format = looksZip
-          ? BookFormat.epub
-          : (isMd ? BookFormat.md : BookFormat.txt);
+      final format = sourceBook.format;
       final hlc = _hlcClock.tick();
       final book = Book(
         id: id,
-        title: looksZip
+        title: sourceBook.isCbz
+            ? (fileTitle.isEmpty ? '未命名漫画' : fileTitle)
+            : looksZip
             ? parsed!.title
             : (fileTitle.isEmpty ? '未命名文档' : fileTitle),
         author: looksZip ? parsed!.author : null,
@@ -450,7 +450,8 @@ class BookRepositoryImpl
     }
   }
 
-  /// 解析书籍文件（EPUB / AZW3 / MOBI / TXT / Markdown），导入与覆盖导入共用。
+  /// 解析书籍文件（EPUB / AZW3 / MOBI / TXT / Markdown / CBZ），
+  /// 导入与覆盖导入共用。
   Future<_ParsedSource> _parseSourceBytes(
     String sourcePath,
     Uint8List bytes,
@@ -460,16 +461,43 @@ class BookRepositoryImpl
     final isMd = ext == '.md' || ext == '.markdown';
     final isTxt = ext == '.txt';
     final isKindle = ext == '.azw3' || ext == '.mobi';
+    final isCbz = ext == '.cbz';
     if (!looksZip && !isTxt && !isMd && !isKindle) {
       throw const ImportException(
         'import.unsupported',
-        '仅支持 EPUB / AZW3 / MOBI / TXT / Markdown 文件',
+        '仅支持 EPUB / AZW3 / MOBI / TXT / Markdown / CBZ 文件',
       );
     }
     if (!looksZip && !isKindle && bytes.contains(0)) {
       throw const ImportException('import.unsupported', '文件不是可读的文本');
     }
     final fileTitle = p.basenameWithoutExtension(sourcePath).trim();
+    if (isCbz) {
+      // CBZ 漫画：扫中央目录拿页列表（自然排序），首页做封面；
+      // 原包直接落盘，阅读时按需解压单页。
+      final cbz = await CbzArchive.open(sourcePath);
+      if (cbz == null) {
+        throw const ImportException('import.cbz', '无法读取 CBZ 压缩包');
+      }
+      final pages = cbz.imagePages();
+      if (pages.isEmpty) {
+        throw const ImportException('import.cbz_empty', '压缩包里没有图片');
+      }
+      final cover = await cbz.readEntry(pages.first);
+      cbz.close();
+      return _ParsedSource(
+        looksZip: false,
+        isMd: false,
+        isCbz: true,
+        cbzPages: pages,
+        coverOverride: cover,
+        fileTitle: fileTitle,
+        parsed: null,
+        plain: const [],
+        storedBytes: bytes,
+        storedExt: '.cbz',
+      );
+    }
     if (isKindle) {
       // AZW3 / MOBI 都是 Amazon 的 MOBI 容器：先转成 EPUB，再走同一条
       // EPUB 解析链。
@@ -1434,10 +1462,21 @@ class _ParsedSource {
     required this.plain,
     required this.storedBytes,
     required this.storedExt,
+    this.isCbz = false,
+    this.cbzPages = const <String>[],
+    this.coverOverride,
   });
 
   final bool looksZip;
   final bool isMd;
+
+  /// CBZ 漫画：页列表（zip 内路径，自然排序）。
+  final bool isCbz;
+  final List<String> cbzPages;
+
+  /// 封面字节兜底（CBZ 用第一页；EPUB 仍走 parsed.coverBytes）。
+  final Uint8List? coverOverride;
+
   final String fileTitle;
   final ParsedEbook? parsed;
   final List<PlainChapter> plain;
@@ -1445,41 +1484,68 @@ class _ParsedSource {
   /// 实际落盘的字节（AZW3 是转换后的 EPUB，其余是原文件）。
   final Uint8List storedBytes;
 
-  /// 实际落盘的扩展名（`.epub` / `.txt` / `.md`）。
+  /// 实际落盘的扩展名（`.epub` / `.txt` / `.md` / `.cbz`）。
   final String storedExt;
 
-  BookFormat get format =>
-      looksZip ? BookFormat.epub : (isMd ? BookFormat.md : BookFormat.txt);
+  BookFormat get format => isCbz
+      ? BookFormat.cbz
+      : looksZip
+      ? BookFormat.epub
+      : isMd
+      ? BookFormat.md
+      : BookFormat.txt;
 
-  int get chapterCount => looksZip ? parsed!.chapters.length : plain.length;
+  int get chapterCount => isCbz
+      ? 1
+      : looksZip
+      ? parsed!.chapters.length
+      : plain.length;
 
-  int get wordCount => looksZip
+  int get wordCount => isCbz
+      ? 0
+      : looksZip
       ? parsed!.wordCount
       : plain.fold<int>(0, (sum, c) => sum + c.text.length);
 
-  List<_ChapterRow> get chapterRows => looksZip
-      ? [
-          for (final c in parsed!.chapters)
-            (
-              idx: c.idx,
-              href: c.href,
-              title: c.title,
-              level: c.level,
-              startOffset: c.startOffset,
-              charCount: c.charCount > 0 ? c.charCount : c.bodyText.length,
-              body: c.bodyText,
-            ),
-        ]
-      : [
-          for (final c in plain)
-            (
-              idx: c.idx,
-              href: c.href,
-              title: c.title,
-              level: 0,
-              startOffset: 0,
-              charCount: c.text.length,
-              body: c.text,
-            ),
-        ];
+  List<_ChapterRow> get chapterRows {
+    if (isCbz) {
+      return [
+        (
+          idx: 0,
+          href: 'cbz://pages',
+          title: fileTitle.isEmpty ? '漫画' : fileTitle,
+          level: 0,
+          startOffset: 0,
+          charCount: 0,
+          // 漫画没有正文文本：不进 FTS（body 为空会被跳过）。
+          body: '',
+        ),
+      ];
+    }
+    return looksZip
+        ? [
+            for (final c in parsed!.chapters)
+              (
+                idx: c.idx,
+                href: c.href,
+                title: c.title,
+                level: c.level,
+                startOffset: c.startOffset,
+                charCount: c.charCount > 0 ? c.charCount : c.bodyText.length,
+                body: c.bodyText,
+              ),
+          ]
+        : [
+            for (final c in plain)
+              (
+                idx: c.idx,
+                href: c.href,
+                title: c.title,
+                level: 0,
+                startOffset: 0,
+                charCount: c.text.length,
+                body: c.text,
+              ),
+          ];
+  }
 }

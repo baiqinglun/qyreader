@@ -41,12 +41,18 @@ void main() {
   });
 
   test('内置主题包含纯白，且不可编辑', () {
-    expect(builtInReaderThemes.length, 5);
+    expect(builtInReaderThemes.length, ReadingTheme.values.length);
     final white = builtInReaderThemes.firstWhere(
       (t) => t.background == ReadingTheme.white,
     );
     expect(white.name, '纯白');
     expect(white.builtIn, isTrue);
+    // 纯色背景：淡绿 / 淡蓝 / 淡粉 / 深灰 都是内置只读主题
+    final names = builtInReaderThemes.map((t) => t.name).toSet();
+    expect(names, containsAll(['淡绿', '淡蓝', '淡粉', '深灰']));
+    final green = builtInReaderThemes.firstWhere((t) => t.name == '淡绿');
+    expect(green.builtIn, isTrue);
+    expect(green.background.foreground, isNot(green.background.background));
   });
 
   test('应用主题会把背景/字号/行距/段距/边距写进阅读设置', () async {

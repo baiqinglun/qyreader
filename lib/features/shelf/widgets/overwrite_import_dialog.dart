@@ -25,7 +25,15 @@ Future<void> startOverwriteImport(
 ) async {
   final picked = await FilePicker.pickFiles(
     type: FileType.custom,
-    allowedExtensions: const ['epub', 'azw3', 'mobi', 'txt', 'md', 'markdown'],
+    allowedExtensions: const [
+      'epub',
+      'azw3',
+      'mobi',
+      'txt',
+      'md',
+      'markdown',
+      'cbz',
+    ],
     allowMultiple: false,
     withData: false,
   );

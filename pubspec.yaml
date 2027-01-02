@@ -2,7 +2,7 @@ name: qy_reader
 description: "QYReader：本地优先的跨平台阅读 App（书架 / 划线 / TTS / S3 同步）。"
 publish_to: 'none'
 
-version: 3.26.0+298
+version: 3.28.2+303
 
 environment:
   sdk: ^3.8.0
@@ -30,6 +30,8 @@ dependencies:
   crypto: ^3.0.8
   archive: ^4.6.0
   xml: ^6.6.1
+  html: ^0.15.6
+  fast_gbk: ^1.0.0
   kindle_unpack: ^0.2.0
   intl: ^0.20.2
   shared_preferences: ^2.5.3

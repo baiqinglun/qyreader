@@ -12,6 +12,7 @@ import '../features/book_detail/book_detail_page.dart';
 import '../features/my_reading/my_reading_page.dart';
 import '../features/notes/notes_overview_page.dart';
 import '../features/notes/notes_wander_page.dart';
+import '../features/reader/parallel/parallel_read_page.dart';
 import '../features/reader/reader_page.dart';
 import '../features/reader/tts/tts_page.dart';
 import '../features/reader/widgets/search_page.dart';
@@ -48,6 +49,9 @@ const String kReaderSearchPath = '/reader/:bookId/search';
 
 /// 全屏听书页路由模板（extra 传 `TtsPageLaunch`）。
 const String kReaderTtsPath = '/reader/:bookId/tts';
+
+/// 双书对照阅读路由模板（extra 传另一本书 id；null 时页内先弹选书）。
+const String kReaderParallelPath = '/reader/:bookId/parallel';
 
 /// 阅读统计页路径。
 const String kStatsPath = '/stats';
@@ -129,6 +133,9 @@ String readerSearchPath(String bookId) => '/reader/$bookId/search';
 
 /// 生成全屏听书页具体路径。
 String readerTtsPath(String bookId) => '/reader/$bookId/tts';
+
+/// 生成双书对照阅读具体路径（另一本书的 id 经 extra 传，可空）。
+String readerParallelPath(String bookId) => '/reader/$bookId/parallel';
 
 /// 生成书籍详情页具体路径。
 String bookDetailPath(String bookId) => '/book/$bookId/detail';
@@ -212,6 +219,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: kReaderTtsPath,
         builder: (context, state) =>
             TtsPage(bookId: state.pathParameters['bookId'] ?? ''),
+      ),
+      // 双书对照阅读：extra 传另一本书 id（可空，空则页内先弹选书）
+      GoRoute(
+        path: kReaderParallelPath,
+        builder: (context, state) {
+          final bookId = state.pathParameters['bookId'] ?? '';
+          final extra = state.extra;
+          return ParallelReadPage(
+            primaryBookId: bookId,
+            initialOtherBookId: extra is String ? extra : null,
+          );
+        },
       ),
       // 深链别名：reader://book/{id} 经 Android intent-filter 进入后
       // 由 Flutter 深链机制转成 /book/{id}

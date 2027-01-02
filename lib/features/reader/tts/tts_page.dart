@@ -276,6 +276,9 @@ class _TtsPageState extends ConsumerState<TtsPage> {
                     onOpenSpeed: () => unawaited(_showSpeedSheet(theme)),
                     onOpenVoice: () =>
                         unawaited(showVoicePickerSheet(context, theme: theme)),
+                    onOpenTimer: () =>
+                        unawaited(showTtsTimerSheet(context, theme)),
+                    onOpenBgm: () => unawaited(showTtsBgmSheet(context, theme)),
                     onOpenSettings: () =>
                         unawaited(showTtsSettingsSheet(context, theme)),
                     onTogglePlay: _togglePlay,
@@ -589,6 +592,8 @@ class _Deck extends ConsumerWidget {
     required this.onBackToBook,
     required this.onOpenSpeed,
     required this.onOpenVoice,
+    required this.onOpenTimer,
+    required this.onOpenBgm,
     required this.onOpenSettings,
     required this.onTogglePlay,
   });
@@ -600,6 +605,8 @@ class _Deck extends ConsumerWidget {
   final VoidCallback onBackToBook;
   final VoidCallback onOpenSpeed;
   final VoidCallback onOpenVoice;
+  final VoidCallback onOpenTimer;
+  final VoidCallback onOpenBgm;
   final VoidCallback onOpenSettings;
   final VoidCallback onTogglePlay;
 
@@ -735,7 +742,8 @@ class _Deck extends ConsumerWidget {
                     ),
                     // 定时：没定时时是普通图标按钮；定了时图标下方常驻倒计时
                     //（暂停中变灰：倒计时停走，继续朗读后接着走）。倒计时走独立的
-                    // ValueNotifier，不随听书状态每秒重建整页。
+                    // ValueNotifier，不随听书状态每秒重建整页。点按打开独立的
+                    //「定时停止」面板（只含时长与倒计时，不含其他设置）。
                     ValueListenableBuilder<Duration?>(
                       valueListenable: ref
                           .read(ttsPlaybackProvider.notifier)
@@ -743,7 +751,7 @@ class _Deck extends ConsumerWidget {
                       builder: (context, remaining, _) => _TimerButton(
                         remaining: remaining,
                         paused: tts.status == TtsPlaybackStatus.paused,
-                        onTap: onOpenSettings,
+                        onTap: onOpenTimer,
                       ),
                     ),
                   ],
@@ -780,12 +788,14 @@ class _Deck extends ConsumerWidget {
                 onTap: onOpenVoice,
               ),
               _DeckSlot(
+                key: const ValueKey('tts-page-bgm'),
                 icon: Icons.music_note_outlined,
                 label: bgmName,
                 fg: fg,
-                onTap: onOpenSettings,
+                onTap: onOpenBgm,
               ),
               _DeckSlot(
+                key: const ValueKey('tts-page-settings'),
                 icon: Icons.settings_outlined,
                 label: '设置',
                 fg: fg,
@@ -872,6 +882,7 @@ class _TimerButton extends StatelessWidget {
 /// 一个功能位：图标（或自定义内容）+ 标签。
 class _DeckSlot extends StatelessWidget {
   const _DeckSlot({
+    super.key,
     required this.label,
     required this.fg,
     required this.onTap,

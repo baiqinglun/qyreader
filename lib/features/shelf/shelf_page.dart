@@ -29,6 +29,7 @@ import '../../features/settings/appearance_provider.dart';
 import '../../features/settings/category_tree.dart';
 import '../../features/settings/reading_data_export.dart';
 import '../../features/settings/reading_data_import.dart';
+import '../../features/web_import/web_import_sheet.dart';
 import '../tags/tag_library.dart';
 import 'import_history.dart';
 import 'shelf_controller.dart';
@@ -532,6 +533,8 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                                   .importFromPicker();
                             } else if (value == 'opds') {
                               context.push(kOpdsPath);
+                            } else if (value == 'webImport') {
+                              unawaited(showWebImportSheet(context));
                             } else if (value == 'importHistory') {
                               unawaited(showImportResultDialog(context));
                             } else if (value == 'shelfSettings') {
@@ -562,6 +565,12 @@ class _ShelfPageState extends ConsumerState<ShelfPage> {
                               value: 'opds',
                               label: 'OPDS 书源',
                               icon: Icons.public_outlined,
+                            ),
+                            const AppMenuOption<String>(
+                              key: ValueKey('shelf-web-import'),
+                              value: 'webImport',
+                              label: '导入网页文章',
+                              icon: Icons.article_outlined,
                             ),
                             AppMenuOption<String>(
                               value: 'import',

@@ -47,6 +47,49 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  testWidgets('按用途分为六组，三类边距只在页面中显示', (tester) async {
+    await _pumpPanel(tester);
+    expect(find.byType(Tab), findsNWidgets(6));
+    expect(find.byKey(const ValueKey('typeset-precise')), findsOneWidget);
+    expect(find.text('正文边距'), findsNothing);
+    await tester.tap(find.text('页面'));
+    await tester.pumpAndSettle();
+    for (final label in ['单双页', '进度条', '正文边距', '页眉边距', '页脚边距']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('阅读'));
+    await tester.pumpAndSettle();
+    for (final label in ['阅读模式', '翻页音效', '点击区域', '阅读尺', '逐段聚焦']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('页眉页脚'));
+    await tester.pumpAndSettle();
+    expect(find.text('正文边距'), findsNothing);
+    expect(find.text('页眉'), findsOneWidget);
+    expect(find.text('页脚'), findsOneWidget);
+  });
+
+  testWidgets('窄屏主题等宽排列，暖杏使用纯色与宽行距', (tester) async {
+    final c = await _pumpPanel(tester);
+    tester.view.physicalSize = const Size(832, 2600);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('主题'));
+    await tester.pumpAndSettle();
+    Finder tile(String name) =>
+        find.byKey(ValueKey('typeset-theme-chip-builtin:$name'));
+    expect(tester.getSize(tile('paper')), tester.getSize(tile('warm')));
+    expect(
+      tester.getTopLeft(tile('paper')).dy,
+      tester.getTopLeft(tile('warm')).dy,
+    );
+    await tester.tap(tile('warm'));
+    await tester.pumpAndSettle();
+    final s = c.read(readingSettingsControllerProvider);
+    expect(s.theme.background, const Color(0xFFF2E2C9));
+    expect(s.backgroundImage, isEmpty);
+    expect(s.lineHeight, 1.85);
+  });
+
   testWidgets('界面设置默认打开正文，加减字号即时生效', (tester) async {
     final container = await _pumpPanel(tester);
     expect(find.text('界面设置'), findsOneWidget);
@@ -148,7 +191,7 @@ void main() {
     );
   });
 
-  testWidgets('页面页签：背景图可切完整显示，不再强制裁切', (tester) async {
+  testWidgets('主题页签：背景图可切完整显示，不再强制裁切', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'reader.settings': jsonEncode(
         const ReadingSettings(backgroundImage: '/tmp/bg.png').toMap(),
@@ -156,7 +199,7 @@ void main() {
     });
     final container = await _pumpPanel(tester);
 
-    await tester.tap(find.text('页面'));
+    await tester.tap(find.text('主题'));
     await tester.pumpAndSettle();
 
     await _pick(
@@ -170,10 +213,10 @@ void main() {
     );
   });
 
-  testWidgets('页面页签：翻页方式用下拉框选，选项齐全', (tester) async {
+  testWidgets('阅读页签：翻页方式用下拉框选，选项齐全', (tester) async {
     final container = await _pumpPanel(tester);
 
-    await tester.tap(find.text('页面'));
+    await tester.tap(find.text('阅读'));
     await tester.pumpAndSettle();
 
     final dropdown = find.byType(DropdownButton<PageTurnMode>);
@@ -185,10 +228,10 @@ void main() {
     );
   });
 
-  testWidgets('页面页签可选滚动模式，正文页签可开关阅读尺与逐段聚焦', (tester) async {
+  testWidgets('阅读页签可选滚动模式并开关阅读尺与逐段聚焦', (tester) async {
     final container = await _pumpPanel(tester);
 
-    await tester.tap(find.text('页面'));
+    await tester.tap(find.text('阅读'));
     await tester.pumpAndSettle();
     await _pick(
       tester,
@@ -200,8 +243,6 @@ void main() {
       ReadingFlow.scrolled,
     );
 
-    await tester.tap(find.text('正文'));
-    await tester.pumpAndSettle();
     Future<void> toggle(Key key) async {
       final finder = find.byKey(key);
       await tester.scrollUntilVisible(
@@ -260,6 +301,17 @@ void main() {
     expect(state.custom, hasLength(1));
     expect(state.active.name, '我的副本');
     expect(state.active.snapshot, isNotNull);
+
+    await tester.longPress(find.text('我的副本'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('纯色背景'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('暖杏').last);
+    await tester.pumpAndSettle();
+    final changed = container.read(readerThemesControllerProvider).active;
+    expect(changed.snapshot?['theme'], 'warm');
+    expect(changed.backgroundImage, isEmpty);
+    expect(container.read(readingSettingsControllerProvider).lineHeight, 1.7);
 
     // 现在减号可用：删掉刚建的主题，回退内置主题。
     await tester.tap(find.byKey(const ValueKey('typeset-theme-remove')));

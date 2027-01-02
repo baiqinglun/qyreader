@@ -4,7 +4,7 @@
 > **每轮对话结束前必须更新本文件**：刷新 §2「当前状态」，并在 §8「对话变更记录」追加一行。
 > **每轮有代码改动的对话结束前必须重新编译 Release APK**（递增版本并归档到 `qyreader/`）。
 
-最后更新：2027-01-01
+最后更新：2027-01-02
 
 ## 1. 项目速览
 
@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.26.0+298`（versionName 3.26.0 / versionCode 298），定义在 `pubspec.yaml` |
+| 当前版本 | `3.28.2+303`（versionName 3.28.2 / versionCode 303），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,16 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2027-01-02（v3.28.2+303 发布准备）：静态分析无问题，全量 1108 项测试通过。远端 main 为 540616e，未发现 v3.28.2 标签。待确认发布范围，尚未提交推送或创建 Release。
+
+- 2027-01-02（v3.28.2+303）：排版弹窗按正文、标题、主题、页面、阅读、页眉页脚分组，三类边距统一到页面，阅读辅助与翻页集中到阅读。静态分析通过，相关 26 项测试通过，未测真机。归档 qyreader/QYReader-v3.28.2-20270102-typesetting-tabs.apk，SHA256 17BDF06A0447A4F5FCD2BC44EE11434D8C925E7DCACBB8955F31475C7B48D3CC。
+
+- 2027-01-02（v3.28.1+302）：新增暖杏纯色（#F2E2C9，行距 1.85，段距 1.2，左右 24），自定义主题长按可换纯色并保留排版，主题等宽分列，修复窄屏边距摘要溢出。静态分析无问题，主题及排版 20 项测试通过，未测真机。归档 qyreader/QYReader-v3.28.1-20270102-warm-theme.apk，SHA256 C5A78C6FAA6FA557256D6ED6EB5C0316F0B8CDBE1C6C2F16756BC605E2B56407。
+
+- 2027-01-02（v3.27.0+300）：实现第三优先级阅读能力（参照 readest 调研清单）：① **CBZ 漫画**：`BookFormat` 新增 `cbz`，`data/parsers/cbz/cbz_parser.dart` 只扫 zip 中央目录列出图片页（跳过 `__MACOSX/` 与隐藏文件、自然排序 page2 < page10、支持 store/deflate），导入封面取首页、原包落盘、不进 FTS；`buildComicChapters` 把每页折成一个居中占位段（占位符保留在纯文本坐标，进度偏移每页 +2、书签可落页），`NativeChapter.comic` 绕过精排开关直接画图（复用 `NativeImageLibrary` 按需解压与 LRU），阅读页漫画隐藏「朗读」与选区/标注入口；② **网页剪藏**：新增 `html` + `fast_gbk` 依赖与 `features/web_import/`（简化 readability：删噪音容器 → `<p>` 父容器打分选正文根 → 按文档序收集段落/标题/图片；字符集按 HTTP 头 → meta 扫描 → UTF-8 兜底，GBK/GB2312 用 fast_gbk 解码；图片下载按 magic bytes 校验、最多 30 张 / 单张 8MB / 总量 30MB），生成合法 EPUB 3（标题页带来源链接、按 h1/h2 分章、首个下载成功的图片兼作封面），书架「⋯ → 导入网页文章」弹层输入 URL 抓取导入；③ **双书对照**：`features/reader/parallel/parallel_read_page.dart` 双窗格（宽 ≥700 左右分栏 / 窄屏上下，分隔条可拖 0.22..0.78），每窗格独立章节源 / 图片库 / 进度落库（防抖 800ms）/ 会话计时（页内无听书即计时），无选区与标注，路由 `/reader/:bookId/parallel`（extra 传对方书 id，空则首帧自动弹选书，可随时「换书 / 打开整本书」），页面 suppress 盖住全局听书条，dispose 缓存进度仓储不再碰 ref；入口在阅读页顶栏「更多 → 双书对照」。`flutter analyze --no-pub` 0 issues，全量 1106 项测试通过（新增 CBZ 解析/导入/章节源 7 项、网页抽取/EPUB 生成/GBK 解码 9 项、双书窗格/选书/拖分隔条 3 项）。正式签名通用包 `qyreader/QYReader-v3.27.0-20270102-cbz-web-parallel.apk`（40,255,686 字节，SHA256 `21D41D9BD839362FD508BA6DF778893FFD77807B5C8FE2CFA4C30ECBE04B0111`），证书与历史版本一致；Android 36 模拟器覆盖安装与冷启动成功（截图 `qyreader/QYReader-v3.27.0-android.png`），未连真机，网页抓取与漫画阅读的实机体验待验收。
+
+- 2027-01-01（v3.26.1+299）：拆分听书设置弹层：① **⏰「定时」**打开独立「定时停止」面板（`showTtsTimerSheet`），只含时长胶囊（关/5/15/30/60/90 分）、剩余倒计时与暂停提示；② 功能行「音乐」打开独立「背景音乐」面板（`showTtsBgmSheet`），曲目改为胶囊多选（无 + 内置/导入曲目，已删除曲目保留选中态）、音量滑杆常驻，并提供「管理听书音频」直达 `/settings/audio`；③ 功能行「设置」打开分段胶囊页签式朗读设置（`TtsSettingsSheet` 顶部「引擎 / 定时 / 音乐」三页 TabBar + 分段胶囊，同书架设置样式），引擎页含引擎下拉、中英混排开关、MiMo/火山凭据卡与朗读提示词；三个面板共用 `_TtsActions` 写入逻辑（引擎切换从当前句重读、定时立即生效、BGM 播放中即时换曲/调音量）。`flutter analyze --no-pub` 0 issues，全量 1087 项测试通过（`tts_page_test.dart` 重写为音乐面板 / 页签切换 / 混排开关 / 定时面板四组用例）。正式签名通用包 `qyreader/QYReader-v3.26.1-20270101-tts-sheet-tabs.apk`（38,309,250 字节，SHA256 `2CDE369899A4293600A5081891721BE24AC0394214D358512F18DFF966B1573A`），证书与历史版本一致。构建仍有 NDK 和 SDK XML 版本提示；未连接真机或模拟器运行验收。
 
 - 2027-01-01（v3.26.0+298）：新增阅读体验第二优先级能力：① **划词翻译**：选区菜单新增「翻译」，`TranslationSheet` 复用「AI 书架助手」配置（`ai.shelf.url` / `ai.shelf.model` / `ai.shelf.key`），按选中文字自动选择默认目标语言（中文默认译英文、其余默认译中文），可切换中文 / 英文 / 日文 / 韩文，展示并支持复制译文与重试，未配置模型时引导前往设置；选区菜单动作较多时自动按每行 5 个折成两行，`normalizeTranslationReply` 清理代码块与整段引号。② **中英混排朗读**：`TtsSettings` 新增 `mixedLanguage`（默认开启），朗读设置面板新增「中英混排自动切换」开关；`language_detect.dart` 按汉字 / 拉丁字母做轻量语言判断；系统 TTS 按句切换 `zh-CN` / `en-US`，用户所选音色语言匹配时重新 setVoice；小米 MiMo 与火山引擎云端按句在预置中英文音色间切换（自定义音色保持原样），预取按句计算音色并分音色缓存；`splitSentences` 支持英文句点切句并排除小数 / 域名 / 常见缩写 / 单字母首字母；关闭混读回到用户所选音色语言。`flutter analyze --no-pub` 0 issues，全量 1086 项测试通过（新增语言检测、翻译面板 / 选区菜单、TTS 混排与英文切句回归）。正式签名通用包 `qyreader/QYReader-v3.26.0-20270101-translation-mixed-tts.apk`（38,304,262 字节，SHA256 `B023DCC4E9B2B365B9DD553B659569315A776E240C330F81441153E59C71C39E`），证书与历史版本一致。构建仍有 NDK 和 SDK XML 版本提示；未连接真机或模拟器运行验收。
 
@@ -1813,7 +1823,12 @@ qyreader/        APK 归档目录
 
 - **划词翻译与中英混排朗读（v3.26.0）**：
   - **划词翻译**：`lib/features/reader/widgets/translation_sheet.dart` 的 `TranslationSheet` / `showTranslationSheet`；与「AI 书架助手」共用配置 `ai.shelf.url` / `ai.shelf.model` / `ai.shelf.key`（Key 在 secure storage），打开后按 `language_detect.dart:defaultTranslationTarget` 自动选择默认目标语言并立即翻译；支持中文 / 英文 / 日文 / 韩文切换、复制、重试与去配置引导。测试注入用 `sendOverride`。选区菜单为每个动作最多 5 个/行动态计算高度，别改回固定 114 高。
-  - **中英混排朗读**：`TtsSettings.mixedLanguage`（默认 true，旧设置缺字段也视为 true），`TtsSettingsSheet` 的 `tts-settings-mixed-language` 开关；`language_detect.dart:detectTextLanguage` 用「拉丁字母 > 汉字×3 才判为英文」的启发式（中文句夹英文术语仍读中文）。系统引擎在 `_applyLanguageForText` 按句 `setLanguage(zh-CN / en-US)`，仅当用户音色 locale 与目标语言一致时重新 `setVoice`，否则交给系统默认音色；关闭混读时回到用户音色语言。云端引擎 `_cloudVoiceFor(engine, text)` 按句选择预置音色（MiMo 中文如冰糖 → 英文 Mia；火山中文 → BV504_streaming），未知自定义音色保持原样；`_prefetchAhead` 必须逐句算 voice 再拼 cacheKey，缓存键含 voice。`splitSentences` 现在支持英文句点（排除小数 / 域名 / 常见缩写 / 单字母首字母），英文句也按句高亮与合成。
+   - **中英混排朗读**：`TtsSettings.mixedLanguage`（默认 true，旧设置缺字段也视为 true），`TtsSettingsSheet` 的 `tts-settings-mixed-language` 开关；`language_detect.dart:detectTextLanguage` 用「拉丁字母 > 汉字×3 才判为英文」的启发式（中文句夹英文术语仍读中文）。系统引擎在 `_applyLanguageForText` 按句 `setLanguage(zh-CN / en-US)`，仅当用户音色 locale 与目标语言一致时重新 `setVoice`，否则交给系统默认音色；关闭混读时回到用户音色语言。云端引擎 `_cloudVoiceFor(engine, text)` 按句选择预置音色（MiMo 中文如冰糖 → 英文 Mia；火山中文 → BV504_streaming），未知自定义音色保持原样；`_prefetchAhead` 必须逐句算 voice 再拼 cacheKey，缓存键含 voice。`splitSentences` 现在支持英文句点（排除小数 / 域名 / 常见缩写 / 单字母首字母），英文句也按句高亮与合成。
+
+- **CBZ 漫画 / 网页剪藏 / 双书对照（v3.27.0，第三优先级）**：
+  - **CBZ**：`BookFormat.cbz`；`data/parsers/cbz/cbz_parser.dart` 的 `CbzArchive` 只扫中央目录（EOCD 最多回扫 64KB），`imagePages()` 过滤 `kCbzImageExtensions`、跳过 `__MACOSX/` 与点开头文件、`compareNatural` 自然排序（page2 < page10）；`readEntry` 支持存储与 deflate（`ZLibDecoder(raw: true)`，**必须用 dart:io 的解码器**——archive 包导出的同名类没有 raw 参数）。导入走 `_parseSourceBytes` 的 `.cbz` 早分支：原包落盘 `storedExt: '.cbz'`、`coverOverride` 取首页字节（`compressCover` 解不了 WebP 时返回原图，不会挂）、`chapterRows` 单章 `href: 'cbz://pages'` 且 `body: ''`（空 body 不进 FTS）。章节源 `nativeChaptersProvider` 走 `buildComicChapters`：每页一个占位段，**`plainText` 必须传占位文本**（占位符保留在纯文本坐标，进度偏移每页 +2、`bookContentPercent` 才有分母），段落全部居中（`isImageOnlyText` 自动跳过缩进）；`NativeChapter.comic` 为 true 时 `native_reader_view._layoutOf` 绕过 `preciseTypesetting` 开关直接建 `ImageLayoutContext`（复用 `NativeImageLibrary` 按需解压 + 双层 LRU），`nativeImageLibraryProvider` 对 cbz 放行。阅读页：`onTts` 传 null 隐藏底栏「朗读」，`onSelection` 传 null 禁选区（漫画没有可标注文本）。别把占位符从 text 坐标里删掉——那是进度/书签坐标系。回归：`test/data/parsers/cbz/cbz_parser_test.dart`。
+  - **网页剪藏**：`features/web_import/` 四文件；依赖 `html ^0.15.6` + `fast_gbk ^1.0.0`（GBK/GB2312 站点解码，big5 也按 GBK 近似兜底）。抽取（`web_article.dart`）先删 script/style/nav/aside 等 + class/id 命中噪音正则的容器，再按「`<p>` 文本给父/祖父打分」选正文根（article/main ×1.5），按文档序收 p/blockquote/li/h1-h6/img；标题 og:title → `<title>`（去站点后缀）→ h1。抓取（`web_fetch.dart`）HttpClient + 浏览器 UA，页面 20s/8MB，图片最多 30 张、单张 8MB、总量 30MB、10s 超时，**按 magic bytes 校验**（jpg/png/gif/webp），失败单张跳过。EPUB（`web_article_epub.dart`）mimetype 首项 store、标题页带来源链接、按 h1/h2 分章、没下到的图片块整块跳过、首个下载成功的图兼封面。UI 入口书架「⋯ → 导入网页文章」（`web_import_sheet.dart`，无 scheme 自动补 https://）。回归：`test/features/web_import/web_article_test.dart`（含 GBK meta charset 解码）。
+  - **双书对照**：`features/reader/parallel/parallel_read_page.dart`，路由 `/reader/:bookId/parallel`（`kReaderParallelPath`，extra 传对方书 id，**空则首帧自动弹选书、取消则 pop 回阅读页**）；宽 ≥700 左右分栏、窄屏上下，`_fraction` 0.22..0.78 可拖（分隔条 key `parallel-divider`）。每窗格独立 `NativeChaptersKey` 章节源 + `nativeImageLibraryProvider` 图片库 + 进度落库（`onPosition` 防抖 800ms、dispose 立即补一次，**仓储在 `_load` 缓存到 `_progressRepo`，dispose 后不许再读 ref**）+ `ReadingSessionTracker` 会话计时（页内无听书即计时）；无选区/标注/朗读回调；页面 `TtsBarOverlay.suppress()` 盖住全局听书条；窗格头有「打开整本书」（push 正常阅读页）与「换书」（弹层选书，排除两侧已有书）。入口阅读页顶栏「更多 → 双书对照」（`_TopBar.onParallel`）。**别在窗格里接选区/标注**——两个窗格同时激活选区手柄会打架。回归：`test/features/reader/parallel_read_page_test.dart`（测试里别用 pumpAndSettle，窗格加载圈是永久动画）。
 
 ## 8. 对话变更记录
 
@@ -2201,3 +2216,13 @@ qyreader/        APK 归档目录
 - 2027-01-01（v3.26.0+298）：实现划词翻译（选区菜单、复用 AI 模型配置、目标语言切换 / 复制 / 重试）与中英混排朗读（系统 TTS 语言切换与云端预置音色自动切换、英文句点切句、朗读设置开关），归档 `qyreader/QYReader-v3.26.0-20270101-translation-mixed-tts.apk`；analyze 0 issues、1086 项测试通过。
 
 - 2027-01-01：提交 v3.26.0 划词翻译与中英混排朗读改动（`5fac6d0`）并推送 main；质量门禁 analyze 0 issues、1086 项测试通过；发布 GitHub Release v3.26.0 正式版并标记 Latest，核对附件摘要与标签指向提交一致。
+
+- 2027-01-01（v3.26.1+299）：拆分听书设置弹层：⏰ 定时、功能行音乐各自打开独立面板（定时胶囊 + 倒计时 / 曲目胶囊 + 音量 + 管理直达），「设置」改分段胶囊页签（引擎 / 定时 / 音乐）并抽出 `_TtsActions` 共用写入；analyze 0 issues、1087 项测试通过（`tts_page_test.dart` 重写）；归档 `qyreader/QYReader-v3.26.1-20270101-tts-sheet-tabs.apk`（38,309,250 字节，SHA256 `2CDE369899A4293600A5081891721BE24AC0394214D358512F18DFF966B1573A`），证书与历史版本一致。
+
+- 2027-01-02（v3.27.0+300）：实现第三优先级（CBZ 漫画 / 网页剪藏导入 / 双书对照阅读），归档 `qyreader/QYReader-v3.27.0-20270102-cbz-web-parallel.apk`（40,255,686 字节，SHA256 `21D41D9BD839362FD508BA6DF778893FFD77807B5C8FE2CFA4C30ECBE04B0111`）；analyze 0 issues、全量 1106 项测试通过（新增 CBZ 7 项、网页 9 项、双书 3 项）；模拟器覆盖安装与冷启动成功，未测真机与联网抓取。
+
+- 2027-01-02（v3.28.1+302）：核对样书 CSS 与截图，新增暖杏和纯色选择，修复主题排列及窄屏溢出，归档 Android Release。
+
+- 2027-01-02（v3.28.2+303）：重排阅读设置六个页签，合并重复边距入口，更新组件测试与 README，归档 APK。
+
+- 2027-01-02：完成 v3.28.2 发布前检查，等待版本、发布类型及附件范围确认。

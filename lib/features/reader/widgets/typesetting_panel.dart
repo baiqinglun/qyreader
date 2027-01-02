@@ -1,4 +1,4 @@
-/// 排版面板（Aa）：主题 / 正文 / 标题 / 页面 / 页眉页脚。
+/// 排版面板（Aa）：正文 / 标题 / 主题 / 页面 / 阅读 / 页眉页脚。
 ///
 /// 配置项多，按类分 Tab；每个 Tab 内部可滚动，常用项（字号/行距）不会被
 /// 边距滑杆挤到屏幕外。页眉与页脚共用一套样式概念，合成一个页签分两段。
@@ -59,7 +59,7 @@ class TypesettingPanel extends ConsumerWidget {
     return ColoredBox(
       color: bg,
       child: DefaultTabController(
-        length: 5,
+        length: 6,
         child: SheetLayout(
           height: (MediaQuery.sizeOf(context).height * .59).clamp(300.0, 540.0),
           maxHeightFactor: .78,
@@ -106,9 +106,10 @@ class TypesettingPanel extends ConsumerWidget {
                   labelPadding: EdgeInsets.zero,
                   tabs: const [
                     Tab(height: 36, text: '正文'),
-                    Tab(height: 36, text: '主题'),
                     Tab(height: 36, text: '标题'),
+                    Tab(height: 36, text: '主题'),
                     Tab(height: 36, text: '页面'),
+                    Tab(height: 36, text: '阅读'),
                     Tab(
                       height: 36,
                       child: FittedBox(
@@ -142,61 +143,52 @@ class TypesettingPanel extends ConsumerWidget {
                             liveReaderTypesetPreview.value = null;
                           },
                         ),
-                        Row(
-                          children: [
-                            SizedBox(
-                              width: 54,
-                              child: Text('字重', style: TextStyle(color: fg)),
-                            ),
-                            Expanded(
-                              child: Container(
-                                padding: const EdgeInsets.all(3),
-                                decoration: BoxDecoration(
-                                  color: fg.withValues(alpha: .05),
-                                  borderRadius: BorderRadius.circular(15),
-                                ),
-                                child: Row(
-                                  children: [
-                                    for (final w in BodyFontWeight.values)
-                                      Expanded(
-                                        child: TextButton(
-                                          style: TextButton.styleFrom(
-                                            minimumSize: const Size(0, 38),
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 2,
-                                            ),
-                                            foregroundColor:
-                                                w == settings.bodyWeight
-                                                ? settings.theme.accent
-                                                : fg,
-                                            backgroundColor:
-                                                w == settings.bodyWeight
-                                                ? settings.theme.accent
-                                                      .withValues(alpha: .16)
-                                                : null,
-                                          ),
-                                          onPressed: () =>
-                                              controller.patch(bodyWeight: w),
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            child: Text(
-                                              w.label,
-                                              style: const TextStyle(
-                                                fontSize: 13,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
+                        _LiveSliderRow(
+                          label: '行距',
+                          fg: fg,
+                          value: settings.lineHeight,
+                          min: 1.2,
+                          max: 2.4,
+                          divisions: 12,
+                          display: settings.lineHeight.toStringAsFixed(1),
+                          onPreview: (v) => liveReaderTypesetPreview.value =
+                              settings.copyWith(lineHeight: v),
+                          onCommit: (v) {
+                            controller.patch(lineHeight: v);
+                            liveReaderTypesetPreview.value = null;
+                          },
                         ),
-                        const SizedBox(height: 4),
+                        _LiveSliderRow(
+                          label: '段距',
+                          fg: fg,
+                          value: settings.paragraphSpacing,
+                          min: 0,
+                          max: 2,
+                          divisions: 20,
+                          display: settings.paragraphSpacing.toStringAsFixed(1),
+                          onPreview: (v) => liveReaderTypesetPreview.value =
+                              settings.copyWith(paragraphSpacing: v),
+                          onCommit: (v) {
+                            controller.patch(paragraphSpacing: v);
+                            liveReaderTypesetPreview.value = null;
+                          },
+                        ),
+                        _LiveSliderRow(
+                          label: '字距',
+                          fg: fg,
+                          value: settings.letterSpacing,
+                          min: -1,
+                          max: 6,
+                          divisions: 14,
+                          display: settings.letterSpacing.toStringAsFixed(1),
+                          onPreview: (v) => liveReaderTypesetPreview.value =
+                              settings.copyWith(letterSpacing: v),
+                          onCommit: (v) {
+                            controller.patch(letterSpacing: v);
+                            liveReaderTypesetPreview.value = null;
+                          },
+                        ),
+                        _SectionTitle('字体与字重', fg: fg),
                         _FontRow(
                           label: fontName,
                           fg: fg,
@@ -257,51 +249,61 @@ class TypesettingPanel extends ConsumerWidget {
                           onSelect: (v) => controller.patch(bodyFontStyle: v),
                         ),
                         Divider(color: fg.withValues(alpha: .09)),
-                        _LiveSliderRow(
-                          label: '行距',
-                          fg: fg,
-                          value: settings.lineHeight,
-                          min: 1.2,
-                          max: 2.4,
-                          divisions: 12,
-                          display: settings.lineHeight.toStringAsFixed(1),
-                          onPreview: (v) => liveReaderTypesetPreview.value =
-                              settings.copyWith(lineHeight: v),
-                          onCommit: (v) {
-                            controller.patch(lineHeight: v);
-                            liveReaderTypesetPreview.value = null;
-                          },
+                        Row(
+                          children: [
+                            SizedBox(
+                              width: 54,
+                              child: Text('字重', style: TextStyle(color: fg)),
+                            ),
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(3),
+                                decoration: BoxDecoration(
+                                  color: fg.withValues(alpha: .05),
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                                child: Row(
+                                  children: [
+                                    for (final w in BodyFontWeight.values)
+                                      Expanded(
+                                        child: TextButton(
+                                          style: TextButton.styleFrom(
+                                            minimumSize: const Size(0, 38),
+                                            tapTargetSize: MaterialTapTargetSize
+                                                .shrinkWrap,
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 2,
+                                            ),
+                                            foregroundColor:
+                                                w == settings.bodyWeight
+                                                ? settings.theme.accent
+                                                : fg,
+                                            backgroundColor:
+                                                w == settings.bodyWeight
+                                                ? settings.theme.accent
+                                                      .withValues(alpha: .16)
+                                                : null,
+                                          ),
+                                          onPressed: () =>
+                                              controller.patch(bodyWeight: w),
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              w.label,
+                                              style: const TextStyle(
+                                                fontSize: 13,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        _LiveSliderRow(
-                          label: '段距',
-                          fg: fg,
-                          value: settings.paragraphSpacing,
-                          min: 0,
-                          max: 2,
-                          divisions: 20,
-                          display: settings.paragraphSpacing.toStringAsFixed(1),
-                          onPreview: (v) => liveReaderTypesetPreview.value =
-                              settings.copyWith(paragraphSpacing: v),
-                          onCommit: (v) {
-                            controller.patch(paragraphSpacing: v);
-                            liveReaderTypesetPreview.value = null;
-                          },
-                        ),
-                        _LiveSliderRow(
-                          label: '字距',
-                          fg: fg,
-                          value: settings.letterSpacing,
-                          min: -1,
-                          max: 6,
-                          divisions: 14,
-                          display: settings.letterSpacing.toStringAsFixed(1),
-                          onPreview: (v) => liveReaderTypesetPreview.value =
-                              settings.copyWith(letterSpacing: v),
-                          onCommit: (v) {
-                            controller.patch(letterSpacing: v);
-                            liveReaderTypesetPreview.value = null;
-                          },
-                        ),
+                        const SizedBox(height: 4),
                         _SwitchRow(
                           label: '加粗',
                           hint: '正文整体加粗',
@@ -309,6 +311,17 @@ class TypesettingPanel extends ConsumerWidget {
                           accent: settings.theme.accent,
                           value: settings.bodyBold,
                           onChanged: (v) => controller.patch(bodyBold: v),
+                        ),
+                        _SectionTitle('段落', fg: fg),
+                        _SelectRow<ParagraphIndent>(
+                          label: '段落缩进',
+                          fg: fg,
+                          bg: bg,
+                          options: {
+                            for (final i in ParagraphIndent.values) i: i.label,
+                          },
+                          selected: settings.bodyIndent,
+                          onSelect: (v) => controller.patch(bodyIndent: v),
                         ),
                         _SelectRow<TextAlignMode>(
                           label: '对齐',
@@ -328,143 +341,31 @@ class TypesettingPanel extends ConsumerWidget {
                           value: settings.bodyJustify,
                           onChanged: (v) => controller.patch(bodyJustify: v),
                         ),
-                        _SelectRow<ParagraphIndent>(
-                          label: '段落缩进',
-                          fg: fg,
-                          bg: bg,
-                          options: {
-                            for (final i in ParagraphIndent.values) i: i.label,
-                          },
-                          selected: settings.bodyIndent,
-                          onSelect: (v) => controller.patch(bodyIndent: v),
-                        ),
+                        _SectionTitle('本书排版', fg: fg),
+                        // 精排是每本书自己的属性：开关读写当前这本书的书籍行
+                        // （`Book.preciseTypesetting`），不写全局设置——所以换
+                        // 主题、换书都不会带走它。没传书时只读。
                         _SwitchRow(
-                          key: const ValueKey('typeset-reading-ruler'),
-                          label: '阅读尺',
-                          hint: '显示横向阅读标尺，手指拖动跟随',
+                          key: const ValueKey('typeset-precise'),
+                          label: '精排',
+                          hint: precise
+                              ? '保留本书原样式与插图；仅这本书，不随主题'
+                              : '统一字号行距；按书记忆，不随主题',
                           fg: fg,
                           accent: settings.theme.accent,
-                          value: settings.readingRuler,
-                          onChanged: (v) => controller.patch(readingRuler: v),
-                        ),
-                        _SwitchRow(
-                          key: const ValueKey('typeset-paragraph-focus'),
-                          label: '逐段聚焦',
-                          hint: '淡化其他段落；点击正文段落切换焦点',
-                          fg: fg,
-                          accent: settings.theme.accent,
-                          value: settings.paragraphFocus,
-                          onChanged: (v) => controller.patch(paragraphFocus: v),
-                        ),
-                        const SizedBox(height: 4),
-                        _SectionTitle('边距', fg: fg),
-                        _MarginEntry(
-                          key: const ValueKey('margin-entry-body'),
-                          label: '正文边距',
-                          value:
-                              '${settings.marginLeft.round()} / '
-                              '${settings.marginTop.round()} / '
-                              '${settings.marginRight.round()} / '
-                              '${settings.marginBottom.round()}',
-                          fg: fg,
-                          onTap: () =>
-                              Navigator.of(context).pop(MarginGroup.body),
-                        ),
-                      ],
-                    ),
-                    // ---------- 主题 ----------
-                    // 每个主题就是一块「背景色 + 名称」：名称用该主题的字体色写，
-                    // 不再用文字胶囊（v2.32.0）。加号复制当前主题，减号删除。
-                    _tab(
-                      fg,
-                      children: [
-                        Row(
-                          children: [
-                            Text(
-                              '主题库',
-                              style: TextStyle(
-                                color: fg.withValues(alpha: 0.75),
-                                fontSize: 12,
-                              ),
-                            ),
-                            const Spacer(),
-                            IconButton(
-                              key: const ValueKey('typeset-theme-add'),
-                              tooltip: '复制当前主题为副本',
-                              onPressed: () =>
-                                  _ThemeLibraryRow.addTheme(context, ref),
-                              icon: const Icon(
-                                Icons.add_circle_outline,
-                                size: 20,
-                              ),
-                              color: fg.withValues(alpha: 0.8),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            IconButton(
-                              key: const ValueKey('typeset-theme-remove'),
-                              tooltip: themesState.active.builtIn
-                                  ? '内置主题不可删除'
-                                  : '删除当前主题',
-                              onPressed: themesState.active.builtIn
-                                  ? null
-                                  : () => _ThemeLibraryRow.removeTheme(
-                                      context,
-                                      ref,
-                                      themesState.active,
-                                    ),
-                              icon: const Icon(
-                                Icons.remove_circle_outline,
-                                size: 20,
-                              ),
-                              color: fg.withValues(
-                                alpha: themesState.active.builtIn ? 0.25 : 0.7,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        // 网格排列、多行显示；自定义主题长按可更换背景。
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            for (final preset in themesState.all)
-                              _ThemeTile(
-                                key: ValueKey(
-                                  'typeset-theme-chip-${preset.id}',
+                          value: precise,
+                          onChanged: book == null
+                              ? null
+                              : (v) => unawaited(
+                                  ref
+                                      .read(
+                                        readerControllerProvider(
+                                          bookId!,
+                                        ).notifier,
+                                      )
+                                      .setPreciseTypesetting(v),
                                 ),
-                                preset: preset,
-                                selected: preset.id == themesState.activeId,
-                                onTap: () => ref
-                                    .read(
-                                      readerThemesControllerProvider.notifier,
-                                    )
-                                    .apply(preset),
-                                onLongPress: preset.builtIn
-                                    ? null
-                                    : () => _ThemeLibraryRow.changeBackground(
-                                        context,
-                                        ref,
-                                        preset,
-                                      ),
-                              ),
-                          ],
                         ),
-                        if (themesState.active.builtIn)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 10),
-                            child: Text(
-                              '点「+」把当前排版复制成自定义主题，之后正文 / 标题 / '
-                              '页面 / 页眉页脚的调整都会存进这份主题；'
-                              '长按自定义主题可更换阅读背景。',
-                              style: TextStyle(
-                                color: fg.withValues(alpha: 0.5),
-                                fontSize: 11.5,
-                                height: 1.5,
-                              ),
-                            ),
-                          ),
                       ],
                     ),
                     // ---------- 标题 ----------
@@ -530,29 +431,12 @@ class TypesettingPanel extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    // ---------- 页面 ----------
+                    // ---------- 主题 ----------
+                    // 每个主题就是一块「背景色 + 名称」：名称用该主题的字体色写，
+                    // 不再用文字胶囊（v2.32.0）。加号复制当前主题，减号删除。
                     _tab(
                       fg,
                       children: [
-                        _SelectRow<ReadingFlow>(
-                          key: const ValueKey('typeset-flow'),
-                          label: '阅读模式',
-                          fg: fg,
-                          bg: bg,
-                          options: {
-                            for (final f in ReadingFlow.values) f: f.label,
-                          },
-                          selected: settings.flow,
-                          onSelect: (v) => controller.patch(flow: v),
-                        ),
-                        _SelectRow<bool>(
-                          label: '单双页',
-                          fg: fg,
-                          bg: bg,
-                          options: const {false: '单页', true: '双页'},
-                          selected: settings.doublePage,
-                          onSelect: (v) => controller.patch(doublePage: v),
-                        ),
                         if (settings.backgroundImage.isNotEmpty)
                           _SelectRow<BackgroundImageFit>(
                             label: '背景图显示',
@@ -565,36 +449,122 @@ class TypesettingPanel extends ConsumerWidget {
                             selected: settings.backgroundFit,
                             onSelect: (v) => controller.patch(backgroundFit: v),
                           ),
-                        _SelectRow<PageTurnMode>(
-                          label: '翻页',
+                        Row(
+                          children: [
+                            Text(
+                              '主题库',
+                              style: TextStyle(
+                                color: fg.withValues(alpha: 0.75),
+                                fontSize: 12,
+                              ),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              key: const ValueKey('typeset-theme-add'),
+                              tooltip: '复制当前主题为副本',
+                              onPressed: () =>
+                                  _ThemeLibraryRow.addTheme(context, ref),
+                              icon: const Icon(
+                                Icons.add_circle_outline,
+                                size: 20,
+                              ),
+                              color: fg.withValues(alpha: 0.8),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            IconButton(
+                              key: const ValueKey('typeset-theme-remove'),
+                              tooltip: themesState.active.builtIn
+                                  ? '内置主题不可删除'
+                                  : '删除当前主题',
+                              onPressed: themesState.active.builtIn
+                                  ? null
+                                  : () => _ThemeLibraryRow.removeTheme(
+                                      context,
+                                      ref,
+                                      themesState.active,
+                                    ),
+                              icon: const Icon(
+                                Icons.remove_circle_outline,
+                                size: 20,
+                              ),
+                              color: fg.withValues(
+                                alpha: themesState.active.builtIn ? 0.25 : 0.7,
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        // 网格排列、多行显示；自定义主题长按可更换背景。
+                        LayoutBuilder(
+                          builder: (context, constraints) {
+                            final width = constraints.maxWidth;
+                            final columns = ((width + 8) / 72).floor().clamp(
+                              1,
+                              5,
+                            );
+                            final tileWidth =
+                                (width - 8 * (columns - 1)) / columns;
+                            return Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final preset in themesState.all)
+                                  SizedBox(
+                                    width: tileWidth,
+                                    child: _ThemeTile(
+                                      key: ValueKey(
+                                        'typeset-theme-chip-${preset.id}',
+                                      ),
+                                      preset: preset,
+                                      selected:
+                                          preset.id == themesState.activeId,
+                                      onTap: () => ref
+                                          .read(
+                                            readerThemesControllerProvider
+                                                .notifier,
+                                          )
+                                          .apply(preset),
+                                      onLongPress: preset.builtIn
+                                          ? null
+                                          : () =>
+                                                _ThemeLibraryRow.changeBackground(
+                                                  context,
+                                                  ref,
+                                                  preset,
+                                                ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
+                        if (themesState.active.builtIn)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 10),
+                            child: Text(
+                              '点「+」复制当前排版。修改排版会自动保存到自定义主题，长按主题可换纯色或背景图。',
+                              style: TextStyle(
+                                color: fg.withValues(alpha: 0.5),
+                                fontSize: 11.5,
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    // ---------- 页面 ----------
+                    _tab(
+                      fg,
+                      children: [
+                        _SectionTitle('页面显示', fg: fg),
+                        _SelectRow<bool>(
+                          label: '单双页',
                           fg: fg,
                           bg: bg,
-                          options: {
-                            for (final m in PageTurnMode.values) m: m.label,
-                          },
-                          selected: settings.pageTurnMode,
-                          onSelect: (v) => controller.patch(pageTurnMode: v),
-                        ),
-                        _MarginEntry(
-                          key: const ValueKey('page-layout-entry'),
-                          label: '页面布局',
-                          value: '九宫格点击区域',
-                          fg: fg,
-                          onTap: () => showPageLayoutEditor(context),
-                        ),
-                        _SelectRow<PageTurnSound>(
-                          label: '音效',
-                          fg: fg,
-                          bg: bg,
-                          options: {
-                            for (final s in PageTurnSound.values) s: s.label,
-                          },
-                          selected: settings.pageTurnSound,
-                          onSelect: (v) {
-                            controller.patch(pageTurnSound: v);
-                            // 选完立刻试听：不用关面板、翻一页才知道效果。
-                            unawaited(PageTurnSoundPlayer.instance.play(v));
-                          },
+                          options: const {false: '单页', true: '双页'},
+                          selected: settings.doublePage,
+                          onSelect: (v) => controller.patch(doublePage: v),
                         ),
                         _SelectRow<ProgressScope>(
                           label: '进度条',
@@ -606,40 +576,9 @@ class TypesettingPanel extends ConsumerWidget {
                           selected: settings.progressScope,
                           onSelect: (v) => controller.patch(progressScope: v),
                         ),
-                        const SizedBox(height: 12),
-                        // 精排是每本书自己的属性：开关读写当前这本书的书籍行
-                        // （`Book.preciseTypesetting`），不写全局设置——所以换
-                        // 主题、换书都不会带走它。没传书时只读。
-                        _SwitchRow(
-                          key: const ValueKey('typeset-precise'),
-                          label: '精排',
-                          hint: precise
-                              ? '保留本书原样式与插图；仅这本书，不随主题'
-                              : '统一字号行距；按书记忆，不随主题',
-                          fg: fg,
-                          accent: settings.theme.accent,
-                          value: precise,
-                          onChanged: book == null
-                              ? null
-                              : (v) => unawaited(
-                                  ref
-                                      .read(
-                                        readerControllerProvider(
-                                          bookId!,
-                                        ).notifier,
-                                      )
-                                      .setPreciseTypesetting(v),
-                                ),
-                        ),
-                      ],
-                    ),
-                    // ---------- 页眉页脚 ----------
-                    _tab(
-                      fg,
-                      children: [
                         _SectionTitle('边距（在页面上拖动调节）', fg: fg),
                         _MarginEntry(
-                          key: const ValueKey('margin-entry-body-2'),
+                          key: const ValueKey('margin-entry-body'),
                           label: '正文边距',
                           value:
                               '${settings.marginLeft.round()} / '
@@ -672,7 +611,80 @@ class TypesettingPanel extends ConsumerWidget {
                           onTap: () =>
                               Navigator.of(context).pop(MarginGroup.footer),
                         ),
-                        const SizedBox(height: 10),
+                      ],
+                    ),
+                    // ---------- 阅读 ----------
+                    _tab(
+                      fg,
+                      children: [
+                        _SectionTitle('阅读与翻页', fg: fg),
+                        _SelectRow<ReadingFlow>(
+                          key: const ValueKey('typeset-flow'),
+                          label: '阅读模式',
+                          fg: fg,
+                          bg: bg,
+                          options: {
+                            for (final f in ReadingFlow.values) f: f.label,
+                          },
+                          selected: settings.flow,
+                          onSelect: (v) => controller.patch(flow: v),
+                        ),
+                        _SelectRow<PageTurnMode>(
+                          label: '翻页',
+                          fg: fg,
+                          bg: bg,
+                          options: {
+                            for (final m in PageTurnMode.values) m: m.label,
+                          },
+                          selected: settings.pageTurnMode,
+                          onSelect: (v) => controller.patch(pageTurnMode: v),
+                        ),
+                        _SelectRow<PageTurnSound>(
+                          label: '翻页音效',
+                          fg: fg,
+                          bg: bg,
+                          options: {
+                            for (final s in PageTurnSound.values) s: s.label,
+                          },
+                          selected: settings.pageTurnSound,
+                          onSelect: (v) {
+                            controller.patch(pageTurnSound: v);
+                            // 选完立刻试听：不用关面板、翻一页才知道效果。
+                            unawaited(PageTurnSoundPlayer.instance.play(v));
+                          },
+                        ),
+                        _MarginEntry(
+                          key: const ValueKey('page-layout-entry'),
+                          label: '点击区域',
+                          value: '九宫格设置',
+                          fg: fg,
+                          onTap: () => showPageLayoutEditor(context),
+                        ),
+                        _SectionTitle('阅读辅助', fg: fg),
+                        _SwitchRow(
+                          key: const ValueKey('typeset-reading-ruler'),
+                          label: '阅读尺',
+                          hint: '显示横向阅读标尺，手指拖动跟随',
+                          fg: fg,
+                          accent: settings.theme.accent,
+                          value: settings.readingRuler,
+                          onChanged: (v) => controller.patch(readingRuler: v),
+                        ),
+                        _SwitchRow(
+                          key: const ValueKey('typeset-paragraph-focus'),
+                          label: '逐段聚焦',
+                          hint: '淡化其他段落；点击正文段落切换焦点',
+                          fg: fg,
+                          accent: settings.theme.accent,
+                          value: settings.paragraphFocus,
+                          onChanged: (v) => controller.patch(paragraphFocus: v),
+                        ),
+                      ],
+                    ),
+                    // ---------- 页眉页脚 ----------
+                    _tab(
+                      fg,
+                      children: [
                         _SectionTitle('页眉', fg: fg),
                         _RunningEditor(
                           fg: fg,
@@ -872,6 +884,12 @@ class _ThemeLibraryRow {
             ),
             const SizedBox(height: 2),
             AppMenuItemButton(
+              icon: Icons.palette_outlined,
+              label: '纯色背景',
+              onTap: () => Navigator.of(ctx).pop('solid'),
+            ),
+            const SizedBox(height: 2),
+            AppMenuItemButton(
               icon: Icons.image_outlined,
               label: '更换背景图',
               subtitle: '从相册或文件里选一张图',
@@ -905,6 +923,47 @@ class _ThemeLibraryRow {
         ref,
         id: preset.id,
         initialName: preset.name,
+      );
+      return;
+    }
+    if (action == 'solid') {
+      final color = await showAppOptionDialog<ReadingTheme>(
+        context: context,
+        title: '纯色背景',
+        selectedValue: preset.hasImage ? null : preset.background,
+        options: [
+          for (final t in ReadingTheme.values)
+            AppMenuOption(
+              value: t,
+              label: t.label,
+              trailing: Container(
+                width: 32,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: t.background,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: t.foreground.withValues(alpha: .25),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+      if (color == null || !context.mounted) return;
+      await controller.save(
+        preset.copyWith(
+          background: color,
+          backgroundImage: '',
+          snapshot: preset.snapshot == null
+              ? null
+              : {
+                  ...?preset.snapshot,
+                  'theme': color.name,
+                  'backgroundImage': '',
+                },
+        ),
+        applyNow: true,
       );
       return;
     }
@@ -1059,15 +1118,14 @@ class _ThemeTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final paper = _paper;
-    final fg = paper.chromeForeground;
+    final fg = paper.foreground;
     final image = preset.hasImage ? preset.backgroundImage : '';
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       onLongPress: onLongPress,
       child: Container(
-        width: 100,
-        height: 64,
+        height: 36 + MediaQuery.textScalerOf(context).scale(12) * 2.5,
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
         decoration: BoxDecoration(
           color: paper.background,
@@ -1104,13 +1162,15 @@ class _ThemeTile extends ConsumerWidget {
             ),
             Row(
               children: [
-                if (preset.builtIn)
+                if (selected)
+                  Icon(Icons.check_rounded, size: 14, color: fg)
+                else if (preset.builtIn)
                   Icon(
                     Icons.lock_outline,
                     size: 10,
                     color: fg.withValues(alpha: 0.5),
-                  ),
-                if (!preset.builtIn)
+                  )
+                else
                   Icon(
                     Icons.edit_outlined,
                     size: 10,
@@ -1610,13 +1670,18 @@ class _MarginEntry extends StatelessWidget {
               label,
               style: TextStyle(color: fg.withValues(alpha: 0.85), fontSize: 13),
             ),
-            const Spacer(),
-            Text(
-              value,
-              style: TextStyle(
-                color: fg.withValues(alpha: 0.5),
-                fontSize: 12,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  color: fg.withValues(alpha: 0.5),
+                  fontSize: 12,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
             ),
             const SizedBox(width: 4),

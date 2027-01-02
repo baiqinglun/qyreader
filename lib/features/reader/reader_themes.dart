@@ -192,14 +192,43 @@ const List<ReaderThemePreset> builtInReaderThemes = [
     background: ReadingTheme.white,
   ),
   ReaderThemePreset(
+    id: 'builtin:warm',
+    name: '暖杏',
+    background: ReadingTheme.warm,
+    lineHeight: 1.85,
+    paragraphSpacing: 1.2,
+    marginLeft: 24,
+    marginRight: 24,
+  ),
+  ReaderThemePreset(
     id: 'builtin:sepia',
     name: '羊皮',
     background: ReadingTheme.sepia,
   ),
   ReaderThemePreset(
+    id: 'builtin:green',
+    name: '淡绿',
+    background: ReadingTheme.green,
+  ),
+  ReaderThemePreset(
+    id: 'builtin:blue',
+    name: '淡蓝',
+    background: ReadingTheme.blue,
+  ),
+  ReaderThemePreset(
+    id: 'builtin:pink',
+    name: '淡粉',
+    background: ReadingTheme.pink,
+  ),
+  ReaderThemePreset(
     id: 'builtin:night',
     name: '夜间',
     background: ReadingTheme.night,
+  ),
+  ReaderThemePreset(
+    id: 'builtin:gray',
+    name: '深灰',
+    background: ReadingTheme.gray,
   ),
   ReaderThemePreset(
     id: 'builtin:black',

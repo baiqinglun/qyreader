@@ -124,39 +124,64 @@ void main() {
     expect(play.onTap, isNotNull);
   });
 
-  testWidgets('设置面板：引擎 / 定时 / 背景音乐可选（选内置雨声写入设置）', (tester) async {
+  testWidgets('音乐面板：只含背景音乐，选内置雨声写入设置并显示音量', (tester) async {
     await pumpPage(tester);
 
-    // 打开设置面板（底栏「设置」或 ⏰）
-    await tester.tap(find.byKey(const ValueKey('tts-page-timer')));
+    // 功能行「音乐」打开独立音乐面板（不含引擎 / 定时）
+    await tester.tap(find.byKey(const ValueKey('tts-page-bgm')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('tts-settings-engine')), findsOneWidget);
-    expect(find.text('定时'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tts-settings-bgm-none')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tts-settings-engine')), findsNothing);
+    expect(find.byKey(const ValueKey('tts-settings-timer-0')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey('tts-settings-bgm')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('雨声 · 内置').last);
+    await tester.tap(find.text('雨声 · 内置'));
     await tester.pump(const Duration(milliseconds: 300));
 
     final context = tester.element(
-      find.byKey(const ValueKey('tts-settings-bgm')),
+      find.byKey(const ValueKey('tts-settings-bgm-volume')),
     );
     final state = ProviderScope.containerOf(
       context,
     ).read(ttsSettingsControllerProvider);
     expect(state.bgmId, 'builtin-rain');
-    // 选中后出现音量行
+    // 音量行常驻可见
     expect(
       find.byKey(const ValueKey('tts-settings-bgm-volume')),
       findsOneWidget,
     );
   });
 
+  testWidgets('设置面板：分段页签可切换引擎 / 定时 / 音乐', (tester) async {
+    await pumpPage(tester);
+
+    // 底栏「设置」打开页签式面板，默认停在引擎页
+    await tester.tap(find.byKey(const ValueKey('tts-page-settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tts-settings-engine')), findsOneWidget);
+
+    // 切到定时页：时长胶囊可见
+    await tester.tap(find.byKey(const ValueKey('tts-settings-tab-timer')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tts-settings-timer-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tts-settings-engine')), findsNothing);
+
+    // 切到音乐页：曲目胶囊可见
+    await tester.tap(find.byKey(const ValueKey('tts-settings-tab-bgm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tts-settings-bgm-none')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tts-settings-timer-0')), findsNothing);
+
+    // 切回引擎页
+    await tester.tap(find.byKey(const ValueKey('tts-settings-tab-engine')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('tts-settings-engine')), findsOneWidget);
+  });
+
   testWidgets('设置面板：中英混排自动切换开关可关闭并持久化', (tester) async {
     await pumpPage(tester);
 
-    await tester.tap(find.byKey(const ValueKey('tts-page-timer')));
+    await tester.tap(find.byKey(const ValueKey('tts-page-settings')));
     await tester.pumpAndSettle();
 
     final toggle = find.byKey(const ValueKey('tts-settings-mixed-language'));
@@ -201,16 +226,17 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('tts-page-countdown')), findsNothing);
 
-    // 定了时按钮仍能打开设置面板（改时长 / 取消）
+    // 定了时 ⏰ 打开的是独立定时面板（只含时长胶囊与倒计时）
     tts.remaining.value = const Duration(minutes: 5);
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('tts-page-timer')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('tts-settings-engine')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tts-settings-timer-5')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tts-settings-engine')), findsNothing);
     tts.remaining.value = null;
   });
 
-  testWidgets('朗读中在设置面板选「N 分」：立即显示剩余时间', (tester) async {
+  testWidgets('朗读中在定时面板选「N 分」：立即显示剩余时间；选「关」取消', (tester) async {
     await pumpPage(
       tester,
       overrides: [ttsPlaybackProvider.overrideWith(_FakePlayingTts.new)],
@@ -222,7 +248,7 @@ void main() {
       findsNothing,
     );
 
-    // 原来只写设置：朗读中选了「5 分」倒计时根本不走、界面也不显示
+    // 朗读中选了「5 分」立即生效：倒计时显示剩余时间
     await tester.tap(find.byKey(const ValueKey('tts-settings-timer-5')));
     await tester.pump();
     await tester.pump();
@@ -232,11 +258,8 @@ void main() {
     );
     expect(find.textContaining('剩余 5:00'), findsOneWidget);
 
-    final container = ProviderScope.containerOf(
-      tester.element(find.byKey(const ValueKey('tts-settings-timer-5'))),
-    );
-    // 收尾：取消定时（假控制器不走 onDispose，别把周期定时器留给测试框架）
-    container.read(ttsPlaybackProvider.notifier).applySleepTimer(0);
+    // 选「关」取消定时（也把周期定时器清掉，别留给测试框架）
+    await tester.tap(find.byKey(const ValueKey('tts-settings-timer-0')));
     await tester.pump();
     expect(
       find.byKey(const ValueKey('tts-settings-timer-remaining')),
