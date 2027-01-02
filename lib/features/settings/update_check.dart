@@ -145,32 +145,58 @@ Future<void> verifyApkDigest(File file, String? expected) async {
   }
 }
 
-Future<void> _downloadApk(UpdateLink link, int expectedVersion) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+/// 下载进度回调（progress 为 null 表示未知总大小）。
+typedef UpdateDownloadProgress =
+    void Function(double? progress, int received, int total);
+
+String describeUpdateDownloadError(Object error) => switch (error) {
+  TimeoutException() => '连接或下载超时',
+  HandshakeException() => '安全连接失败，请检查网络环境',
+  SocketException() => '网络连接失败，请检查网络或代理',
+  HttpException(:final message) => message,
+  FormatException(:final message) => message,
+  PlatformException(:final message) => message ?? '调起系统安装失败',
+  _ => error.toString(),
+};
+
+Future<void> _downloadApk(
+  UpdateLink link,
+  int expectedVersion, {
+  UpdateDownloadProgress? onProgress,
+}) async {
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 25);
   File? target;
   try {
     final request = await client
         .getUrl(link.url)
-        .timeout(const Duration(seconds: 20));
-    final response = await request.close().timeout(const Duration(seconds: 20));
+        .timeout(const Duration(seconds: 30));
+    final response = await request.close().timeout(const Duration(seconds: 30));
     if (response.statusCode != 200) {
-      throw HttpException('下载失败（${response.statusCode}）');
+      throw HttpException('下载失败（HTTP ${response.statusCode}）');
     }
     final dir = await getTemporaryDirectory();
     target = File('${dir.path}/qyreader-update.apk');
     final sink = target.openWrite();
+    final total = response.contentLength;
     var size = 0;
+    var lastReport = 0;
+    onProgress?.call(total > 0 ? 0 : null, 0, total);
     try {
-      await for (final chunk in response.timeout(const Duration(seconds: 30))) {
+      await for (final chunk in response.timeout(const Duration(seconds: 60))) {
         size += chunk.length;
         if (size > 512 * 1024 * 1024) throw const FormatException('安装包过大');
         sink.add(chunk);
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (onProgress != null &&
+            (now - lastReport >= 120 || (total > 0 && size >= total))) {
+          lastReport = now;
+          onProgress(total > 0 ? (size / total).clamp(0.0, 1.0) : null, size, total);
+        }
       }
     } finally {
       await sink.close();
     }
-    if (size == 0 ||
-        (response.contentLength >= 0 && size != response.contentLength)) {
+    if (size == 0 || (total >= 0 && size != total)) {
       throw const FormatException('安装包下载不完整');
     }
     await verifyApkDigest(target, link.sha256);
@@ -186,67 +212,148 @@ Future<void> _downloadApk(UpdateLink link, int expectedVersion) async {
   }
 }
 
+Future<bool> _launchExternal(Uri url) =>
+    launchUrl(url, mode: LaunchMode.externalApplication);
+
+String _formatMb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(1);
+
 class UpdateDialog extends StatefulWidget {
-  const UpdateDialog({required this.update, this.windows = false, super.key});
+  const UpdateDialog({
+    required this.update,
+    this.windows = false,
+    @visibleForTesting this.apkDownloader,
+    @visibleForTesting this.urlLauncher,
+    super.key,
+  });
   final UpdateManifest update;
   final bool windows;
+  final Future<void> Function(
+    UpdateLink link,
+    int expectedVersion, {
+    UpdateDownloadProgress? onProgress,
+  })?
+  apkDownloader;
+  final Future<bool> Function(Uri url)? urlLauncher;
   @override
   State<UpdateDialog> createState() => _UpdateDialogState();
 }
 
 class _UpdateDialogState extends State<UpdateDialog> {
   bool loading = false;
+  double? _progress;
+  int _received = 0;
+  int _total = -1;
+  bool _downloadingApk = false;
+
   List<UpdateLink> get links =>
       widget.update.linksForPlatform(windows: widget.windows);
+
+  void _updateProgress(double? progress, int received, int total) {
+    if (!mounted) return;
+    setState(() {
+      _progress = progress;
+      _received = received;
+      _total = total;
+    });
+  }
+
+  Future<void> _openInBrowser(UpdateLink link) async {
+    final launch = widget.urlLauncher ?? _launchExternal;
+    final launched = await launch(link.url);
+    if (!launched) throw StateError('无法打开下载链接');
+    if (!mounted) return;
+    if (link.password.isNotEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('提取码已复制，请在浏览器中粘贴')));
+    }
+  }
+
   Future<void> openLink(int index) async {
     if (loading) return;
-    setState(() => loading = true);
     final link = links[index];
+    setState(() {
+      loading = true;
+      _downloadingApk = link.isApk;
+      _progress = link.isApk ? 0 : null;
+      _received = 0;
+      _total = -1;
+    });
     try {
       if (link.password.isNotEmpty) {
         await Clipboard.setData(ClipboardData(text: link.password));
       }
       if (link.isApk) {
-        await _downloadApk(link, widget.update.versionCode);
+        final download = widget.apkDownloader ?? _downloadApk;
+        await download(
+          link,
+          widget.update.versionCode,
+          onProgress: _updateProgress,
+        );
         if (!mounted) return;
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(const SnackBar(content: Text('下载完成，请在系统安装界面确认安装')));
         return;
       }
-      final launched = await launchUrl(
-        link.url,
-        mode: LaunchMode.externalApplication,
-      );
-      if (!launched) throw StateError('无法打开下载链接');
+      await _openInBrowser(link);
+    } catch (error) {
       if (!mounted) return;
-      if (link.password.isNotEmpty) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('提取码已复制，请在浏览器中粘贴')));
-      }
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => loading = false);
+      final reason = describeUpdateDownloadError(error);
+      setState(() {
+        loading = false;
+        _downloadingApk = false;
+      });
       final fallback = links.where((item) => !item.isApk).toList();
-      if (link.isApk && fallback.isNotEmpty) {
-        final target = fallback.first;
-        final openFallback = await showAppConfirmDialog(
+      if (link.isApk) {
+        final action = await showDialog<String>(
           context: context,
-          title: '下载失败',
-          message: '请使用备用下载入口。',
-          confirmLabel: '打开备用入口',
+          animationStyle: kSmoothSheetAnimation,
+          builder: (dialogContext) => AlertDialog(
+            title: const Text('下载失败'),
+            content: Text('$reason\n\n可改用浏览器直接下载，或选择网盘备用入口。'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('取消'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, 'browser'),
+                child: const Text('用浏览器打开'),
+              ),
+              if (fallback.isNotEmpty)
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext, 'fallback'),
+                  child: const Text('打开备用入口'),
+                ),
+            ],
+          ),
         );
-        if (openFallback) {
-          await openLink(links.indexOf(target));
+        if (!mounted) return;
+        if (action == 'browser') {
+          try {
+            await _openInBrowser(link);
+          } catch (_) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('无法打开浏览器，请尝试其他下载入口')));
+          }
+        } else if (action == 'fallback' && fallback.isNotEmpty) {
+          await openLink(links.indexOf(fallback.first));
         }
       } else {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('下载失败，请尝试其他下载入口')));
+        ).showSnackBar(SnackBar(content: Text('下载失败：$reason')));
       }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() {
+          loading = false;
+          _downloadingApk = false;
+        });
+      }
     }
   }
 
@@ -291,6 +398,17 @@ class _UpdateDialogState extends State<UpdateDialog> {
             ]
           else if (widget.update.notes.isNotEmpty)
             Text(widget.update.notes),
+          if (_downloadingApk) ...[
+            const SizedBox(height: 12),
+            LinearProgressIndicator(value: _progress),
+            const SizedBox(height: 6),
+            Text(
+              _total > 0
+                  ? '正在下载… ${_formatMb(_received)} / ${_formatMb(_total)} MB'
+                  : '正在下载… ${_formatMb(_received)} MB',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
           if (links.isEmpty)
             Text(widget.windows ? '暂无 Windows 下载入口' : '暂无 Android 下载入口'),
           for (var i = 0; i < links.length; i++)

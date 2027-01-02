@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -84,5 +85,64 @@ void main() {
       ),
     );
     expect(find.text('暂无 Windows 下载入口'), findsOneWidget);
+  });
+
+  testWidgets('APK 下载显示进度，失败时展示原因并支持改用浏览器打开', (tester) async {
+    final launched = <Uri>[];
+    final completer = Completer<void>();
+    final manifest = UpdateManifest.parse(
+      jsonEncode({
+        'versionName': '3.29.2',
+        'versionCode': 306,
+        'updates': [
+          {
+            'drive': 'GitHub 通用 APK',
+            'apkUrl': 'https://github.com/baiqinglun/qyreader/releases/download/v3.29.2/app.apk',
+          },
+          {
+            'drive': '百度',
+            'apkUrl': 'https://pan.baidu.com/s/test',
+          },
+        ],
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UpdateDialog(
+            update: manifest,
+            apkDownloader: (link, version, {onProgress}) async {
+              onProgress?.call(0.5, 5 * 1024 * 1024, 10 * 1024 * 1024);
+              await completer.future;
+              throw TimeoutException('timeout');
+            },
+            urlLauncher: (url) async {
+              launched.add(url);
+              return true;
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('GitHub 通用 APK下载'));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('正在下载… 5.0 / 10.0 MB'), findsOneWidget);
+
+    completer.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('下载失败'), findsOneWidget);
+    expect(find.textContaining('连接或下载超时'), findsOneWidget);
+    expect(find.text('用浏览器打开'), findsOneWidget);
+    expect(find.text('打开备用入口'), findsOneWidget);
+
+    await tester.tap(find.text('用浏览器打开'));
+    await tester.pumpAndSettle();
+    expect(
+      launched,
+      [Uri.parse('https://github.com/baiqinglun/qyreader/releases/download/v3.29.2/app.apk')],
+    );
   });
 }
