@@ -155,7 +155,6 @@ class _BookCoverRectProbeState extends State<BookCoverRectProbe> {
   @override
   Widget build(BuildContext context) {
     if (widget.kind != BookLaunchKind.card) {
-      _screen = Offset.zero & MediaQuery.sizeOf(context);
       final key = BookCoverRegistry._key(widget.kind, widget.bookId);
       BookCoverRegistry._spines[key] = this;
       return widget.child;
@@ -165,14 +164,15 @@ class _BookCoverRectProbeState extends State<BookCoverRectProbe> {
     return widget.child;
   }
 
-  late Rect _screen;
-
   BookCoverSpot? _measure() {
     if (!mounted) return null;
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return null;
     final rect = box.localToGlobal(Offset.zero) & box.size;
-    if (!rect.overlaps(_screen)) return null;
+    final screenSize = MediaQuery.maybeSizeOf(context);
+    if (screenSize != null && !rect.overlaps(Offset.zero & screenSize)) {
+      return null;
+    }
     return BookCoverSpot(
       rect: rect,
       gradient: widget.gradient,

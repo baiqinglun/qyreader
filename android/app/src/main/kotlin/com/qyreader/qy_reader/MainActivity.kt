@@ -2,7 +2,10 @@ package com.qyreader.qy_reader
 
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.BatteryManager
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -38,6 +41,13 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
     }
 
+    @Suppress("DEPRECATION")
+    private fun signerSet(info: PackageInfo) = if (Build.VERSION.SDK_INT >= 28) {
+        info.signingInfo?.apkContentsSigners
+    } else {
+        info.signatures
+    }?.toSet().orEmpty()
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "qyreader/app_version")
@@ -54,11 +64,16 @@ class MainActivity : FlutterActivity() {
                         val expected = (args["versionCode"] as Number).toLong()
                         require(file.parentFile == cacheDir.canonicalFile && file.name == "qyreader-update.apk")
                         @Suppress("DEPRECATION")
-                        val info = packageManager.getPackageArchiveInfo(file.path, 0)
+                        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES
+                            else PackageManager.GET_SIGNATURES
+                        val info = packageManager.getPackageArchiveInfo(file.path, flags)
                             ?: throw IllegalArgumentException("安装包无效")
                         @Suppress("DEPRECATION")
                         val version = if (android.os.Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
                         require(info.packageName == packageName && version == expected) { "安装包与更新清单不匹配" }
+                        val installed = packageManager.getPackageInfo(packageName, flags)
+                        val signers = signerSet(installed)
+                        require(signers.isNotEmpty() && signerSet(info) == signers) { "安装包签名与当前应用不一致" }
                         val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.updates", file)
                         startActivity(Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "application/vnd.android.package-archive")

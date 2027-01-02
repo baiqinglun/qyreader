@@ -25,6 +25,7 @@ import '../shelf/auto_sync.dart';
 import '../shelf/shelf_controller.dart';
 import '../shelf/shelf_page.dart';
 import '../settings/settings_page.dart';
+import '../settings/update_check.dart';
 import '../stats/stats_page.dart';
 
 /// 主框架。
@@ -72,6 +73,8 @@ class _HomeShellState extends ConsumerState<HomeShell> with RouteAware {
     ref.read(autoSyncProvider);
     final queued = OpenWithService.drainQueue();
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(checkForAppUpdate(context, automatic: true));
       if (queued.isNotEmpty) {
         for (final path in queued) {
           _onOpenFile(path);

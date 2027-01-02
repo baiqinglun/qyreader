@@ -74,30 +74,48 @@ class ShelfPlank extends StatelessWidget {
 class _WoodGrainPainter extends CustomPainter {
   const _WoodGrainPainter();
 
+  static Size? _cachedSize;
+  static List<Path>? _cachedPaths;
+
+  static List<Path> _pathsFor(Size size) {
+    if (_cachedSize == size && _cachedPaths != null) {
+      return _cachedPaths!;
+    }
+    const lines = 6;
+    final wave = size.height * 0.05 + 0.5;
+    final paths = <Path>[
+      for (var i = 0; i < lines; i++)
+        () {
+          final y = size.height * (i + 1) / (lines + 1);
+          return Path()
+            ..moveTo(0, y)
+            ..cubicTo(
+              size.width * 0.3,
+              y - wave,
+              size.width * 0.68,
+              y + wave,
+              size.width,
+              y,
+            );
+        }(),
+    ];
+    _cachedSize = size;
+    _cachedPaths = paths;
+    return paths;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 0.8;
-    const lines = 6;
-    for (var i = 0; i < lines; i++) {
-      final y = size.height * (i + 1) / (lines + 1);
+    final paths = _pathsFor(size);
+    for (var i = 0; i < paths.length; i++) {
       // 隔行深浅交替，看起来像木头本身的纹理，而不是均匀的扫描线。
       paint.color = const Color(0xFFE0B184)
           .withValues(alpha: i.isEven ? 0.22 : 0.12);
-      final wave = size.height * 0.05 + 0.5;
-      final path = Path()
-        ..moveTo(0, y)
-        ..cubicTo(
-          size.width * 0.3,
-          y - wave,
-          size.width * 0.68,
-          y + wave,
-          size.width,
-          y,
-        );
-      canvas.drawPath(path, paint);
+      canvas.drawPath(paths[i], paint);
     }
 
     // 板沿高光：受光的上边缘。

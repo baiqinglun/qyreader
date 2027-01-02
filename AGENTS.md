@@ -13,7 +13,7 @@
 | 应用 | QYReader —— 本地优先的跨平台阅读器，Android 为验收平台 |
 | 技术栈 | Flutter / Dart 3.8+、Riverpod 2、drift(SQLite)、go_router、freezed |
 | 包名 / 显示名 | `com.qyreader.qy_reader` / `QYReader` |
-| 当前版本 | `3.28.2+303`（versionName 3.28.2 / versionCode 303），定义在 `pubspec.yaml` |
+| 当前版本 | `3.29.1+305`（versionName 3.29.1 / versionCode 305），定义在 `pubspec.yaml` |
 | 数据库 | SQLite（drift），schema **v10**，唯一真相源，离线可用 |
 | 工作区 | `D:\Github\QYReader` |
 | 仓库 | 未初始化 git；`qyreader/`、`tools/`、`.zcode/` 已被 `.gitignore` 排除 |
@@ -23,6 +23,10 @@
 详细能力清单与真机截图见 `README.md`。
 
 ## 2. 当前状态
+
+- 2027-01-02（v3.29.1+305）：优化书脊显示与上下滑动流畅度：① `_BindingPainter` 书布经纬丝（原每本 ~235 条细线）+ 圆弧/首尾渐变按 `(width, height, light)` 缓存为 2x 离屏 `ui.Image`，绘制收敛为单次 `drawImageRect`；② `BookSpine` 移除外层 `Container` 的 `Clip.antiAlias`（`ClipPath`），仅对有封面的图像与渐变遮罩用 `ClipRRect(Clip.hardEdge)`，阴影合并为单层 `spreadRadius: 0` 投影，`angle == 0` 跳过 `Transform.rotate`；③ `SpineTitle` 在 `BookSpine` 内直接传入已知高度跳过 `LayoutBuilder`、去掉 `blurRadius` 文本模糊投影并复用字符遍历；④ `ShelfFlow._spines()` 改用 `_SpineSliver` 缓存 `SliverFixedExtentList`，避免滚动期间 `SliverLayoutBuilder` 随 `scrollOffset` 变化每帧重建整屏书脊（并快照 `selectedBookIds` 保持多选同步）；⑤ `ShelfPlank` 缓存木纹 `Path`、`BookCoverRectProbe` 书脊分支取消 `MediaQuery` 订阅、`PressableScale` 首次按压前不挂载 `TweenAnimationBuilder`。`flutter analyze --no-pub lib test` 0 issues（根目录 `tools/verify-update.dart` 存在既有的 5 条本地脚本 lint 提示），全量 1119 项测试通过（新增滚动不重建书脊与原地修改选中态回归）。正式签名通用包 `qyreader/QYReader-v3.29.1-20270102-spine-scroll-perf.apk`（40,301,046 字节，SHA256 `5ACD65C88C8454C07EA9F17D10F34E27395DB10B5E0AB51F07A66BE74FA63D75`），证书 SHA-256 与历史一致；未在真机/模拟器实测滑动帧率。
+
+- 2027-01-02（v3.29.0+304，仅本地）：首屏后后台检查更新，成功后间隔 6 小时，手动检查不受限。并行读取 OSS 与 GitHub 正式发布，按平台选择最高有效构建号，预留 QYREADER_UPDATE_URLS。APK 下载支持 SHA-256 与签名证书核对。当前 OSS 仍为 3.16.1+269，GitHub 为 3.28.2+303，已核对本地通用 APK 与 Windows ZIP 的摘要并生成 qyreader/staging/v3.28.2-303/qyreader_latest.json，未对外上传或发布。没有配置额外镜像。静态分析 0 问题，全量 1118 项测试通过。只读模拟器覆盖安装、冷启动通过，直连时手动检查提示重试，使用本机代理后提示已是最新。未测真机或 Windows 启动。归档 `qyreader/QYReader-v3.29.0-20270102-multi-source-update.apk`（SHA256 CA7E83771C2F91B4BAEBE08F8ED9A10FD46F20EBE0EA6005A10D91A09D9FC10F），`qyreader/QYReader-v3.29.0-20270102-windows-x64.zip`（SHA256 14E3800A7A219291EC1E2250F6EF9B7608ADEC57F923449D314F829D7F0F85D0）。
 
 - 2027-01-02：GitHub Release v3.28.2 已公开并确认为 Latest，标签指向 87a2416。Android 通用及三种分架构 APK、Windows x64 ZIP 共五个附件，发布前已复核大小和 SHA256。
 
@@ -2234,3 +2238,7 @@ qyreader/        APK 归档目录
 - 2027-01-02：提交并推送 87a2416，构建 Android 通用及分架构 APK、Windows x64 ZIP，五个附件的 SHA256 与 GitHub 草稿一致，按用户要求保留草稿。
 
 - 2027-01-02：将 v3.28.2 草稿公开为正式版，核对 Latest、标签与附件数量。
+
+- 2027-01-02（v3.29.0+304）：新增多源启动和手动更新检查、安装包校验、生成待发布清单的本地工具与测试。归档 `qyreader/QYReader-v3.29.0-20270102-multi-source-update.apk` 及 `qyreader/QYReader-v3.29.0-20270102-windows-x64.zip`，线上仍为原状态。
+
+- 2027-01-02（v3.29.1+305）：优化书脊显示与上下滑动流畅度（`_BindingPainter` 书布纹理与明暗层按尺寸缓存为 `ui.Image`、去除书脊外层 `ClipPath` 与双层阴影、已知高度跳过 `LayoutBuilder`、去掉文本阴影模糊、`ShelfFlow._spines()` 改用 `_SpineSliver` 避免滚动每帧重建行、`ShelfPlank` 缓存木纹路径、`BookCoverRectProbe` 去 `MediaQuery` 订阅、`PressableScale` 延后挂载动画），新增滚动不重建回归测试，全量 1119 项测试通过；归档 `qyreader/QYReader-v3.29.1-20270102-spine-scroll-perf.apk`（SHA256 `5ACD65C88C8454C07EA9F17D10F34E27395DB10B5E0AB51F07A66BE74FA63D75`）。

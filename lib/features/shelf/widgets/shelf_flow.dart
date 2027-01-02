@@ -1,6 +1,7 @@
 /// 书架内容流：分类格和书格铺在同一套格子里（分类始终在前）。
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../domain/entities/book.dart';
@@ -151,48 +152,31 @@ class ShelfFlow extends StatelessWidget {
   }
 
   /// 固定行高允许远距离跳转时直接定位，只创建可视区附近的书脊。
-  Widget _spines() => SliverLayoutBuilder(
-    builder: (context, constraints) {
-      final width = constraints.crossAxisExtent;
-      const gap = 2.5;
-      // 左右各保留 2dp，整排都是最厚的书时也要放得下。
-      final count = ((width - 4 + gap) / (34 + gap)).floor().clamp(1, 1000);
-      return SliverFixedExtentList.builder(
-        itemExtent: 196,
-        itemCount: (cells.length + count - 1) ~/ count,
-        itemBuilder: (context, row) {
-          final first = row * count;
-          return Column(
-            children: [
-              SizedBox(
-                height: 172,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      for (
-                        var i = first;
-                        i < first + count && i < cells.length;
-                        i++
-                      ) ...[
-                        if (i > first) const SizedBox(width: gap),
-                        _spineCell(context, cells[i]),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              ShelfPlank(style: plankStyle),
-            ],
-          );
-        },
-      );
-    },
+  Widget _spines() => _SpineSliver(
+    cells: cells,
+    plankStyle: plankStyle,
+    showSpineTitle: showSpineTitle,
+    selectionMode: selectionMode,
+    selectedBookIds: selectedBookIds,
+    onOpenBook: onOpenBook,
+    onManageBook: onManageBook,
+    onOpenCategory: onOpenCategory,
+    onManageCategory: onManageCategory,
+    onToggleSelect: onToggleSelect,
   );
 
-  Widget _spineCell(BuildContext context, ShelfCell cell) {
+  static Widget _spineCell(
+    BuildContext context,
+    ShelfCell cell, {
+    required bool showSpineTitle,
+    required bool selectionMode,
+    required Set<String> selectedBookIds,
+    required ValueChanged<ShelfItem> onOpenBook,
+    required ValueChanged<ShelfItem> onManageBook,
+    required ValueChanged<String> onOpenCategory,
+    required ValueChanged<String>? onManageCategory,
+    required ValueChanged<ShelfItem>? onToggleSelect,
+  }) {
     if (cell is ShelfBookCell) {
       final item = cell.item;
       final select = selectionMode ? onToggleSelect : null;
@@ -218,7 +202,7 @@ class ShelfFlow extends StatelessWidget {
         onTap: () => onOpenCategory(title),
         onLongPress: favorite || onManageCategory == null
             ? null
-            : () => onManageCategory!(title),
+            : () => onManageCategory(title),
         child: ExcludeSemantics(
           child: Container(
             width: 34,
@@ -537,4 +521,125 @@ TextStyle _gridTitleStyle(BuildContext context) {
         color: theme.colorScheme.onSurface,
       ) ??
       const TextStyle(fontSize: 14, fontWeight: FontWeight.w500);
+}
+
+/// 缓存按横轴列数建好的 [SliverFixedExtentList]：滚动时 [SliverConstraints.scrollOffset]
+/// 每帧都在变，直接返回同一份 sliver 实例即可避免整屏书脊随滚动逐帧重建。
+class _SpineSliver extends StatefulWidget {
+  const _SpineSliver({
+    required this.cells,
+    required this.plankStyle,
+    required this.showSpineTitle,
+    required this.selectionMode,
+    required this.selectedBookIds,
+    required this.onOpenBook,
+    required this.onManageBook,
+    required this.onOpenCategory,
+    required this.onManageCategory,
+    required this.onToggleSelect,
+  });
+
+  final List<ShelfCell> cells;
+  final ShelfPlankStyle plankStyle;
+  final bool showSpineTitle;
+  final bool selectionMode;
+  final Set<String> selectedBookIds;
+  final ValueChanged<ShelfItem> onOpenBook;
+  final ValueChanged<ShelfItem> onManageBook;
+  final ValueChanged<String> onOpenCategory;
+  final ValueChanged<String>? onManageCategory;
+  final ValueChanged<ShelfItem>? onToggleSelect;
+
+  @override
+  State<_SpineSliver> createState() => _SpineSliverState();
+}
+
+class _SpineSliverState extends State<_SpineSliver> {
+  int _count = 0;
+  Widget? _sliver;
+  late Set<String> _selectedSnapshot = widget.selectionMode
+      ? Set<String>.of(widget.selectedBookIds)
+      : const <String>{};
+
+  @override
+  void didUpdateWidget(_SpineSliver oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final selectedChanged =
+        widget.selectionMode &&
+        !setEquals(_selectedSnapshot, widget.selectedBookIds);
+    if (oldWidget.cells != widget.cells ||
+        oldWidget.plankStyle != widget.plankStyle ||
+        oldWidget.showSpineTitle != widget.showSpineTitle ||
+        oldWidget.selectionMode != widget.selectionMode ||
+        selectedChanged) {
+      _selectedSnapshot = widget.selectionMode
+          ? Set<String>.of(widget.selectedBookIds)
+          : const <String>{};
+      _sliver = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.crossAxisExtent;
+        const gap = 2.5;
+        // 左右各保留 2dp，整排都是最厚的书时也要放得下。
+        final count = ((width - 4 + gap) / (34 + gap)).floor().clamp(1, 1000);
+        if (_sliver == null || _count != count) {
+          _count = count;
+          final cells = widget.cells;
+          _sliver = SliverFixedExtentList.builder(
+            itemExtent: 196,
+            itemCount: (cells.length + count - 1) ~/ count,
+            itemBuilder: (context, row) {
+              final first = row * count;
+              return Column(
+                children: [
+                  SizedBox(
+                    height: 172,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          for (
+                            var i = first;
+                            i < first + count && i < cells.length;
+                            i++
+                          ) ...[
+                            if (i > first) const SizedBox(width: gap),
+                            ShelfFlow._spineCell(
+                              context,
+                              cells[i],
+                              showSpineTitle: widget.showSpineTitle,
+                              selectionMode: widget.selectionMode,
+                              selectedBookIds: widget.selectedBookIds,
+                              onOpenBook: (item) => widget.onOpenBook(item),
+                              onManageBook: (item) => widget.onManageBook(item),
+                              onOpenCategory: (c) => widget.onOpenCategory(c),
+                              onManageCategory: widget.onManageCategory == null
+                                  ? null
+                                  : (c) => widget.onManageCategory!(c),
+                              onToggleSelect: widget.onToggleSelect == null
+                                  ? null
+                                  : (item) => widget.onToggleSelect!(item),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                  ShelfPlank(style: widget.plankStyle),
+                ],
+              );
+            },
+          );
+        }
+        return _sliver!;
+      },
+    );
+  }
 }

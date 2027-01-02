@@ -405,4 +405,75 @@ void main() {
     await tester.tap(find.text('最近在读 · 6 本'));
     expect(shown, 1);
   });
+
+  testWidgets('书脊列表滚动时不重建可视行内已有书脊，原地修改选中集可刷新选中态', (tester) async {
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+    final items = [for (var i = 0; i < 60; i++) _item('b$i', '书$i')];
+    final selectedIds = <String>{};
+    var selectionMode = false;
+
+    late StateSetter rebuildHost;
+    await tester.pumpWidget(
+      _host(
+        StatefulBuilder(
+          builder: (context, setState) {
+            rebuildHost = setState;
+            return SizedBox(
+              width: 390,
+              height: 500,
+              child: CustomScrollView(
+                controller: controller,
+                slivers: [
+                  ShelfFlow(
+                    cells: items.map(ShelfBookCell.new).toList(),
+                    mode: ShelfViewMode.spine,
+                    columns: 3,
+                    selectionMode: selectionMode,
+                    selectedBookIds: selectedIds,
+                    onToggleSelect: (item) => rebuildHost(() {
+                      if (!selectedIds.add(item.book.id)) {
+                        selectedIds.remove(item.book.id);
+                      }
+                    }),
+                    onOpenBook: (_) {},
+                    onManageBook: (_) {},
+                    onOpenCategory: (_) {},
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final firstElement = tester.element(find.byKey(const ValueKey('book-b0')));
+    final firstWidget = tester.widget(find.byKey(const ValueKey('book-b0')));
+    // 连续小步滚动，已构建的第一行书脊不应重新执行 itemBuilder 或重建 Element。
+    for (var offset = 20.0; offset <= 100.0; offset += 20.0) {
+      controller.jumpTo(offset);
+      await tester.pump();
+      expect(
+        tester.element(find.byKey(const ValueKey('book-b0'))),
+        same(firstElement),
+      );
+      expect(
+        tester.widget(find.byKey(const ValueKey('book-b0'))),
+        same(firstWidget),
+      );
+    }
+
+    // 原地修改 selectedIds 后触发刷新，多选角标仍应及时同步。
+    controller.jumpTo(0);
+    await tester.pump();
+    rebuildHost(() => selectionMode = true);
+    await tester.pump();
+    expect(find.byIcon(Icons.check), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('book-b0')));
+    await tester.pump();
+    expect(find.byIcon(Icons.check), findsOneWidget);
+  });
 }

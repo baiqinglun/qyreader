@@ -1,164 +1,46 @@
-/// 检查 OSS 中的 Android 和 Windows 发布清单。
+/// 检查多个来源的 Android 和 Windows 发布清单。
 library;
 
-import '../../core/widgets/app_dialog.dart';
-import '../../app/theme/motion.dart';
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-const updateManifestUrl =
-    'https://mtl-updates.oss-cn-beijing.aliyuncs.com/qyreader_latest.json';
+import '../../app/theme/motion.dart';
+import '../../core/widgets/app_dialog.dart';
+import 'update_manifest.dart';
 
-class UpdateLink {
-  const UpdateLink(
-    this.url,
-    this.password, {
-    this.drive = '',
-    this.windowsOnly = false,
-  });
-  final Uri url;
-  final String password;
-  final String drive;
-  final bool windowsOnly;
-  bool get isApk => url.path.toLowerCase().endsWith('.apk');
-}
+export 'update_manifest.dart';
 
-class UpdateManifest {
-  const UpdateManifest(
-    this.versionName,
-    this.versionCode,
-    this.notes,
-    this.links, {
-    this.updateTime,
-    this.updateNote,
-  });
-  final String versionName;
-  final int versionCode;
-  final String notes;
-  final List<UpdateLink> links;
-  final String? updateTime;
-  final Map<String, List<String>>? updateNote;
-
-  List<UpdateLink> linksForPlatform({required bool windows}) =>
-      links.where((link) => windows ? !link.isApk : !link.windowsOnly).toList();
-
-  factory UpdateManifest.parse(String body) {
-    final json = jsonDecode(body);
-    if (json is! Map<String, dynamic> ||
-        json['versionName'] is! String ||
-        (json['versionName'] as String).trim().isEmpty ||
-        json['versionCode'] is! int ||
-        (json['versionCode'] as int) <= 0 ||
-        (json['notes'] != null &&
-            json['notes'] is! String &&
-            json['notes'] is! Map) ||
-        (json['updates'] != null && json['updates'] is! List) ||
-        (json['windowsUpdates'] != null && json['windowsUpdates'] is! List) ||
-        (json['updateUrl'] != null && json['updateUrl'] is! List) ||
-        (json['updateNote'] != null && json['updateNote'] is! Map) ||
-        (json['updateTime'] != null &&
-            json['updateTime'] is! int &&
-            json['updateTime'] is! String)) {
-      throw const FormatException('更新清单格式错误');
-    }
-    Map<String, List<String>>? updateNote;
-    final structuredNotes = json['notes'] is Map
-        ? json['notes']
-        : json['updateNote'];
-    if (structuredNotes case final Map raw) {
-      updateNote = {};
-      for (final key in ['add', 'optimization', 'repair', 'other']) {
-        final value = raw[key];
-        if (value != null &&
-            (value is! List || value.any((item) => item is! String))) {
-          throw const FormatException('更新内容格式错误');
-        }
-        updateNote[key] =
-            (value as List?)
-                ?.cast<String>()
-                .where((item) => item.trim().isNotEmpty)
-                .toList() ??
-            [];
-      }
-    }
-    final items = <dynamic>[
-      if (json['apkUrl'] != null)
-        {'apkUrl': json['apkUrl'], 'password': json['password']},
-      ...?json['updates'] as List?,
-      ...?json['updateUrl'] as List?,
-    ];
-    final links = <UpdateLink>[];
-    final windowsItems = json['windowsUpdates'] as List? ?? [];
-    for (final (item, windowsOnly) in [
-      ...items.map((item) => (item, false)),
-      ...windowsItems.map((item) => (item, true)),
-    ]) {
-      if (item is! Map) continue;
-      final url = windowsOnly
-          ? (item['url'] ?? item['apkUrl'])
-          : item['apkUrl'];
-      if (url is! String) continue;
-      final uri = Uri.tryParse(url);
-      if (uri == null ||
-          uri.scheme != 'https' ||
-          uri.host.isEmpty ||
-          uri.userInfo.isNotEmpty) {
-        continue;
-      }
-      final password = item['password'];
-      final drive = item['drive'];
-      links.add(
-        UpdateLink(
-          uri,
-          password is String ? password : '',
-          drive: drive is String ? drive.trim() : '',
-          windowsOnly: windowsOnly,
-        ),
-      );
-    }
-    if (links.isEmpty) throw const FormatException('更新清单没有有效的 HTTPS 下载地址');
-    return UpdateManifest(
-      json['versionName'] as String,
-      json['versionCode'] as int,
-      json['notes'] is String ? json['notes'] as String : '',
-      links,
-      updateTime: json['updateTime']?.toString(),
-      updateNote: updateNote,
+final _checks = AppUpdateChecks(
+  windows: Platform.isWindows,
+  lookup: () async {
+    final current = Platform.isWindows
+        ? int.tryParse((await PackageInfo.fromPlatform()).buildNumber)
+        : await const MethodChannel(
+            'qyreader/app_version',
+          ).invokeMethod<int>('versionCode');
+    if (current == null) throw StateError('无法读取当前版本');
+    final latest = await latestUpdate(
+      windows: Platform.isWindows,
+      currentVersion: current,
     );
-  }
-}
+    return latest.versionCode > current ? latest : null;
+  },
+);
 
-Future<UpdateManifest> fetchUpdateManifest({Uri? url}) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
-  try {
-    final request = await client
-        .getUrl(url ?? Uri.parse(updateManifestUrl))
-        .timeout(const Duration(seconds: 15));
-    request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-    final response = await request.close().timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) {
-      throw HttpException('更新清单请求失败（${response.statusCode}）');
-    }
-    final bytes = <int>[];
-    await for (final chunk in response.timeout(const Duration(seconds: 15))) {
-      bytes.addAll(chunk);
-      if (bytes.length > 1024 * 1024) throw const FormatException('更新清单过大');
-    }
-    return UpdateManifest.parse(utf8.decode(bytes));
-  } finally {
-    client.close(force: true);
-  }
-}
-
-Future<void> checkForAppUpdate(BuildContext context) async {
+Future<void> checkForAppUpdate(
+  BuildContext context, {
+  bool automatic = false,
+}) async {
   if (!Platform.isAndroid && !Platform.isWindows) {
+    if (automatic) return;
     await showAppMessageDialog(
       context: context,
       title: '检查更新',
@@ -167,62 +49,108 @@ Future<void> checkForAppUpdate(BuildContext context) async {
     );
     return;
   }
-  unawaited(
-    showDialog<void>(
-      context: context,
-      animationStyle: kSmoothSheetAnimation,
-      barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: Center(child: CircularProgressIndicator()),
-      ),
-    ),
-  );
-  var progressOpen = true;
-  try {
-    final current = Platform.isWindows
-        ? int.tryParse((await PackageInfo.fromPlatform()).buildNumber)
-        : await const MethodChannel(
-            'qyreader/app_version',
-          ).invokeMethod<int>('versionCode');
-    if (current == null) throw StateError('无法读取当前版本');
-    final update = await fetchUpdateManifest();
-    if (!context.mounted) return;
-    Navigator.of(context, rootNavigator: true).pop();
-    progressOpen = false;
-    if (update.versionCode <= current) {
+  await _checks.run(context, automatic: automatic);
+}
+
+class AppUpdateChecks {
+  AppUpdateChecks({required this.windows, required this.lookup});
+  final bool windows;
+  final Future<UpdateManifest?> Function() lookup;
+  static const lastCheckKey = 'updates.lastSuccessfulCheck';
+  Future<UpdateManifest?>? _pending;
+  bool _manual = false;
+
+  Future<void> run(BuildContext context, {required bool automatic}) async {
+    if (_manual || (automatic && _pending != null)) return;
+    if (automatic) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final last = prefs.getInt(lastCheckKey);
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (last != null &&
+            now >= last &&
+            now - last < const Duration(hours: 6).inMilliseconds) {
+          return;
+        }
+      } catch (_) {
+        return;
+      }
+      if (!context.mounted || _manual || _pending != null) return;
+    }
+    DialogRoute<void>? progress;
+    if (!automatic) {
+      _manual = true;
+      progress = DialogRoute<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const PopScope(
+          canPop: false,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      );
+      unawaited(Navigator.of(context, rootNavigator: true).push(progress));
+    }
+    UpdateManifest? update;
+    var failed = false;
+    try {
+      // 手动检查可接管正在进行的启动请求，只显示一次结果。
+      update = await (_pending ??= lookup());
+      if (automatic && _manual) return;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(lastCheckKey, DateTime.now().millisecondsSinceEpoch);
+      } catch (_) {
+        // 偏好写入失败不影响展示已获取的版本。
+      }
+    } catch (_) {
+      failed = true;
+    } finally {
+      _pending = null;
+      if (progress != null) {
+        if (progress.isActive) progress.navigator?.removeRoute(progress);
+        _manual = false;
+      }
+    }
+    if (!context.mounted ||
+        (automatic &&
+            (_manual ||
+                update == null ||
+                ModalRoute.of(context)?.isCurrent != true ||
+                WidgetsBinding.instance.lifecycleState !=
+                    AppLifecycleState.resumed))) {
+      return;
+    }
+    if (update == null) {
       await showAppMessageDialog(
         context: context,
-        title: '检查更新',
-        message: '当前已是最新版本。',
-        confirmLabel: '确定',
+        title: failed ? '检查更新失败' : '检查更新',
+        message: failed ? '暂时无法获取更新，请检查网络后重试。' : '当前已是最新版本。',
+        confirmLabel: failed ? '关闭' : '确定',
       );
       return;
     }
+    final result = update;
     await showDialog<void>(
       context: context,
       animationStyle: kSmoothSheetAnimation,
-      builder: (context) =>
-          UpdateDialog(update: update, windows: Platform.isWindows),
-    );
-  } catch (e) {
-    if (!context.mounted) return;
-    if (progressOpen) Navigator.of(context, rootNavigator: true).pop();
-    await showAppMessageDialog(
-      context: context,
-      title: '检查更新失败',
-      message: '$e',
-      confirmLabel: '关闭',
+      builder: (_) => UpdateDialog(update: result, windows: windows),
     );
   }
 }
 
-Future<void> _downloadApk(Uri uri, int expectedVersion) async {
+Future<void> verifyApkDigest(File file, String? expected) async {
+  if (expected != null &&
+      (await sha256.bind(file.openRead()).first).toString() != expected) {
+    throw const FormatException('安装包校验失败');
+  }
+}
+
+Future<void> _downloadApk(UpdateLink link, int expectedVersion) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
   File? target;
   try {
     final request = await client
-        .getUrl(uri)
+        .getUrl(link.url)
         .timeout(const Duration(seconds: 20));
     final response = await request.close().timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
@@ -245,6 +173,7 @@ Future<void> _downloadApk(Uri uri, int expectedVersion) async {
         (response.contentLength >= 0 && size != response.contentLength)) {
       throw const FormatException('安装包下载不完整');
     }
+    await verifyApkDigest(target, link.sha256);
     await const MethodChannel('qyreader/app_version').invokeMethod<void>(
       'installApk',
       {'path': target.path, 'versionCode': expectedVersion},
@@ -278,7 +207,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
         await Clipboard.setData(ClipboardData(text: link.password));
       }
       if (link.isApk) {
-        await _downloadApk(link.url, widget.update.versionCode);
+        await _downloadApk(link, widget.update.versionCode);
         if (!mounted) return;
         ScaffoldMessenger.of(
           context,

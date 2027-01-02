@@ -31,10 +31,15 @@ class PressableScale extends StatefulWidget {
 
 class _PressableScaleState extends State<PressableScale> {
   bool _pressed = false;
+  bool _everPressed = false;
 
   void _setPressed(bool value) {
     if (widget.onTap == null) return;
-    setState(() => _pressed = value);
+    if (_pressed == value) return;
+    setState(() {
+      if (value) _everPressed = true;
+      _pressed = value;
+    });
   }
 
   @override
@@ -47,14 +52,16 @@ class _PressableScaleState extends State<PressableScale> {
       onTapUp: (_) => _setPressed(false),
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: scale),
-        duration: context.motion.instant,
-        curve: Curves.easeOutCubic,
-        builder: (context, value, child) =>
-            Transform.scale(scale: value, child: child),
-        child: widget.child,
-      ),
+      child: _everPressed
+          ? TweenAnimationBuilder<double>(
+              tween: Tween<double>(begin: 1.0, end: scale),
+              duration: context.motion.instant,
+              curve: Curves.easeOutCubic,
+              builder: (context, value, child) =>
+                  Transform.scale(scale: value, child: child),
+              child: widget.child,
+            )
+          : widget.child,
     );
   }
 }

@@ -62,6 +62,13 @@ class BookSpine extends StatelessWidget {
     Color(0xFF634355), // 藕紫
   ];
 
+  static final _whitespaceRe = RegExp(r'\s+');
+
+  static const _radius = BorderRadius.vertical(
+    top: Radius.elliptical(2.2, 1.6),
+    bottom: Radius.circular(.9),
+  );
+
   @override
   Widget build(BuildContext context) {
     final title = _title(book.title);
@@ -80,10 +87,112 @@ class BookSpine extends StatelessWidget {
     final path = book.coverPath;
     final hasCover = path != null && path.isNotEmpty;
     final scheme = Theme.of(context).colorScheme;
-    const radius = BorderRadius.vertical(
-      top: Radius.elliptical(2.2, 1.6),
-      bottom: Radius.circular(.9),
+    final titleTop = selected == null ? 14.0 : 24.0;
+    const titleBottom = 22.0;
+
+    Widget content = Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: _radius,
+        gradient: gradient,
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x52160E07),
+            blurRadius: 2.0,
+            offset: Offset(1.0, .8),
+          ),
+        ],
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 靠近装订边取样，避开封面中央的大字。解码失败时露出下层书布。
+          if (hasCover)
+            ClipRRect(
+              borderRadius: _radius,
+              clipBehavior: Clip.hardEdge,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.file(
+                    File(path),
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(-.85, 0),
+                    cacheHeight: 360,
+                    gaplessPlayback: true,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                  if (showTitle)
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            base.withAlpha(30),
+                            base.withAlpha(215),
+                            base.withAlpha(215),
+                            base.withAlpha(30),
+                          ],
+                          stops: const [0, .13, .84, 1],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          CustomPaint(
+            painter: _BindingPainter(
+              light: light,
+              trim: showTitle ? (seed ~/ 17) % 3 : null,
+            ),
+          ),
+          if (showTitle)
+            Padding(
+              padding: EdgeInsets.fromLTRB(3, titleTop, 3, titleBottom),
+              child: SpineTitle(
+                title,
+                color: ink,
+                maxHeight: height - titleTop - titleBottom,
+              ),
+            ),
+          if (selected != null)
+            Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: CircleAvatar(
+                  radius: 9,
+                  backgroundColor: selected!
+                      ? scheme.primary
+                      : scheme.surface,
+                  child: Icon(
+                    selected! ? Icons.check : Icons.circle_outlined,
+                    size: 14,
+                    color: selected! ? scheme.onPrimary : scheme.onSurface,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
+
+    content = PressableScale(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: ExcludeSemantics(child: content),
+    );
+
+    if (angle != 0.0) {
+      content = Transform.rotate(
+        angle: angle,
+        alignment: Alignment.bottomCenter,
+        child: content,
+      );
+    }
+
     return BookCoverRectProbe(
       kind: recent ? BookLaunchKind.spine : BookLaunchKind.shelfSpine,
       bookId: book.id,
@@ -92,117 +201,23 @@ class BookSpine extends StatelessWidget {
         button: true,
         selected: selected,
         label: title,
-        child: Transform.rotate(
-          angle: angle,
-          alignment: Alignment.bottomCenter,
-          child: PressableScale(
-            onTap: onTap,
-            onLongPress: onLongPress,
-            child: ExcludeSemantics(
-              child: Container(
-                width: width,
-                height: height,
-                clipBehavior: Clip.antiAlias,
-                decoration: BoxDecoration(
-                  borderRadius: radius,
-                  gradient: gradient,
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x4D160E07),
-                      blurRadius: 2.4,
-                      offset: Offset(1.2, .6),
-                    ),
-                    BoxShadow(
-                      color: Color(0x75160E07),
-                      blurRadius: 1.6,
-                      spreadRadius: -.6,
-                      offset: Offset(0, 1.5),
-                    ),
-                  ],
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    // 靠近装订边取样，避开封面中央的大字。解码失败时露出下层书布。
-                    if (hasCover)
-                      Image.file(
-                        File(path),
-                        fit: BoxFit.cover,
-                        alignment: const Alignment(-.85, 0),
-                        cacheHeight: 360,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                      ),
-                    if (hasCover && showTitle)
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              base.withAlpha(30),
-                              base.withAlpha(215),
-                              base.withAlpha(215),
-                              base.withAlpha(30),
-                            ],
-                            stops: const [0, .13, .84, 1],
-                          ),
-                        ),
-                      ),
-                    CustomPaint(
-                      painter: _BindingPainter(
-                        light: light,
-                        trim: showTitle ? (seed ~/ 17) % 3 : null,
-                      ),
-                    ),
-                    if (showTitle)
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          3,
-                          selected == null ? 14 : 24,
-                          3,
-                          22,
-                        ),
-                        child: SpineTitle(title, color: ink),
-                      ),
-                    if (selected != null)
-                      Align(
-                        alignment: Alignment.topCenter,
-                        child: Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: CircleAvatar(
-                            radius: 9,
-                            backgroundColor: selected!
-                                ? scheme.primary
-                                : scheme.surface,
-                            child: Icon(
-                              selected! ? Icons.check : Icons.circle_outlined,
-                              size: 14,
-                              color: selected!
-                                  ? scheme.onPrimary
-                                  : scheme.onSurface,
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
+        child: content,
       ),
     );
   }
 }
 
 /// 书布和包边共用同一光源，压在封面图上方、书名下方。
+///
+/// 静态纤维纹理 + 圆弧明暗 + 首尾压边按 `(width, height, light)` 缓存为
+/// 2x 离屏纹理图，滚动时每本只做一次 `drawImageRect`，避免逐帧重绘数百条细线。
 class _BindingPainter extends CustomPainter {
   const _BindingPainter({required this.light, required this.trim});
 
   final bool light;
   final int? trim;
 
-  // 一次生成最大书脊范围内的经纬丝，所有尺寸共用，超出部分由外层圆角裁掉。
+  // 一次生成最大书脊范围内的经纬丝，所有尺寸共用，超出部分在烘焙纹理时裁掉。
   static final _fibres = _makeFibres();
 
   static Float32List _makeFibres() {
@@ -246,9 +261,25 @@ class _BindingPainter extends CustomPainter {
     stops: [0, .007, .027, .93, .984, 1],
   );
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
+  static const double _textureScale = 2.0;
+  static final Map<int, ui.Image> _textureCache = <int, ui.Image>{};
+
+  static ui.Image _textureFor(Size size, bool light) {
+    final w = size.width.round().clamp(1, 200);
+    final h = size.height.round().clamp(1, 400);
+    final key = (w << 12) | (h << 1) | (light ? 1 : 0);
+    final cached = _textureCache[key];
+    if (cached != null) return cached;
+
+    final pw = (w * _textureScale).round();
+    final ph = (h * _textureScale).round();
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.scale(_textureScale);
+    final rect = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
+    final rrect = BookSpine._radius.toRRect(rect);
+    canvas.clipRRect(rrect);
+
     final paint = Paint()
       ..color = light ? const Color(0x0E0F0800) : const Color(0x10FFF5DC)
       ..strokeWidth = .25;
@@ -257,10 +288,32 @@ class _BindingPainter extends CustomPainter {
     canvas.drawRect(rect, paint..shader = _curve.createShader(rect));
     canvas.drawRect(rect, paint..shader = _ends.createShader(rect));
 
+    final picture = recorder.endRecording();
+    final image = picture.toImageSync(pw, ph);
+    picture.dispose();
+    if (_textureCache.length < 64) {
+      _textureCache[key] = image;
+    }
+    return image;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final rect = Offset.zero & size;
+    final texture = _textureFor(size, light);
+    final src = Rect.fromLTWH(
+      0,
+      0,
+      texture.width.toDouble(),
+      texture.height.toDouble(),
+    );
+    final paint = Paint()..filterQuality = FilterQuality.low;
+    canvas.drawImageRect(texture, src, rect, paint);
+
     // 素装、烫印菱花、双线三种装帧。隐藏书名时只保留材质。
     if (trim == null || trim == 0) return;
     paint
-      ..shader = null
       ..color = light ? const Color(0xBD623D1C) : const Color(0xDBEFC98A)
       ..strokeWidth = .55;
     final cx = size.width / 2;
@@ -291,9 +344,17 @@ class _BindingPainter extends CustomPainter {
 
 /// 中文按字素竖排，西文整行旋转。单个段落限制长标题的布局成本。
 class SpineTitle extends StatelessWidget {
-  const SpineTitle(this.title, {this.color = Colors.white, super.key});
+  const SpineTitle(
+    this.title, {
+    this.color = Colors.white,
+    this.maxHeight,
+    super.key,
+  });
   final Color color;
   final String title;
+
+  /// 已知可用高度时直接排字，跳过 [LayoutBuilder] 开销。
+  final double? maxHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -307,7 +368,6 @@ class SpineTitle extends StatelessWidget {
       shadows: [
         Shadow(
           color: darkInk ? const Color(0x80FFFFFF) : const Color(0x99000000),
-          blurRadius: .6,
           offset: Offset(0, darkInk ? .45 : -.45),
         ),
       ],
@@ -315,7 +375,7 @@ class SpineTitle extends StatelessWidget {
     final text = title.characters
         .take(65)
         .join()
-        .replaceAll(RegExp(r'\s+'), ' ');
+        .replaceAll(BookSpine._whitespaceRe, ' ');
     if (!_cjkPattern.hasMatch(text)) {
       return Center(
         child: RotatedBox(
@@ -329,31 +389,40 @@ class SpineTitle extends StatelessWidget {
         ),
       );
     }
+
+    final fontSize = MediaQuery.textScalerOf(context).scale(11.5);
+    final graphemes = text.characters;
+
+    Widget layoutFor(double height) {
+      final count = graphemes.length;
+      // 长标题先收紧行距，仍放不下才截断。短标题仅在空间充足时疏排。
+      final spacing =
+          (height / (fontSize * math.max(count, 1))).clamp(
+            1.1,
+            count <= 4 ? 1.55 : 1.22,
+          );
+      // 差一点能排下完整书名时，由下方 FittedBox 缩小约一成。
+      final limit = (height / fontSize).floor().clamp(2, 40);
+      final chars = graphemes.take(limit + 1).toList();
+      if (chars.length > limit) {
+        chars.replaceRange(limit - 1, chars.length, ['…']);
+      }
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          chars.join('\n'),
+          textAlign: TextAlign.center,
+          style: style.copyWith(height: spacing),
+        ),
+      );
+    }
+
+    final knownHeight = maxHeight;
+    if (knownHeight != null) {
+      return Center(child: layoutFor(knownHeight));
+    }
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final count = text.characters.length;
-        final fontSize = MediaQuery.textScalerOf(context).scale(11.5);
-        // 长标题先收紧行距，仍放不下才截断。短标题仅在空间充足时疏排。
-        final spacing =
-            (constraints.maxHeight / (fontSize * math.max(count, 1))).clamp(
-              1.1,
-              count <= 4 ? 1.55 : 1.22,
-            );
-        // 差一点能排下完整书名时，由下方 FittedBox 缩小约一成。
-        final limit = (constraints.maxHeight / fontSize).floor().clamp(2, 40);
-        final chars = text.characters.take(limit + 1).toList();
-        if (chars.length > limit) {
-          chars.replaceRange(limit - 1, chars.length, ['…']);
-        }
-        return FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            chars.join('\n'),
-            textAlign: TextAlign.center,
-            style: style.copyWith(height: spacing),
-          ),
-        );
-      },
+      builder: (context, constraints) => layoutFor(constraints.maxHeight),
     );
   }
 }
